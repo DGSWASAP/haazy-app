@@ -1,7 +1,8 @@
 {
   "expo": {
     "name": "haazy-rn",
-    "slug": "haazy-rn",
+    "slug": "haazy",
+    "owner": "haazy",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -52,7 +53,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "541abb21-45f6-408b-8aaa-8b8b902f31a5"
+        "projectId": "3384a93f-f021-43e4-851f-c259257bf023"
       }
     }
   }
