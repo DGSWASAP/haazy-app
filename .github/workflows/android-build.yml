@@ -9,20 +9,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: 🏗 Checkout repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: 🏗 Setup Node.js
+      # 1. Node.js 버전을 22로 지정하는 스텝 추가
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version: 22
+          cache: 'yarn' # 또는 npm 사용 시 'npm'
 
-      - name: 🏗 Setup Expo / EAS CLI
+      # 2. 기존 Expo 액션 실행
+      - name: Setup Expo and EAS
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
+          eas-cache: true
+          packager: yarn
 
       - name: 📦 Install dependencies
         run: npm ci
