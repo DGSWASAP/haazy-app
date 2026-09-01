@@ -1,50 +1,168 @@
-# Welcome to your Expo app 👋
+# haazy-app
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+React Native (Expo) 기반의 cross-platform 애플리케이션 프로젝트입니다. GitHub Actions와 EAS Build를 연동하여 자동화된 CI/CD 파이프라인이 구축되어 있습니다.
 
-## Get started
+---
 
-1. Install dependencies
+## 🛠️ Tech Stack
 
-   ```bash
-   npm install
-   ```
+* **Framework**: React Native (Expo Managed Workflow)
+* **Language**: JavaScript (Node.js v22)
+* **Package Manager**: npm (`package-lock.json` 기반)
+* **CI/CD Platform**: GitHub Actions
+* **Build Engine**: EAS Build (Expo Application Services)
 
-2. Start the app
+---
 
-   ```bash
-   npx expo start
-   ```
+## 🚀 Getting Started
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+### 1. Repository Clone & Dependency Install
 
 ```bash
-npm run reset-project
+git clone https://github.com/your-org/haazy-app.git
+cd haazy-app
+npm install
+
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+### 2. Environment Variables (`.env`)
 
-## Learn more
+프로젝트 루트에 `.env` 또는 `.env.local` 파일을 생성하고 아래 환경 변수를 설정합니다.
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+# API Base URL
+EXPO_PUBLIC_API_BASE_URL=https://api.example.com
+EXPO_PUBLIC_API_ENV=development
+EXPO_PUBLIC_USE_MOCK_API=false
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+# Feature Flags & Analytics
+EXPO_PUBLIC_ANALYTICS_ENABLED=false
+EXPO_PUBLIC_APP_VARIANT=haazy-rn
 
-## Join the community
+# EAS Project ID
+EXPO_PUBLIC_EAS_PROJECT_ID=your-eas-project-id-here
 
-Join our community of developers creating universal apps.
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+### 3. Local Development
+
+```bash
+# Expo 개발 서버 실행 (캐시 초기화 포함)
+npx expo start -c
+
+```
+
+---
+
+## ⚙️ CI/CD Workflow & Automation
+
+본 프로젝트는 `main` 브랜치에 코드 `push` 시 GitHub Actions가 이를 감지하여 **Android Preview APK**를 자동으로 빌드합니다.
+
+### Workflow Configuration (`.github/workflows/android-build.yml`)
+
+```yaml
+name: Android EAS Build
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup Expo and EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+          eas-cache: true
+          packager: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Android App
+        run: eas build --platform android --profile preview --non-interactive
+
+```
+
+---
+
+## 🛠️ Troubleshooting Guide
+
+### 1. Node.js 버전 불일치로 인한 `eas-cli` 설치 실패
+
+* **증상**: `@oclif/plugin-autocomplete` 등에서 `Expected version ">=22.0.0". Got "20.x"` 에러 발생
+* **원인**: 최신 `eas-cli` 모듈 요구 사양이 Node.js 22 이상임
+* **해결**: `.github/workflows/android-build.yml`에 `actions/setup-node@v4`를 추가하고 `node-version: 22` 명시
+
+### 2. `Dependencies lock file is not found` (캐시 오류)
+
+* **증상**: `Supported file patterns: package-lock.json` 안내와 함께 빌드 중단
+* **원인**: `cache: 'npm'` 설정 후 `package-lock.json` 파일이 Git 추적에서 누락됨
+* **해결**: 로컬에서 `npm install` 실행 후 `package-lock.json`을 Git에 커밋 & 푸시
+
+### 3. Prebuild 중 아이콘 파일 경로 오류 (`ENOENT`)
+
+* **증상**: `Prebuild failed: ENOENT: ... open './assets/images/icon.png'`
+* **원인**: `app.json`에 명시된 이미지 경로와 실제 에셋 위치 불일치
+* **해결**: `app.json` 파일 내부의 `icon`, `splash`, `adaptiveIcon` 경로를 프로젝트 실제 폴더 구조에 맞게 수정
+
+### 4. GitHub Actions 워크플로우 미작동
+
+* **점검**:
+1. `.github/workflows/` 최상위 루트 경로에 YML 파일 위치 여부
+2. `on.push.branches`에 명시된 브랜치명과 푸시 브랜치 일치 여부
+3. GitHub Repository **Settings ➔ Actions ➔ General**에서 `Allow all actions` 설정 여부
+
+
+
+---
+
+## 📱 Testing & Installation
+
+### Android (APK 설치)
+
+1. GitHub Actions 빌드 완료 후 출력되는 링크/QR 코드를 통해 APK 파일 다운로드
+2. 브라우저의 **'출처를 알 수 없는 앱 설치 허용'** 토글 활성화
+3. Google Play Protect 경고 발생 시 **'무시하고 설치'** 선택
+4. *(선택)* 동일 패키지명(`android.package`)의 이전 앱이 이미 설치되어 있다면 삭제 후 재설치
+
+### iOS (macOS 실기기 직접 설치)
+
+1. **개발 도구 설치**:
+```bash
+xcode-select --install
+sudo gem install cocoapods
+
+```
+
+
+2. **iPhone 개발자 모드**: `설정 ➔ 개인정보 보호 및 보안 ➔ 개발자 모드` 켜기 후 재부팅
+3. **Prebuild & Xcode 서명**:
+```bash
+npx expo prebuild --platform ios
+
+```
+
+
+생성된 `ios/*.xcworkspace`를 Xcode로 연 뒤 `Signing & Capabilities` 탭에서 **Personal Team** 선택 및 자동 서명 체크
+4. **실기기 실행**:
+```bash
+npx expo run:ios --device
+
+```
+
+
+5. **개발자 신뢰**: iPhone `설정 ➔ 일반 ➔ VPN 및 기기 관리`에서 본인 Apple ID 신뢰 클릭 (7일마다 재갱신 필요)
