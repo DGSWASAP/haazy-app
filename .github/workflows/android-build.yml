@@ -12,21 +12,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 1. Node.js 버전을 22로 지정하는 스텝 추가
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
+          cache: 'npm' # yarn -> npm
 
-      # 2. 기존 Expo 액션 실행
       - name: Setup Expo and EAS
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
           eas-cache: true
-          packager: yarn
+          packager: npm # yarn -> npm
 
       - name: 📦 Install dependencies
         run: npm ci
