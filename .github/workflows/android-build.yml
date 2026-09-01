@@ -17,7 +17,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'yarn' # 또는 npm 사용 시 'npm'
+          cache: 'npm'
 
       # 2. 기존 Expo 액션 실행
       - name: Setup Expo and EAS
