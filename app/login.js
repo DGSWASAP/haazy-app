@@ -23,7 +23,6 @@ export default function Login() {
         setError(null);
         setSubmitting(true);
         try {
-            // TODO: 백엔드 API 명세 확정 후 실제 fetch 구현
             // 현재는 골격만. 명세 확인 후 LOGIN_URL, body, 응답 처리 추가.
             const response = await fetch(LOGIN_URL, {
                 method: 'POST',

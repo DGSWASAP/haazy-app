@@ -33,7 +33,6 @@ export default function Signup() {
         setError(null);
         setSubmitting(true);
         try {
-            // TODO: 백엔드 API 명세 확정 후 body 필드 확정
             const response = await fetch(SIGNUP_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
