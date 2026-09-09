@@ -27,7 +27,7 @@ api.interceptors.request.use(async (config) => {
       config.headers.Authorization = `Bearer ${token}`;
     }
   } catch (error) {
-    console.error('Failed to retrieve token:', error);
+    console.log('Failed to retrieve token:', error);
   }
   return config;
 });
