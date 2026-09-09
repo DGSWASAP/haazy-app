@@ -1,13 +1,14 @@
-import { Pressable, StyleSheet, Text, ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
+import { SEMANTIC } from '../constants/color';
 
 /**
- * 메인 CTA 버튼. 로딩 상태와 비활성 상태 지원.
+ * 메인 CTA 버튼. 로딩 상태와 비활성 상태를 지원합니다.
  *
  * @param {Object} props
- * @param {string} props.title
- * @param {() => void} props.onPress
- * @param {boolean} [props.loading]
- * @param {boolean} [props.disabled]
+ * @param {string} props.title - 버튼에 표시할 텍스트
+ * @param {() => void} props.onPress - 버튼 클릭 시 실행할 함수
+ * @param {boolean} [props.loading=false] - 로딩 상태 표시 여부
+ * @param {boolean} [props.disabled=false] - 비활성 상태 여부
  */
 export function PrimaryButton({ title, onPress, loading = false, disabled = false }) {
     const isInactive = loading || disabled;
@@ -23,7 +24,7 @@ export function PrimaryButton({ title, onPress, loading = false, disabled = fals
             ]}
         >
             {loading ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={SEMANTIC.textInverse} />
             ) : (
                 <Text style={styles.title}>{title}</Text>
             )}
@@ -33,7 +34,7 @@ export function PrimaryButton({ title, onPress, loading = false, disabled = fals
 
 const styles = StyleSheet.create({
     button: {
-        backgroundColor: '#0a7ea4',
+        backgroundColor: SEMANTIC.primary,
         paddingVertical: 14,
         borderRadius: 8,
         alignItems: 'center',
@@ -43,10 +44,11 @@ const styles = StyleSheet.create({
         opacity: 0.85,
     },
     disabled: {
-        backgroundColor: '#9bb6c0',
+        color: SEMANTIC.textDisabled,
+        backgroundColor: SEMANTIC.disabled,
     },
     title: {
-        color: '#fff',
+        color: SEMANTIC.textInverse,
         fontSize: 16,
         fontWeight: '600',
     },
