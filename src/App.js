@@ -1,8 +1,7 @@
-import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
-import { useColorScheme } from './util/hooks/useColorScheme';
-import { Colors } from './util/theme/theme';
+import { StyleSheet, View } from 'react-native';
+import { useColorScheme } from './hooks/useColorScheme';
 import Signup from "../app/signup";
+import {Colors} from "./constants/color";
 
 export default function App() {
     const colorScheme = useColorScheme() ?? 'light';
