@@ -39,16 +39,19 @@
   },
   "devDependencies": {
     "@babel/core": "^7.25.0",
-    "react-test-renderer": "19.1.0",
     "@testing-library/jest-native": "^5.4.3",
     "@testing-library/react-native": "^14.0.1",
     "babel-jest": "^30.5.1",
     "babel-preset-expo": "^57.0.11",
-    "eslint": "^9.25.0",
+    "eslint": "^9.39.5",
     "eslint-config-expo": "~10.0.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-prettier": "^5.5.6",
     "fast-check": "^4.9.0",
     "jest": "^30.5.1",
-    "jest-expo": "^54.0.0"
+    "jest-expo": "^54.0.0",
+    "prettier": "^3.9.6",
+    "react-test-renderer": "19.1.0"
   },
   "private": true
 }
