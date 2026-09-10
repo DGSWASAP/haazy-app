@@ -3,5 +3,5 @@
 export const REGEX = {
   EMAIL: /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/,
   PASSWORD: /^(?=.*\d)(?=.*[^a-zA-Z0-9\s])(?=.*[a-zA-Z])\S+$/,
-  USER_ID: /^[가-힣a-zA-Z0-9]+$/
+  USER_ID: /^[가-힣a-zA-Z0-9]+$/,
 };

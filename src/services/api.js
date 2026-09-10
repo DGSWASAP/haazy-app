@@ -13,8 +13,8 @@ export const api = axios.create({
   baseURL: process.env.EXPO_PUBLIC_API_BASE_URL,
   timeout: 10000,
   headers: {
-    'Content-Type': 'application/json',
-  }
+    "Content-Type": "application/json",
+  },
 });
 
 /**
@@ -27,7 +27,7 @@ api.interceptors.request.use(async (config) => {
       config.headers.Authorization = `Bearer ${token}`;
     }
   } catch (error) {
-    console.log('Failed to retrieve token:', error);
+    console.log("Failed to retrieve token:", error);
   }
   return config;
 });
@@ -49,13 +49,13 @@ api.interceptors.response.use(
       // 요청은 했으나 응답이 없는 경우
       return Promise.reject({
         status: 0,
-        message: '서버 응답이 없습니다. 네트워크를 확인해주세요.',
+        message: "서버 응답이 없습니다. 네트워크를 확인해주세요.",
       });
     } else {
       // 요청 설정 중 에러
       return Promise.reject({
         status: 0,
-        message: error.message || '요청 중 오류가 발생했습니다.',
+        message: error.message || "요청 중 오류가 발생했습니다.",
       });
     }
   }
