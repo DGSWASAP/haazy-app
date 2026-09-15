@@ -122,11 +122,10 @@ jobs:
 ### 4. GitHub Actions 워크플로우 미작동
 
 * **점검**:
+
 1. `.github/workflows/` 최상위 루트 경로에 YML 파일 위치 여부
 2. `on.push.branches`에 명시된 브랜치명과 푸시 브랜치 일치 여부
 3. GitHub Repository **Settings ➔ Actions ➔ General**에서 `Allow all actions` 설정 여부
-
-
 
 ---
 
@@ -137,32 +136,33 @@ jobs:
 1. GitHub Actions 빌드 완료 후 출력되는 링크/QR 코드를 통해 APK 파일 다운로드
 2. 브라우저의 **'출처를 알 수 없는 앱 설치 허용'** 토글 활성화
 3. Google Play Protect 경고 발생 시 **'무시하고 설치'** 선택
-4. *(선택)* 동일 패키지명(`android.package`)의 이전 앱이 이미 설치되어 있다면 삭제 후 재설치
+4. *(선택)* 동일 패키지명 (`android.package`)의 이전 앱이 이미 설치되어 있다면 삭제 후 재설치
 
 ### iOS (macOS 실기기 직접 설치)
 
 1. **개발 도구 설치**:
+
 ```bash
 xcode-select --install
 sudo gem install cocoapods
 
 ```
 
-
 2. **iPhone 개발자 모드**: `설정 ➔ 개인정보 보호 및 보안 ➔ 개발자 모드` 켜기 후 재부팅
 3. **Prebuild & Xcode 서명**:
+
 ```bash
 npx expo prebuild --platform ios
 
 ```
 
-
 생성된 `ios/*.xcworkspace`를 Xcode로 연 뒤 `Signing & Capabilities` 탭에서 **Personal Team** 선택 및 자동 서명 체크
+
 4. **실기기 실행**:
+
 ```bash
 npx expo run:ios --device
 
 ```
-
 
 5. **개발자 신뢰**: iPhone `설정 ➔ 일반 ➔ VPN 및 기기 관리`에서 본인 Apple ID 신뢰 클릭 (7일마다 재갱신 필요)
