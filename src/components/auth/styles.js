@@ -1,3 +1,5 @@
+/* 로그인/회원가입(Auth) 공통 Style */
+
 import { StyleSheet } from "react-native";
 import { SEMANTIC } from "../../constants/color";
 import { LAYOUT } from "../../constants/layout";

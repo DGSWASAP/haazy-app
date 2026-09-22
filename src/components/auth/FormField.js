@@ -1,4 +1,6 @@
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { useState } from "react";
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Colors, SEMANTIC } from "../../constants/color";
 import { LAYOUT } from "../../constants/layout";
 import { FONT_SIZE } from "../../constants/typography";
@@ -18,6 +20,7 @@ import { useColorScheme } from "../../hooks/useColorScheme";
  * @param {import("react-native").StyleProp<import("react-native").ViewStyle>} [props.containerStyle] - 컨테이너 스타일
  * @param {import("react-native").StyleProp<import("react-native").TextStyle>} [props.inputStyle] - 입력창 스타일
  * @param {React.ReactNode} [props.rightElement] - 입력 필드 우측에 표시할 요소 (인증 버튼 등)
+ * @param {boolean} [props.visible=false] - 입력폼 내용 노출 여부 (props.SecureTextEntry가 true시에)
  * @param {boolean} [props.editable=true] - 입력 가능 여부
  */
 export function FormField({
@@ -36,6 +39,8 @@ export function FormField({
 }) {
   const scheme = useColorScheme() ?? "light";
   const palette = Colors[scheme];
+
+  const [visible, setVisible] = useState(false);
 
   return (
     <View style={[styles.wrapper, containerStyle]}>
@@ -60,7 +65,7 @@ export function FormField({
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={palette.placeholder}
-          secureTextEntry={secureTextEntry}
+          secureTextEntry={!visible}
           keyboardType={keyboardType}
           autoCapitalize="none"
           autoCorrect={false}
@@ -68,6 +73,16 @@ export function FormField({
           {...restProps}
         />
         {rightElement ? <View style={styles.rightElement}>{rightElement}</View> : null}
+        {secureTextEntry ? (
+          <TouchableOpacity
+            style={styles.rightElement}
+            onPressIn={() => {
+              setVisible(!visible);
+            }}
+          >
+            <Ionicons name={visible ? "eye" : "eye-off-outline"} size={24} color="black" />
+          </TouchableOpacity>
+        ) : null}
       </View>
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
     </View>

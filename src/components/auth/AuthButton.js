@@ -50,8 +50,8 @@ const styles = StyleSheet.create({
   button: {
     width: "100%",
     maxWidth: 400,
-    height: LAYOUT.buttonHeight ?? 52,
-    backgroundColor: "black",
+    height: LAYOUT.buttonHeight,
+    backgroundColor: SEMANTIC.primary,
     borderRadius: 50,
     alignItems: "center",
     justifyContent: "center",

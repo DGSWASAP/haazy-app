@@ -227,7 +227,7 @@ export default function EmailVerification() {
                 disabled={!email || Boolean(emailError) || sendingCode}
               >
                 {sendingCode ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color="white" />
                 ) : (
                   <Text
                     style={[
@@ -313,7 +313,7 @@ const localStyles = StyleSheet.create({
   inlineButton: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    backgroundColor: "black",
+    backgroundColor: SEMANTIC.primaryBlue,
     borderRadius: 16,
     justifyContent: "center",
     alignItems: "center",
