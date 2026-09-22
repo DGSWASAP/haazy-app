@@ -1,4 +1,4 @@
-import axios from "axios";
+import { create } from "axios";
 import * as SecureStore from "expo-secure-store";
 import { STORAGE_KEYS } from "../constants/storageKeys";
 
@@ -9,7 +9,7 @@ import { STORAGE_KEYS } from "../constants/storageKeys";
  * - 자동 인증 헤더 주입
  * - 에러 처리 통일
  */
-export const api = axios.create({
+export const api = create({
   baseURL: process.env.EXPO_PUBLIC_API_BASE_URL,
   timeout: 10000,
   headers: {
@@ -20,7 +20,7 @@ export const api = axios.create({
 /**
  * 요청 인터셉터: 저장된 토큰을 Authorization 헤더에 자동 주입
  */
-api.interceptors.request.use(async (config) => {
+api.interceptors.request.use(async config => {
   try {
     const token = await SecureStore.getItemAsync(STORAGE_KEYS.ACCESS_TOKEN);
     if (token) {
@@ -36,8 +36,8 @@ api.interceptors.request.use(async (config) => {
  * 응답 인터셉터: 에러 처리 통일
  */
 api.interceptors.response.use(
-  (response) => response.data,
-  (error) => {
+  response => response.data,
+  error => {
     if (error.response) {
       // 서버가 응답한 에러 (4xx, 5xx)
       return Promise.reject({

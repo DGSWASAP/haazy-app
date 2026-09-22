@@ -46,8 +46,8 @@ export const SEMANTIC = {
   textInverse: PALETTE.white,
 
   // 보더/구분선
-  border: PALETTE.gray300,
-  borderStrong: PALETTE.gray400,
+  border: PALETTE.gray500,
+  borderStrong: PALETTE.black,
 
   // 상태
   error: "#FF4D4F",
