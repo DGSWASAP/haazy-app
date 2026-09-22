@@ -15,60 +15,60 @@ import { useColorScheme } from "../hooks/useColorScheme";
  * @param {'default' | 'email-address' | 'numeric'} [props.keyboardType='default'] - 키보드 타입
  */
 export function FormField({
-  label,
-  value,
-  onChangeText,
-  placeholder,
-  secureTextEntry,
-  error,
-  keyboardType = "default",
+    label,
+    value,
+    onChangeText,
+    placeholder,
+    secureTextEntry,
+    error,
+    keyboardType = "default",
 }) {
-  const scheme = useColorScheme() ?? "light";
-  const palette = Colors[scheme];
+    const scheme = useColorScheme() ?? "light";
+    const palette = Colors[scheme];
 
-  return (
-    <View style={styles.wrapper}>
-      <Text style={[styles.label, { color: palette.textPrimary }]}>{label}</Text>
-      <TextInput
-        style={[
-          styles.input,
-          {
-            color: palette.textPrimary,
-            borderColor: error ? SEMANTIC.error : palette.border,
-          },
-        ]}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={palette.placeholder}
-        secureTextEntry={secureTextEntry}
-        keyboardType={keyboardType}
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-    </View>
-  );
+    return (
+        <View style={styles.wrapper}>
+            <Text style={[styles.label, { color: palette.textPrimary }]}>{label}</Text>
+            <TextInput
+                style={[
+                    styles.input,
+                    {
+                        color: palette.textPrimary,
+                        borderColor: error ? SEMANTIC.error : palette.border,
+                    },
+                ]}
+                value={value}
+                onChangeText={onChangeText}
+                placeholder={placeholder}
+                placeholderTextColor={palette.placeholder}
+                secureTextEntry={secureTextEntry}
+                keyboardType={keyboardType}
+                autoCapitalize="none"
+                autoCorrect={false}
+            />
+            {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        </View>
+    );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: "600",
-    marginBottom: 6,
-  },
-  input: {
-    height: 40,
-    borderBottomWidth: 1.5,
-    fontSize: 16,
-    paddingVertical: 4,
-  },
-  errorText: {
-    color: SEMANTIC.error,
-    fontSize: 12,
-    marginTop: 4,
-  },
+    wrapper: {
+        marginBottom: 16,
+    },
+    label: {
+        fontSize: 14,
+        fontWeight: "600",
+        marginBottom: 6,
+    },
+    input: {
+        height: 40,
+        borderBottomWidth: 1.5,
+        fontSize: 16,
+        paddingVertical: 4,
+    },
+    errorText: {
+        color: SEMANTIC.error,
+        fontSize: 12,
+        marginTop: 4,
+    },
 });

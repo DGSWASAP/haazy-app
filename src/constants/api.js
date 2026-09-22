@@ -4,6 +4,6 @@
 */
 
 export const API_ENDPOINTS = {
-  SIGNUP: "/auth/user/signup",
-  LOGIN: "/auth/user/login",
+    SIGNUP: "/auth/user/signup",
+    LOGIN: "/auth/user/login",
 };

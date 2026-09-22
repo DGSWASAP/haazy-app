@@ -11,45 +11,45 @@ import { SEMANTIC } from "../constants/color";
  * @param {boolean} [props.disabled=false] - 비활성 상태 여부
  */
 export function PrimaryButton({ title, onPress, loading = false, disabled = false }) {
-  const isInactive = loading || disabled;
+    const isInactive = loading || disabled;
 
-  return (
-    <Pressable
-      onPress={isInactive ? undefined : onPress}
-      disabled={isInactive}
-      style={({ pressed }) => [
-        styles.button,
-        isInactive && styles.disabled,
-        pressed && !isInactive && styles.pressed,
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator color={SEMANTIC.textInverse} />
-      ) : (
-        <Text style={styles.title}>{title}</Text>
-      )}
-    </Pressable>
-  );
+    return (
+        <Pressable
+            onPress={isInactive ? undefined : onPress}
+            disabled={isInactive}
+            style={({ pressed }) => [
+                styles.button,
+                isInactive && styles.disabled,
+                pressed && !isInactive && styles.pressed,
+            ]}
+        >
+            {loading ? (
+                <ActivityIndicator color={SEMANTIC.textInverse} />
+            ) : (
+                <Text style={styles.title}>{title}</Text>
+            )}
+        </Pressable>
+    );
 }
 
 const styles = StyleSheet.create({
-  button: {
-    backgroundColor: SEMANTIC.primary,
-    paddingVertical: 14,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-  disabled: {
-    color: SEMANTIC.textDisabled,
-    backgroundColor: SEMANTIC.disabled,
-  },
-  title: {
-    color: SEMANTIC.textInverse,
-    fontSize: 16,
-    fontWeight: "600",
-  },
+    button: {
+        backgroundColor: SEMANTIC.primary,
+        paddingVertical: 14,
+        borderRadius: 8,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    pressed: {
+        opacity: 0.85,
+    },
+    disabled: {
+        color: SEMANTIC.textDisabled,
+        backgroundColor: SEMANTIC.disabled,
+    },
+    title: {
+        color: SEMANTIC.textInverse,
+        fontSize: 16,
+        fontWeight: "600",
+    },
 });

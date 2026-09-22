@@ -1,5 +1,5 @@
-import { ScrollView, Text, View } from 'react-native';
-import { Avatar, styles } from './CommunityUI';
+import { ScrollView, Text, View } from "react-native";
+import { Avatar, styles } from "./CommunityUI";
 
 export default function PostDetail({ post }) {
     return (

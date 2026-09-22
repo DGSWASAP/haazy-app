@@ -1,18 +1,9 @@
-import { ScrollView, Text, TextInput } from 'react-native';
-import { styles } from './CommunityUI';
+import { ScrollView, Text, TextInput } from "react-native";
+import { styles } from "./CommunityUI";
 
-export default function PostEditor({
-    title,
-    body,
-    onTitleChange,
-    onBodyChange,
-    disabled,
-}) {
+export default function PostEditor({ title, body, onTitleChange, onBodyChange, disabled }) {
     return (
-        <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.editor}
-        >
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editor}>
             <TextInput
                 editable={!disabled}
                 accessibilityLabel="게시글 제목"
@@ -27,7 +18,7 @@ export default function PostEditor({
                 editable={!disabled}
                 accessibilityLabel="게시글 내용"
                 placeholder={
-                    '소소한 일상, 궁금한 점, 고마웠던 순간…\n친구들에게 자유롭게 들려주세요.'
+                    "소소한 일상, 궁금한 점, 고마웠던 순간…\n친구들에게 자유롭게 들려주세요."
                 }
                 placeholderTextColor="#9BA1AE"
                 multiline
