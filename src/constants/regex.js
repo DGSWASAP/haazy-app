@@ -5,4 +5,5 @@ export const REGEX = {
   PASSWORD: /^(?=.*\d)(?=.*[^a-zA-Z0-9\s])(?=.*[a-zA-Z])\S+$/,
   USER_ID: /^[가-힣a-zA-Z0-9]+$/,
   NAME: /^[가-힣]+$/,
+  VERIFICATION_CODE: /^\d{6}$/,
 };

@@ -10,17 +10,17 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { AuthButton } from "../../src/components/auth/AuthButton";
-import { ErrorText } from "../../src/components/auth/ErrorText";
-import { FormField } from "../../src/components/auth/FormField";
-import { styles } from "../../src/components/auth/styles";
-import { API_ENDPOINTS } from "../../src/constants/api";
-import { Colors } from "../../src/constants/color";
-import { IMAGES } from "../../src/constants/images";
-import { REGEX } from "../../src/constants/regex";
-import { STORAGE_KEYS } from "../../src/constants/storageKeys";
-import { useColorScheme } from "../../src/hooks/useColorScheme";
-import { api } from "../../src/services/api";
+import { AuthButton } from "../../../src/components/auth/AuthButton";
+import { ErrorText } from "../../../src/components/auth/ErrorText";
+import { FormField } from "../../../src/components/auth/FormField";
+import { styles } from "../../../src/components/auth/styles";
+import { API_ENDPOINTS } from "../../../src/constants/api";
+import { Colors } from "../../../src/constants/color";
+import { IMAGES } from "../../../src/constants/images";
+import { REGEX } from "../../../src/constants/regex";
+import { STORAGE_KEYS } from "../../../src/constants/storageKeys";
+import { useColorScheme } from "../../../src/hooks/useColorScheme";
+import { api } from "../../../src/services/api";
 
 // Validation constants
 const PASSWORD_MIN_LENGTH = 8;
@@ -63,7 +63,8 @@ export default function Login() {
     setSubmitting(true);
 
     try {
-      const response = await api.post(API_ENDPOINTS.LOGIN, {
+      const endpoint = API_ENDPOINTS.LOGIN.BASE;
+      const response = await api.post(endpoint, {
         email,
         password,
       });
@@ -136,7 +137,7 @@ export default function Login() {
           </Text>
           <TouchableOpacity
             onPress={() => {
-              router.replace("./Signup");
+              router.replace("/features/auth/EmailVerification");
             }}
           >
             <Text style={[styles.footerText, styles.link]}>회원가입</Text>

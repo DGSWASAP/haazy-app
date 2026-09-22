@@ -5,5 +5,12 @@
 
 export const API_ENDPOINTS = {
   SIGNUP: "/auth/user/signup",
-  LOGIN: "/auth/user/login",
+  LOGIN: {
+    BASE: "/auth/user/login",
+    GOOGLE: "/auth/user/google-login",
+  },
+  VERIFY: {
+    EMAIL_SEND: "/auth/user/email-verification/send",
+    EMAIL_CONFIRM: "/auth/user/email-verification/confirm",
+  },
 };

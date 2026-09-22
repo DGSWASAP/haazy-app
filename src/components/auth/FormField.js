@@ -14,9 +14,11 @@ import { useColorScheme } from "../../hooks/useColorScheme";
  * @param {string} [props.placeholder] - 플레이스홀더 텍스트
  * @param {boolean} [props.secureTextEntry] - 비밀번호 입력 여부
  * @param {string | null} [props.error] - 인라인 에러 텍스트
- * @param {'default' | 'email-address' | 'numeric' | 'phone-pad'} [props.keyboardType='default'] - 키보드 타입
+ * @param {'default' | 'email-address' | 'numeric' | 'phone-pad' | 'number-pad'} [props.keyboardType='default'] - 키보드 타입
  * @param {import("react-native").StyleProp<import("react-native").ViewStyle>} [props.containerStyle] - 컨테이너 스타일
  * @param {import("react-native").StyleProp<import("react-native").TextStyle>} [props.inputStyle] - 입력창 스타일
+ * @param {React.ReactNode} [props.rightElement] - 입력 필드 우측에 표시할 요소 (인증 버튼 등)
+ * @param {boolean} [props.editable=true] - 입력 가능 여부
  */
 export function FormField({
   label,
@@ -28,6 +30,8 @@ export function FormField({
   keyboardType = "default",
   containerStyle,
   inputStyle,
+  rightElement,
+  editable = true,
   ...restProps
 }) {
   const scheme = useColorScheme() ?? "light";
@@ -36,25 +40,35 @@ export function FormField({
   return (
     <View style={[styles.wrapper, containerStyle]}>
       {label ? <Text style={[styles.label, { color: palette.textPrimary }]}>{label}</Text> : null}
-      <TextInput
+      <View
         style={[
-          styles.input,
+          styles.inputContainer,
           {
-            color: palette.textPrimary,
             borderBottomColor: error ? SEMANTIC.error : palette.border,
           },
-          inputStyle,
         ]}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={palette.placeholder}
-        secureTextEntry={secureTextEntry}
-        keyboardType={keyboardType}
-        autoCapitalize="none"
-        autoCorrect={false}
-        {...restProps}
-      />
+      >
+        <TextInput
+          style={[
+            styles.input,
+            {
+              color: editable ? palette.textPrimary : palette.textDisabled,
+            },
+            inputStyle,
+          ]}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={palette.placeholder}
+          secureTextEntry={secureTextEntry}
+          keyboardType={keyboardType}
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={editable}
+          {...restProps}
+        />
+        {rightElement ? <View style={styles.rightElement}>{rightElement}</View> : null}
+      </View>
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
     </View>
   );
@@ -72,12 +86,21 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     paddingHorizontal: 6,
   },
-  input: {
-    height: LAYOUT.inputHeight ?? 44,
+  inputContainer: {
+    flexDirection: "row",
+    alignItems: "center",
     borderBottomWidth: 1.5,
+  },
+  input: {
+    flex: 1,
+    height: LAYOUT.inputHeight ?? 44,
     fontSize: FONT_SIZE.md,
     paddingVertical: 8,
     paddingHorizontal: 2,
+  },
+  rightElement: {
+    paddingLeft: 8,
+    justifyContent: "center",
   },
   errorText: {
     color: SEMANTIC.error,
