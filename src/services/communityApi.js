@@ -1,4 +1,4 @@
-import { request } from "./client";
+import { request } from "./api";
 
 function normalizePost(post) {
   if (

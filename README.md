@@ -166,3 +166,28 @@ npx expo run:ios --device
 ```
 
 5. **개발자 신뢰**: iPhone `설정 ➔ 일반 ➔ VPN 및 기기 관리`에서 본인 Apple ID 신뢰 클릭 (7일마다 재갱신 필요)
+
+## 폴더 구조
+
+```text
+app/
+  _layout.js          # Safe Area와 상태 표시줄 등 공통 레이아웃
+  index.js            # 커뮤니티 화면
+assets/               # 이미지 리소스
+android/              # Android 네이티브 프로젝트
+src/
+  components/         # 공통 UI 및 커뮤니티 컴포넌트
+  constants/
+    api.js            # API 기본 URL
+    color.js          # 색상
+    storageKeys.js    # 저장 키
+    theme.js          # 테마 상수 재노출
+    typography.js     # 폰트
+  hooks/
+    useColorScheme.js
+  services/
+    api.js            # 공통 HTTP 요청
+    communityApi.js   # 커뮤니티 API
+```
+
+화면 파일은 `app/`, 재사용 코드는 `src/`에 둡니다.

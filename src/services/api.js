@@ -1,15 +1,12 @@
-const BASE_URL = (
-  process.env.EXPO_PUBLIC_API_BASE_URL ||
-  "https://port-0-haazy-server-mt8d43ex834b4f92.sel3.cloudtype.app"
-).replace(/\/$/, "");
+import { BASE_URL } from "../constants/api";
 
-export async function request(path, token, { method = "GET", body, signal } = {}) {
-  if (!token) throw new Error("accessToken을 먼저 설정해주세요.");
+export async function request(path, token, { method = "GET", body, signal, authenticated = true } = {}) {
+  if (authenticated && !token) throw new Error("accessToken을 먼저 설정해주세요.");
   const response = await fetch(`${BASE_URL}${path}`, {
     method,
     signal,
     headers: {
-      Authorization: `Bearer ${token}`,
+      ...(authenticated ? { Authorization: `Bearer ${token}` } : {}),
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -23,7 +20,9 @@ export async function request(path, token, { method = "GET", body, signal } = {}
   }
   if (!response.ok) {
     if (response.status === 401)
-      throw new Error("토큰이 없거나 만료되었습니다. accessToken을 다시 설정해주세요.");
+      throw new Error(authenticated
+        ? "서버가 인증을 거부했습니다. (HTTP 401) 서버 인증 설정에서 다시 로그인해주세요."
+        : "로그인에 실패했습니다. 이메일과 비밀번호를 확인해주세요. (HTTP 401)");
     if (response.status === 403) throw new Error("이 작업을 수행할 권한이 없습니다.");
     throw new Error(`HTTP ${response.status}: ${payload?.message || "요청에 실패했습니다."}`);
   }
