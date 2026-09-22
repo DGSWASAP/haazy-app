@@ -1,7 +1,5 @@
-import App from "./src/App";
+import { Redirect } from 'expo-router';
 
-export default function Page() {
-  return (
-    <App />
-  );
+export default function IndexPage() {
+  return <Redirect href="/post-create" />;
 }

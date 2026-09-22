@@ -11,7 +11,7 @@
     "setup": "npm install && expo prebuild && npx pod-install",
     "prebuild": "expo prebuild",
     "prebuild:clean": "expo prebuild --clean",
-    "lint": "expo lint"
+    "lint": "eslint app"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
