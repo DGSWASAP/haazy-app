@@ -1,5 +1,5 @@
 import AppLoading from "./app-loading";
-import App from "./src/App";
+import App from "./screens/App";
 import { useEffect, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
 
