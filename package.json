@@ -13,7 +13,8 @@
     "prebuild:clean": "expo prebuild --clean",
     "lint": "expo lint",
     "test": "jest",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "format": "prettier --write ."
   },
   "dependencies": {
     "@babel/core": "^7.26.0",
@@ -39,6 +40,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.25.0",
+    "@react-native-community/cli-server-api": "^20.2.0",
     "@testing-library/jest-native": "^5.4.3",
     "@testing-library/react-native": "^14.0.1",
     "babel-jest": "^30.5.1",
