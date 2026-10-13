@@ -4,6 +4,7 @@ import { ScrollView, Text, View } from "react-native";
 import { ErrorText } from "../../src/components/auth/ErrorText";
 import { FormField } from "../../src/components/auth/FormField";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
+import { ROUTES } from "../../src/routes/routes";
 import {
   createErrand,
   deleteErrand,
@@ -11,7 +12,7 @@ import {
   listErrands,
   listMyErrands,
   updateErrand,
-} from "../../src/services/errandApi";
+} from "../../src/services/api/errandApi";
 export default function Errands() {
   const router = useRouter();
   const [items, setItems] = useState([]);
@@ -66,7 +67,7 @@ export default function Errands() {
       contentContainerStyle={{ padding: 24, gap: 12 }}
       keyboardShouldPersistTaps="handled"
     >
-      <Text accessibilityRole="link" onPress={() => router.back()}>
+      <Text accessibilityRole="link" onPress={() => router.dismissTo(ROUTES.HOME)}>
         커뮤니티로 돌아가기
       </Text>
       <Text style={{ fontSize: 28 }}>심부름</Text>

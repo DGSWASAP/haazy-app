@@ -16,10 +16,11 @@ import { ErrorText } from "../../../src/components/auth/ErrorText";
 import { FormField } from "../../../src/components/auth/FormField";
 import { styles } from "../../../src/components/auth/styles";
 import { API_ENDPOINTS } from "../../../src/constants/api";
-import { Colors, SEMANTIC } from "../../../src/constants/color";
 import { IMAGES } from "../../../src/constants/images";
 import { REGEX } from "../../../src/constants/regex";
+import { Colors, SEMANTIC } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
+import { ROUTES } from "../../../src/routes/routes";
 import { api } from "../../../src/services/api";
 
 const EMAIL_REGEX = REGEX.EMAIL;
@@ -177,7 +178,7 @@ export default function EmailVerification() {
     if (!isEmailVerified || !emailVerificationToken) return;
 
     router.push({
-      pathname: "/features/auth/Signup",
+      pathname: ROUTES.SIGNUP,
       params: {
         email,
         emailVerificationToken,
@@ -300,7 +301,7 @@ export default function EmailVerification() {
           </Text>
           <TouchableOpacity
             onPress={() => {
-              router.replace("/features/auth/Login");
+              router.dismissTo(ROUTES.LOGIN);
             }}
           >
             <Text style={[styles.footerText, styles.link]}>로그인</Text>

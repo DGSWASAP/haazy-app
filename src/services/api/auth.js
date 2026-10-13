@@ -1,5 +1,5 @@
 import { request, apiUrl } from "./api";
-import { saveSession } from "./session";
+import { saveSession } from "../session";
 const publicRequest = (path, options) => request(path, null, { ...options, authenticated: false });
 export function normalizeAccessToken(value) {
   let token = value.trim();

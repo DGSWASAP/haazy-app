@@ -1,5 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
-import { SEMANTIC } from "../constants/color";
+import { SEMANTIC } from "../constants/theme/color";
 
 /**
  * 메인 CTA 버튼. 로딩 상태와 비활성 상태를 지원합니다.

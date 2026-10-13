@@ -1,9 +1,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { Colors, SEMANTIC } from "../../constants/color";
-import { LAYOUT } from "../../constants/layout";
-import { FONT_SIZE } from "../../constants/typography";
+import { LAYOUT } from "../../constants/layout/layout";
+import { Colors, SEMANTIC } from "../../constants/theme/color";
+import { FONT_SIZE } from "../../constants/theme/typography";
 import { useColorScheme } from "../../hooks/useColorScheme";
 
 /**

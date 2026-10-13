@@ -8,145 +8,269 @@ const babel = require("@babel/core");
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 global.IS_REACT_ACT_ENVIRONMENT = true;
-function screen(file, services) {
-  const routes = [];
-  let clock = Date.now(),
-    tick;
-  const Native = {
-    KeyboardAvoidingView: "view",
-    ScrollView: "scroll",
-    Text: "text",
-    Platform: { OS: "web" },
-  };
-  const mockComponent = name =>
-    function MockField(props) {
-      return React.createElement(name, props);
-    };
-  const source = babel.transformSync(
-    fs.readFileSync(path.resolve(__dirname, "../app", file), "utf8"),
-    {
-      babelrc: false,
-      configFile: false,
-      plugins: [
-        ["@babel/plugin-transform-react-jsx", { runtime: "automatic" }],
-        "@babel/plugin-transform-modules-commonjs",
-      ],
-    }
-  ).code;
+const root = path.resolve(__dirname, "..");
+
+function evaluate(file, requireMock) {
+  const source = babel.transformSync(fs.readFileSync(path.join(root, file), "utf8"), {
+    babelrc: false,
+    configFile: false,
+    plugins: [
+      ["@babel/plugin-transform-react-jsx", { runtime: "automatic" }],
+      "@babel/plugin-transform-modules-commonjs",
+    ],
+  }).code;
   const module = { exports: {} };
-  const requireMock = name => {
+  vm.runInNewContext(`(function(require,module,exports){${source}\n})`, {
+    console,
+    AbortController,
+    process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://api.example.com" } },
+    setInterval: () => 1,
+    clearInterval: () => {},
+  })(requireMock, module, module.exports);
+  return module.exports;
+}
+const { ROUTES } = evaluate("src/constants/routes/routes.js");
+
+function screen(file, options = {}) {
+  const navigations = [];
+  const backHandlers = new Set();
+  let focused = true;
+  const router = Object.fromEntries(
+    ["push", "replace", "dismissTo", "dismissAll"].map(method => [
+      method,
+      href => navigations.push({ method, href }),
+    ])
+  );
+  router.canDismiss = () => options.canDismiss ?? false;
+  router.dismissAll = () => {
+    assert.ok(router.canDismiss(), "POP_TO_TOP cannot be handled by a single-screen stack");
+    navigations.push({ method: "dismissAll", href: undefined });
+  };
+  const native = Object.fromEntries(
+    [
+      "KeyboardAvoidingView",
+      "ScrollView",
+      "Text",
+      "View",
+      "Image",
+      "TouchableOpacity",
+      "TextInput",
+      "ActivityIndicator",
+      "FlatList",
+    ].map(name => [name, name])
+  );
+  native.Platform = { OS: "web" };
+  native.StyleSheet = { create: value => value };
+  native.BackHandler = {
+    addEventListener: (event, handler) => {
+      backHandlers.add(handler);
+      return { remove: () => backHandlers.delete(handler) };
+    },
+  };
+  const mock = name => props =>
+    React.createElement(name, props, props.rightElement || props.children);
+  function requireMock(name) {
     if (name === "react") return React;
     if (name === "react/jsx-runtime") return require("react/jsx-runtime");
-    if (name === "react-native") return Native;
-    if (name === "expo-router") return { useRouter: () => ({ replace: url => routes.push(url) }) };
-    if (name.endsWith("/auth")) return services;
-    if (name.endsWith("/regex")) {
-      const constants = { exports: {} };
-      const code = babel.transformSync(
-        fs.readFileSync(path.resolve(__dirname, "../src/constants/regex.js"), "utf8"),
-        {
-          babelrc: false,
-          configFile: false,
-          plugins: ["@babel/plugin-transform-modules-commonjs"],
-        }
-      ).code;
-      vm.runInNewContext(code, { exports: constants.exports });
-      return constants.exports;
-    }
-    if (name.endsWith("/FormField")) return { FormField: mockComponent("input") };
-    if (name.endsWith("/PrimaryButton")) return { PrimaryButton: mockComponent("button") };
-    if (name.endsWith("/ErrorText")) return { ErrorText: mockComponent("error") };
+    if (name === "react-native") return native;
+    if (name === "expo-router")
+      return {
+        useRouter: () => router,
+        useLocalSearchParams: () => options.params || {},
+        Redirect: mock("Redirect"),
+        useFocusEffect: callback =>
+          React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
+      };
+    if (name.endsWith("/services/auth")) return options.auth;
+    if (name.endsWith("/services/api"))
+      return { api: { post: options.post || (async () => ({})) } };
+    if (name.endsWith("/session")) return options.session;
+    if (name.endsWith("/communityApi")) return options.community;
+    if (name.endsWith("/adminApi") || name.endsWith("/errandApi")) return {};
+    if (name.endsWith("/useColorScheme")) return { useColorScheme: () => "light" };
+    if (name.endsWith("/images")) return { IMAGES: {} };
+    if (name.includes("/constants/"))
+      return evaluate(`src/constants/${name.split("/constants/")[1]}.js`, requireMock);
+    if (name.endsWith("/styles")) return { styles: {} };
+    if (name.endsWith("/FormField")) return { FormField: mock("input") };
+    if (name.endsWith("/AuthButton")) return { AuthButton: mock("button") };
+    if (name.endsWith("/PrimaryButton")) return { PrimaryButton: mock("button") };
+    if (name.endsWith("/ErrorText")) return { ErrorText: mock("error") };
+    if (name.endsWith("/CommunityUI"))
+      return { Action: mock("action"), Icon: mock("icon"), styles: {} };
+    if (name.includes("/components/"))
+      return { default: mock(name.split("/").at(-1)), __esModule: true };
     throw new Error(`Unmocked ${name}`);
-  };
-  vm.runInNewContext(
-    `(function(require,module,exports){${source}\n})`,
-    {
-      Date: { now: () => clock },
-      setInterval: fn => {
-        tick = fn;
-        return 1;
-      },
-      clearInterval: () => {},
-    },
-    { filename: file }
-  )(requireMock, module, module.exports);
+  }
+  const { default: Component } = evaluate(`app/${file}`, requireMock);
+  let tree;
   return {
-    Component: module.exports.default,
-    routes,
-    advance: ms => {
-      clock += ms;
-      tick();
+    navigations,
+    backHandlers,
+    get tree() {
+      return tree;
+    },
+    async mount() {
+      await act(async () => {
+        tree = create(React.createElement(Component));
+      });
+    },
+    async focus(value) {
+      focused = value;
+      await act(async () => tree.update(React.createElement(Component)));
+    },
+    async unmount() {
+      await act(async () => tree.unmount());
     },
   };
 }
-function field(tree, label) {
-  return tree.root.findAllByType("input").find(x => x.props.label === label);
-}
-function button(tree, title) {
-  return tree.root.findAllByType("button").find(x => x.props.title === title);
-}
-test("login sends email/password and only navigates after authentication", async () => {
-  const calls = [];
-  const ui = screen("login.js", { login: async (...args) => calls.push(args) });
-  let tree;
-  await act(async () => {
-    tree = create(React.createElement(ui.Component));
-  });
-  assert.equal(button(tree, "로그인").props.disabled, true);
-  await act(async () => {
-    field(tree, "이메일").props.onChangeText("user@example.com");
-    field(tree, "비밀번호").props.onChangeText("Password1!");
-  });
-  assert.equal(button(tree, "로그인").props.disabled, false);
-  await act(async () => {
-    await button(tree, "로그인").props.onPress();
-  });
-  assert.deepEqual(calls, [["user@example.com", "Password1!"]]);
-  assert.deepEqual(ui.routes, ["/home"]);
-  await act(async () => tree.unmount());
+const field = (ui, label) => ui.tree.root.findAllByType("input").find(x => x.props.label === label);
+const button = (ui, title) =>
+  ui.tree.root.findAllByType("button").find(x => x.props.title === title);
+const textLink = (ui, label) =>
+  ui.tree.root.findAllByType("Text").find(x => x.props.children === label && x.props.onPress);
+const inlineButton = (ui, label) =>
+  ui.tree.root
+    .findAllByType("TouchableOpacity")
+    .find(x => x.findAllByType("Text").some(t => t.props.children === label));
+
+// 경로 상수와 실제 파일의 대소문자까지 확인하여 존재하지 않는 링크의 재발을 막습니다.
+test("all navigation targets exist and the root redirects to the canonical home", async () => {
+  for (const href of Object.values(ROUTES))
+    assert.ok(fs.existsSync(path.join(root, "app", `${href}.js`)), href);
+  const ui = screen("index.js");
+  await ui.mount();
+  assert.equal(ui.tree.root.findByType("Redirect").props.href, ROUTES.HOME);
+  await ui.unmount();
 });
-test("signup requires confirmed email; email edits and token expiration invalidate verification", async () => {
-  const calls = [];
-  const ui = screen("signup.js", {
-    checkEmail: async () => ({ registered: false }),
-    sendEmailVerification: async () => {},
-    confirmEmailVerification: async () => ({ verificationToken: "verified", expiresIn: 900 }),
-    signup: async body => calls.push(body),
+
+for (const canDismiss of [false, true]) {
+  test(`login waits for authentication and navigates safely (canDismiss=${canDismiss})`, async () => {
+    const calls = [];
+    let fail = true;
+    const ui = screen("features/auth/Login.js", {
+      canDismiss,
+      auth: {
+        login: async (...args) => {
+          calls.push(args);
+          if (fail) throw new Error("로그인 실패");
+        },
+      },
+    });
+    await ui.mount();
+    assert.equal(button(ui, "로그인").props.disabled, true);
+    await act(async () => {
+      field(ui, "이메일").props.onChangeText("user@example.com");
+      field(ui, "비밀번호").props.onChangeText("Password1!");
+    });
+    await act(async () => button(ui, "로그인").props.onPress());
+    assert.equal(ui.navigations.length, 0);
+    fail = false;
+    await act(async () => button(ui, "로그인").props.onPress());
+    assert.deepEqual(calls.at(-1), ["user@example.com", "Password1!"]);
+    assert.deepEqual(ui.navigations, [
+      ...(canDismiss ? [{ method: "dismissAll", href: undefined }] : []),
+      { method: "replace", href: ROUTES.HOME },
+    ]);
+    await ui.unmount();
   });
-  let tree;
-  await act(async () => {
-    tree = create(React.createElement(ui.Component));
+}
+
+test("signup deep links without verification redirect before showing the form", async () => {
+  const ui = screen("features/auth/Signup.js");
+  await ui.mount();
+  assert.equal(ui.tree.root.findByType("Redirect").props.href, ROUTES.EMAIL_VERIFICATION);
+  assert.equal(ui.tree.root.findAllByType("input").length, 0);
+  await ui.unmount();
+});
+
+for (const canDismiss of [false, true]) {
+  test(`verified signup returns to login safely (canDismiss=${canDismiss})`, async () => {
+    const verification = screen("features/auth/EmailVerification.js", {
+      post: async url => (url.endsWith("confirm") ? { verificationToken: "verified" } : {}),
+    });
+    await verification.mount();
+    assert.equal(button(verification, "다음").props.disabled, true);
+    await act(async () => field(verification, "이메일").props.onChangeText("user@example.com"));
+    await act(async () => inlineButton(verification, "인증요청").props.onPress());
+    await act(async () => field(verification, "인증번호 (01:00)").props.onChangeText("123456"));
+    await act(async () => inlineButton(verification, "확인").props.onPress());
+    await act(async () => button(verification, "다음").props.onPress());
+    const navigation = verification.navigations.at(-1);
+    assert.equal(navigation.method, "push");
+    assert.equal(navigation.href.pathname, ROUTES.SIGNUP);
+    assert.equal(navigation.href.params.emailVerificationToken, "verified");
+    const calls = [];
+    const signup = screen("features/auth/Signup.js", {
+      canDismiss,
+      params: navigation.href.params,
+      post: async (url, body) => {
+        calls.push({ url, body });
+        return {};
+      },
+    });
+    await signup.mount();
+    await act(async () => {
+      field(signup, "이름").props.onChangeText("홍길동");
+      field(signup, "비밀번호").props.onChangeText("Password1!");
+      field(signup, "비밀번호 확인").props.onChangeText("Password1!");
+    });
+    await act(async () => button(signup, "회원가입").props.onPress());
+    assert.equal(calls[0].body.emailVerificationToken, "verified");
+    assert.deepEqual(signup.navigations, [
+      ...(canDismiss ? [{ method: "dismissAll", href: undefined }] : []),
+      { method: "replace", href: ROUTES.LOGIN },
+    ]);
+    await signup.unmount();
+    await verification.unmount();
   });
-  await act(async () => {
-    for (const [label, value] of [
-      ["이메일", "user@example.com"],
-      ["이름 (최대 30자)", "Name"],
-      ["닉네임 (최대 30자)", "Nick"],
-      ["비밀번호 (8~72자, 영문·숫자·특수문자 포함)", "Password1!"],
-      ["비밀번호 확인", "Password1!"],
-    ])
-      field(tree, label).props.onChangeText(value);
+}
+
+test("home links resolve, session refreshes on focus, and Android back handler is scoped to focus", async () => {
+  let token = null;
+  const loaded = [];
+  const ui = screen("features/home/Home.js", {
+    session: {
+      getAccessToken: async () => token,
+      clearSession: async () => {
+        token = null;
+      },
+    },
+    community: {
+      listPosts: async value => {
+        loaded.push(value);
+        return [];
+      },
+    },
   });
-  assert.ok(button(tree, "회원가입").props.disabled);
-  await act(async () => {
-    await button(tree, "인증번호 발송").props.onPress();
-  });
-  assert.ok(tree.root.findAllByType("button").some(x => x.props.title.includes("60초")));
-  await act(async () => field(tree, "인증번호 (6자리)").props.onChangeText("123456"));
-  await act(async () => {
-    await button(tree, "이메일 인증").props.onPress();
-  });
-  assert.ok(!button(tree, "회원가입").props.disabled);
-  await act(async () => {
-    await button(tree, "회원가입").props.onPress();
-  });
-  assert.equal(calls[0].email, "user@example.com");
-  assert.equal(calls[0].emailVerificationToken, "verified");
-  assert.deepEqual(ui.routes, ["/login"]);
-  await act(async () => ui.advance(900001));
-  assert.ok(button(tree, "회원가입").props.disabled);
-  await act(async () => field(tree, "이메일").props.onChangeText("other@example.com"));
-  assert.ok(button(tree, "회원가입").props.disabled);
-  assert.ok(button(tree, "이메일 인증").props.disabled);
-  await act(async () => tree.unmount());
+  await ui.mount();
+  await act(async () => textLink(ui, "심부름").props.onPress());
+  await act(async () => textLink(ui, "관리자").props.onPress());
+  await act(async () => textLink(ui, "로그인").props.onPress());
+  assert.deepEqual(
+    ui.navigations.map(x => x.href),
+    [ROUTES.ERRANDS, ROUTES.ADMIN, ROUTES.LOGIN]
+  );
+  assert.equal(ui.backHandlers.size, 1);
+  await ui.focus(false);
+  assert.equal(ui.backHandlers.size, 0);
+  token = "new-session";
+  await ui.focus(true);
+  assert.deepEqual(loaded, ["new-session"]);
+  assert.equal(ui.backHandlers.size, 1);
+  await act(async () => textLink(ui, "로그아웃").props.onPress());
+  assert.equal(token, null);
+  assert.deepEqual(ui.navigations.at(-1), { method: "replace", href: ROUTES.LOGIN });
+  await ui.unmount();
+  assert.equal(ui.backHandlers.size, 0);
+});
+
+test("directly opened utility pages can always return home without prior history", async () => {
+  for (const file of ["features/admin.js", "features/errands.js"]) {
+    const ui = screen(file);
+    await ui.mount();
+    await act(async () => textLink(ui, "커뮤니티로 돌아가기").props.onPress());
+    assert.deepEqual(ui.navigations, [{ method: "dismissTo", href: ROUTES.HOME }]);
+    await ui.unmount();
+  }
 });

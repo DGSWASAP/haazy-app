@@ -19,7 +19,7 @@ function harness() {
     Number,
     JSON,
     encodeURIComponent,
-    process: { env: {} },
+    process: { env: { EXPO_PUBLIC_API_BASE_URL: spec.servers[0].url } },
     globalThis: {
       localStorage: {
         getItem: k => storage.get(k) || null,
@@ -65,6 +65,7 @@ function harness() {
             throw new Error("Web must not use SecureStore");
           },
         };
+      if (!name.startsWith(".")) return require(name);
       return load(
         path.relative(
           path.resolve(__dirname, ".."),
