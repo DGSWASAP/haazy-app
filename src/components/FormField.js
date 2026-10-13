@@ -37,6 +37,7 @@ export function FormField({
                         borderColor: error ? SEMANTIC.error : palette.border,
                     },
                 ]}
+                accessibilityLabel={label}
                 value={value}
                 onChangeText={onChangeText}
                 placeholder={placeholder}

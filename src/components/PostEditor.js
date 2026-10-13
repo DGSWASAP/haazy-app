@@ -1,9 +1,29 @@
 import { ScrollView, Text, TextInput } from "react-native";
 import { styles } from "./CommunityUI";
 
-export default function PostEditor({ title, body, onTitleChange, onBodyChange, disabled }) {
+export default function PostEditor({
+    title,
+    body,
+    onTitleChange,
+    onBodyChange,
+    disabled,
+    categoryId,
+    onCategoryChange,
+    editing,
+}) {
     return (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editor}>
+            {!editing && (
+                <TextInput
+                    accessibilityLabel="카테고리 ID"
+                    placeholder="카테고리 ID"
+                    keyboardType="numeric"
+                    value={categoryId}
+                    onChangeText={onCategoryChange}
+                    editable={!disabled}
+                    style={styles.searchInput}
+                />
+            )}
             <TextInput
                 editable={!disabled}
                 accessibilityLabel="게시글 제목"
