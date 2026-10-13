@@ -13,8 +13,9 @@
     "prebuild:clean": "expo prebuild --clean",
     "lint": "expo lint",
     "test": "jest",
+    "format": "prettier --write .",
     "test:watch": "jest --watch",
-    "format": "prettier --write ."
+    "test:api": "node --test tests/*.test.cjs"
   },
   "dependencies": {
     "@babel/core": "^7.26.0",
