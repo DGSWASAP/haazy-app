@@ -3,35 +3,35 @@ import { Platform } from "react-native";
 import { STORAGE_KEYS } from "../constants/storageKeys";
 const EXPIRY_KEY = "haazyTokenExpiresAt";
 async function read(key) {
-    return Platform.OS === "web"
-        ? globalThis.localStorage?.getItem(key)
-        : SecureStore.getItemAsync(key);
+  return Platform.OS === "web"
+    ? globalThis.localStorage?.getItem(key)
+    : SecureStore.getItemAsync(key);
 }
 async function write(key, value) {
-    if (Platform.OS === "web") globalThis.localStorage.setItem(key, value);
-    else await SecureStore.setItemAsync(key, value);
+  if (Platform.OS === "web") globalThis.localStorage.setItem(key, value);
+  else await SecureStore.setItemAsync(key, value);
 }
 async function remove(key) {
-    if (Platform.OS === "web") globalThis.localStorage?.removeItem(key);
-    else await SecureStore.deleteItemAsync(key);
+  if (Platform.OS === "web") globalThis.localStorage?.removeItem(key);
+  else await SecureStore.deleteItemAsync(key);
 }
 export async function clearSession() {
-    await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]);
+  await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]);
 }
 export async function saveSession({ accessToken, expiresIn }) {
-    if (typeof accessToken !== "string" || !accessToken.trim())
-        throw new Error("로그인 응답에 토큰이 없습니다.");
-    await write(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
-    if (Number.isFinite(expiresIn) && expiresIn > 0)
-        await write(EXPIRY_KEY, String(Date.now() + expiresIn * 1000));
-    else await remove(EXPIRY_KEY);
-    return accessToken;
+  if (typeof accessToken !== "string" || !accessToken.trim())
+    throw new Error("로그인 응답에 토큰이 없습니다.");
+  await write(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
+  if (Number.isFinite(expiresIn) && expiresIn > 0)
+    await write(EXPIRY_KEY, String(Date.now() + expiresIn * 1000));
+  else await remove(EXPIRY_KEY);
+  return accessToken;
 }
 export async function getAccessToken() {
-    const expiry = Number(await read(EXPIRY_KEY));
-    if (expiry && Date.now() >= expiry) {
-        await clearSession();
-        return null;
-    }
-    return read(STORAGE_KEYS.ACCESS_TOKEN);
+  const expiry = Number(await read(EXPIRY_KEY));
+  if (expiry && Date.now() >= expiry) {
+    await clearSession();
+    return null;
+  }
+  return read(STORAGE_KEYS.ACCESS_TOKEN);
 }
