@@ -28,7 +28,7 @@ export const LAYOUT = {
 
 /**
  * window 크기를 동적으로 가져오는 훅
- * @returns {{ width: number, height: number, isLandscape: boolean }}
+ * @returns {{windowWidth: number, windowHeight: number, isLandscape: boolean, paddingHorizontal: number, paddingVertical: number, borderRadius: number, borderRadiusSm: number, borderRadiusLg: number, headerHeight: number, tabBarHeight: number, inputHeight: number, buttonHeight: number, iconSm: number, iconMd: number, iconLg: number, spacing: {xs: number, sm: number, md: number, lg: number, xl: number}}}
  */
 export function useLayout() {
     const { width, height } = useWindowDimensions();
