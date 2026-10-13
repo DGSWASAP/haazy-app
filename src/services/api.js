@@ -1,6 +1,6 @@
 import { BASE_URL } from "../constants/api";
 
-import axios from "axios";
+import { create } from "axios";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { STORAGE_KEYS } from "../constants/storageKeys";
@@ -48,7 +48,7 @@ export async function request(
  * - 자동 인증 헤더 주입
  * - 에러 처리 통일
  */
-export const api = axios.create({
+export const api = create({
     baseURL: BASE_URL,
     timeout: 10000,
     headers: {
