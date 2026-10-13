@@ -1,5 +1,5 @@
-import * as SecureStore from "expo-secure-store";
-import { STORAGE_KEYS } from "../src/constants/storageKeys";
+import { useRouter } from "expo-router";
+import { getAccessToken, saveSession, clearSession } from "../src/services/session";
 import { useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
@@ -24,18 +24,10 @@ import {
     deletePost,
 } from "../src/services/communityApi";
 
-function storedToken() {
-    try {
-        return Platform.OS === "web"
-            ? globalThis.localStorage?.getItem(STORAGE_KEYS.accessToken) || ""
-            : "";
-    } catch {
-        return "";
-    }
-}
-
 export default function CommunityScreen() {
-    const [token, setToken] = useState(storedToken);
+    const router = useRouter();
+    const [token, setToken] = useState("");
+    const [categoryId, setCategoryId] = useState("");
     const [posts, setPosts] = useState([]);
     const [query, setQuery] = useState("");
     const [searching, setSearching] = useState(false);
@@ -68,9 +60,8 @@ export default function CommunityScreen() {
         }
     }
     useEffect(() => {
-        if (Platform.OS === "web") return;
         let active = true;
-        SecureStore.getItemAsync(STORAGE_KEYS.ACCESS_TOKEN)
+        getAccessToken()
             .then(value => {
                 if (active && value) setToken(value);
             })
@@ -128,7 +119,13 @@ export default function CommunityScreen() {
         }
     }
     async function publish() {
-        if (mutation.current || !title.trim() || !body.trim()) return;
+        if (
+            mutation.current ||
+            !title.trim() ||
+            !body.trim() ||
+            (!editingId && !/^\d+$/.test(categoryId))
+        )
+            return;
         mutation.current = true;
         setBusy(true);
         setError("");
@@ -137,7 +134,7 @@ export default function CommunityScreen() {
             if (editingId) {
                 await updatePost(editingId, title.trim(), body.trim(), token);
             } else {
-                await createPost(title.trim(), body.trim(), token);
+                await createPost(title.trim(), body.trim(), token, Number(categoryId));
             }
             setTitle("");
             setBody("");
@@ -199,12 +196,30 @@ export default function CommunityScreen() {
                             <Icon name="search-outline" />
                         </Action>
                     </View>
+                    <View style={{ flexDirection: "row", gap: 16, paddingHorizontal: 22 }}>
+                        <Text accessibilityRole="link" onPress={() => router.push("/errands")}>
+                            심부름
+                        </Text>
+                        <Text accessibilityRole="link" onPress={() => router.push("/admin")}>
+                            관리자
+                        </Text>
+                        <Text
+                            accessibilityRole="link"
+                            onPress={async () => {
+                                await clearSession();
+                                setToken("");
+                                router.push("/login");
+                            }}
+                        >
+                            {token ? "로그아웃" : "로그인"}
+                        </Text>
+                    </View>
                     <AccessTokenPanel
                         hasToken={!!token}
                         disabled={busy || loading}
-                        onApply={value => {
-                            if (Platform.OS === "web")
-                                globalThis.localStorage.setItem(STORAGE_KEYS.accessToken, value);
+                        onApply={async value => {
+                            if (value !== (await getAccessToken()))
+                                await saveSession({ accessToken: value });
                             if (value === token) load(value);
                             else setToken(value);
                         }}
@@ -234,7 +249,12 @@ export default function CommunityScreen() {
                     {screen === "compose" ? (
                         <Action
                             label="게시글 저장"
-                            disabled={busy || !title.trim() || !body.trim()}
+                            disabled={
+                                busy ||
+                                !title.trim() ||
+                                !body.trim() ||
+                                (!editingId && !/^\d+$/.test(categoryId))
+                            }
                             onPress={publish}
                         >
                             <Text style={styles.link}>{busy ? "저장 중" : "저장"}</Text>
@@ -348,12 +368,15 @@ export default function CommunityScreen() {
                     body={body}
                     onTitleChange={setTitle}
                     onBodyChange={setBody}
+                    categoryId={categoryId}
+                    onCategoryChange={setCategoryId}
+                    editing={!!editingId}
                     disabled={busy}
                 />
             ) : (
                 selected && (
                     <>
-                        <PostDetail post={selected} />
+                        <PostDetail post={selected} token={token} />
                         <View style={{ padding: 16, gap: 8 }}>
                             {confirmDelete ? (
                                 <>

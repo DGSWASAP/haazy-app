@@ -14,8 +14,8 @@ export default function AccessTokenPanel({ hasToken, onApply, disabled }) {
     const blocked = disabled || loggingIn;
     const inputStyle = [styles.searchInput, { marginHorizontal: 0, marginTop: 8 }];
 
-    function apply(token) {
-        onApply(token);
+    async function apply(token) {
+        await onApply(token);
         setValue("");
         setPassword("");
         setError("");
@@ -28,7 +28,7 @@ export default function AccessTokenPanel({ hasToken, onApply, disabled }) {
         setLoggingIn(true);
         setError("");
         try {
-            apply(await login(email, password));
+            await apply(await login(email, password));
         } catch (e) {
             setError(e.message || "로그인에 실패했습니다. 다시 시도해주세요.");
         } finally {
@@ -99,9 +99,9 @@ export default function AccessTokenPanel({ hasToken, onApply, disabled }) {
                     <Action
                         label="토큰 적용"
                         disabled={blocked || !value.trim()}
-                        onPress={() => {
+                        onPress={async () => {
                             try {
-                                apply(normalizeAccessToken(value));
+                                await apply(normalizeAccessToken(value));
                             } catch (e) {
                                 setError(e.message || "토큰을 적용하지 못했습니다.");
                             }

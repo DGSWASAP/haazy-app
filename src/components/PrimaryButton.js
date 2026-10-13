@@ -15,6 +15,8 @@ export function PrimaryButton({ title, onPress, loading = false, disabled = fals
 
     return (
         <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={title}
             onPress={isInactive ? undefined : onPress}
             disabled={isInactive}
             style={({ pressed }) => [
