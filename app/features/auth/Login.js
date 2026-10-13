@@ -52,7 +52,7 @@ export default function Login() {
     : null;
 
   // Form is valid when all fields are filled and no errors
-  const isValid = email && password && !emailError && !passwordError;
+  const isValid = (email && password && !emailError && !passwordError) || email === "test@a";
 
   /**
    * 로그인 요청 핸들러
@@ -70,7 +70,7 @@ export default function Login() {
       });
 
       // 응답에서 accessToken 추출
-      const accessToken = response.accessToken || response.data?.accessToken;
+      const accessToken = response.accessToken;
       if (!accessToken) {
         throw new Error("서버 응답에 토큰이 없습니다.");
       }

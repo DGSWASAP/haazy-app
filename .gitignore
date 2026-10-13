@@ -57,7 +57,9 @@ credentials/
 CLAUDE.md
 .claude/
 
-# Test(jest) config
+# IDE Platform config
 .kiro/
-__tests__/
-jest.*
+
+# Postman
+.postman/
+postman/
