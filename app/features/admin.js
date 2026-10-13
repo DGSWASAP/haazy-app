@@ -4,7 +4,8 @@ import { ScrollView, Text } from "react-native";
 import { ErrorText } from "../../src/components/auth/ErrorText";
 import { FormField } from "../../src/components/auth/FormField";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
-import { createUser, deleteUser, getUser, updateUser } from "../../src/services/adminApi";
+import { ROUTES } from "../../src/routes/routes";
+import { createUser, deleteUser, getUser, updateUser } from "../../src/services/api/adminApi";
 export default function Admin() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -37,7 +38,7 @@ export default function Admin() {
       contentContainerStyle={{ padding: 24, gap: 12 }}
       keyboardShouldPersistTaps="handled"
     >
-      <Text accessibilityRole="link" onPress={() => router.back()}>
+      <Text accessibilityRole="link" onPress={() => router.dismissTo(ROUTES.HOME)}>
         커뮤니티로 돌아가기
       </Text>
       <Text style={{ fontSize: 28 }}>사용자 관리</Text>

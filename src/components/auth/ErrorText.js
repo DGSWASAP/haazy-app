@@ -1,7 +1,7 @@
 import { StyleSheet, Text } from "react-native";
-import { SEMANTIC } from "../../constants/color";
-import { LAYOUT } from "../../constants/layout";
-import { FONT_SIZE } from "../../constants/typography";
+import { LAYOUT } from "../../constants/layout/layout";
+import { SEMANTIC } from "../../constants/theme/color";
+import { FONT_SIZE } from "../../constants/theme/typography";
 
 /**
  * 에러 메시지를 표시하는 컴포넌트.

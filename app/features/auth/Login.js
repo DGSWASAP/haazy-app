@@ -1,5 +1,4 @@
 import { useRouter } from "expo-router";
-import * as SecureStore from "expo-secure-store";
 import { useState } from "react";
 import {
   Image,
@@ -14,13 +13,12 @@ import { AuthButton } from "../../../src/components/auth/AuthButton";
 import { ErrorText } from "../../../src/components/auth/ErrorText";
 import { FormField } from "../../../src/components/auth/FormField";
 import { styles } from "../../../src/components/auth/styles";
-import { API_ENDPOINTS } from "../../../src/constants/api";
-import { Colors } from "../../../src/constants/color";
 import { IMAGES } from "../../../src/constants/images";
 import { REGEX } from "../../../src/constants/regex";
-import { STORAGE_KEYS } from "../../../src/constants/storageKeys";
+import { Colors } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
-import { api } from "../../../src/services/api";
+import { ROUTES } from "../../../src/routes/routes";
+import { login } from "../../../src/services/api/auth";
 
 // Validation constants
 const PASSWORD_MIN_LENGTH = 8;
@@ -59,30 +57,16 @@ export default function Login() {
    * 사용자 인증 후 토큰을 SecureStore에 저장합니다.
    */
   const handleSubmit = async () => {
+    if (!isValid || submitting) return;
     setError(null);
     setSubmitting(true);
 
     try {
-      const endpoint = API_ENDPOINTS.LOGIN.BASE;
-      const response = await api.post(endpoint, {
-        email,
-        password,
-      });
-
-      // 응답에서 accessToken 추출
-      const accessToken = response.accessToken;
-      if (!accessToken) {
-        throw new Error("서버 응답에 토큰이 없습니다.");
+      await login(email, password);
+      if (router.canDismiss()) {
+        router.dismissAll();
       }
-
-      // 토큰을 SecureStore에 저장
-      if (Platform.OS === "web") {
-        globalThis.localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
-      } else {
-        await SecureStore.setItemAsync(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
-      }
-
-      router.replace("/features/home/Home");
+      router.replace(ROUTES.HOME);
     } catch (error) {
       // 에러 처리
       if (error.status === 401) {
@@ -138,7 +122,7 @@ export default function Login() {
           </Text>
           <TouchableOpacity
             onPress={() => {
-              router.replace("/features/auth/EmailVerification");
+              router.push(ROUTES.EMAIL_VERIFICATION);
             }}
           >
             <Text style={[styles.footerText, styles.link]}>회원가입</Text>

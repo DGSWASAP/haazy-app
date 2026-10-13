@@ -1,5 +1,5 @@
-import * as SecureStore from "expo-secure-store";
-import { useEffect, useRef, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   BackHandler,
@@ -15,27 +15,20 @@ import { Action, BLUE, Icon, styles } from "../../../src/components/CommunityUI"
 import PostCard from "../../../src/components/PostCard";
 import PostDetail from "../../../src/components/PostDetail";
 import PostEditor from "../../../src/components/PostEditor";
-import { STORAGE_KEYS } from "../../../src/constants/storageKeys";
+import { ROUTES } from "../../../src/routes/routes";
 import {
   createPost,
   deletePost,
   getPost,
   listPosts,
   updatePost,
-} from "../../../src/services/communityApi";
-
-function storedToken() {
-  try {
-    return Platform.OS === "web"
-      ? globalThis.localStorage?.getItem(STORAGE_KEYS.accessToken) || ""
-      : "";
-  } catch {
-    return "";
-  }
-}
+} from "../../../src/services/api/communityApi";
+import { clearSession, getAccessToken, saveSession } from "../../../src/services/session";
 
 export default function CommunityScreen() {
-  const [token, setToken] = useState(storedToken);
+  const router = useRouter();
+  const [token, setToken] = useState("");
+  const [categoryId, setCategoryId] = useState("");
   const [posts, setPosts] = useState([]);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -67,45 +60,51 @@ export default function CommunityScreen() {
       if (!controller.signal.aborted) setLoading(false);
     }
   }
-  useEffect(() => {
-    if (Platform.OS === "web") return;
-    let active = true;
-    SecureStore.getItemAsync(STORAGE_KEYS.ACCESS_TOKEN)
-      .then(value => {
-        if (active && value) setToken(value);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      getAccessToken()
+        .then(value => {
+          if (active) setToken(value || "");
+        })
+        .catch(() => {
+          if (active) setError("로그인 정보를 불러오지 못했습니다. 다시 로그인해주세요.");
+        });
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
 
   useEffect(() => {
     setPosts([]);
     setSelected(null);
     setScreen("feed");
+    setLoading(false);
     if (token) load(token);
     return () => activeRequest.current?.abort();
     // Token changes start a new authenticated session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  function back() {
+  const back = useCallback(() => {
     if (mutation.current) return;
     activeRequest.current?.abort();
     setLoading(false);
     setScreen("feed");
     setConfirmDelete(false);
     setError("");
-  }
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (screen === "feed") return false;
-      back();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [screen]);
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (screen === "feed") return false;
+        back();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [screen, back])
+  );
 
   async function openPost(id) {
     if (mutation.current) return;
@@ -128,7 +127,13 @@ export default function CommunityScreen() {
     }
   }
   async function publish() {
-    if (mutation.current || !title.trim() || !body.trim()) return;
+    if (
+      mutation.current ||
+      !title.trim() ||
+      !body.trim() ||
+      (!editingId && !/^\d+$/.test(categoryId))
+    )
+      return;
     mutation.current = true;
     setBusy(true);
     setError("");
@@ -137,7 +142,7 @@ export default function CommunityScreen() {
       if (editingId) {
         await updatePost(editingId, title.trim(), body.trim(), token);
       } else {
-        await createPost(title.trim(), body.trim(), token);
+        await createPost(title.trim(), body.trim(), token, Number(categoryId));
       }
       setTitle("");
       setBody("");
@@ -199,12 +204,37 @@ export default function CommunityScreen() {
               <Icon name="search-outline" />
             </Action>
           </View>
+          <View style={{ flexDirection: "row", gap: 16, paddingHorizontal: 22 }}>
+            <Text accessibilityRole="link" onPress={() => router.push(ROUTES.ERRANDS)}>
+              심부름
+            </Text>
+            <Text accessibilityRole="link" onPress={() => router.push(ROUTES.ADMIN)}>
+              관리자
+            </Text>
+            <Text
+              accessibilityRole="link"
+              onPress={async () => {
+                try {
+                  if (token) {
+                    await clearSession();
+                    setToken("");
+                    router.replace(ROUTES.LOGIN);
+                  } else {
+                    router.push(ROUTES.LOGIN);
+                  }
+                } catch (e) {
+                  setError(e.message || "로그아웃하지 못했습니다. 다시 시도해주세요.");
+                }
+              }}
+            >
+              {token ? "로그아웃" : "로그인"}
+            </Text>
+          </View>
           <AccessTokenPanel
             hasToken={!!token}
             disabled={busy || loading}
-            onApply={value => {
-              if (Platform.OS === "web")
-                globalThis.localStorage.setItem(STORAGE_KEYS.accessToken, value);
+            onApply={async value => {
+              if (value !== (await getAccessToken())) await saveSession({ accessToken: value });
               if (value === token) load(value);
               else setToken(value);
             }}
@@ -230,7 +260,9 @@ export default function CommunityScreen() {
           {screen === "compose" ? (
             <Action
               label="게시글 저장"
-              disabled={busy || !title.trim() || !body.trim()}
+              disabled={
+                busy || !title.trim() || !body.trim() || (!editingId && !/^\d+$/.test(categoryId))
+              }
               onPress={publish}
             >
               <Text style={styles.link}>{busy ? "저장 중" : "저장"}</Text>
@@ -328,12 +360,15 @@ export default function CommunityScreen() {
           body={body}
           onTitleChange={setTitle}
           onBodyChange={setBody}
+          categoryId={categoryId}
+          onCategoryChange={setCategoryId}
+          editing={!!editingId}
           disabled={busy}
         />
       ) : (
         selected && (
           <>
-            <PostDetail post={selected} />
+            <PostDetail post={selected} token={token} />
             <View style={{ padding: 16, gap: 8 }}>
               {confirmDelete ? (
                 <>

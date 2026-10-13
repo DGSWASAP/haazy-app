@@ -1,7 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
-import { SEMANTIC } from "../../constants/color";
-import { LAYOUT } from "../../constants/layout";
-import { FONT_SIZE } from "../../constants/typography";
+import { LAYOUT } from "../../constants/layout/layout";
+import { SEMANTIC } from "../../constants/theme/color";
+import { FONT_SIZE } from "../../constants/theme/typography";
 
 /**
  * 메인 CTA 버튼. 로딩 상태와 비활성 상태를 지원합니다.

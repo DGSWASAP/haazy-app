@@ -1,10 +1,10 @@
 import { create } from "axios";
 import * as SecureStore from "expo-secure-store";
-import { STORAGE_KEYS } from "../constants/storageKeys";
+import { STORAGE_KEYS } from "../../constants/storageKeys";
 import { Platform } from "react-native";
 
-import { BASE_URL } from "../constants/api";
-import { getAccessToken, clearSession } from "./session";
+import { BASE_URL } from "../../constants/api";
+import { getAccessToken, clearSession } from "../session";
 export class ApiError extends Error {
   constructor(message, status, data) {
     super(message);

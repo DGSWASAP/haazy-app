@@ -1,5 +1,5 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import {
   Image,
   KeyboardAvoidingView,
@@ -15,11 +15,12 @@ import { ErrorText } from "../../../src/components/auth/ErrorText";
 import { FormField } from "../../../src/components/auth/FormField";
 import { styles } from "../../../src/components/auth/styles";
 import { API_ENDPOINTS } from "../../../src/constants/api";
-import { Colors } from "../../../src/constants/color";
 import { IMAGES } from "../../../src/constants/images";
 import { REGEX } from "../../../src/constants/regex";
+import { Colors } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
-import { api } from "../../../src/services/api";
+import { ROUTES } from "../../../src/routes/routes";
+import { api } from "../../../src/services/api/api";
 
 // Validation constants
 const PASSWORD_MIN_LENGTH = 8;
@@ -41,13 +42,6 @@ export default function Signup() {
   const email = typeof params.email === "string" ? params.email : "";
   const emailVerificationToken =
     typeof params.emailVerificationToken === "string" ? params.emailVerificationToken : "";
-
-  // 이메일 인증 정보 없이 접근한 경우 이메일 인증 화면으로 리디렉트
-  useEffect(() => {
-    if (!email || !emailVerificationToken) {
-      router.replace("/features/auth/EmailVerification");
-    }
-  }, [email, emailVerificationToken, router]);
 
   // Form state
   const [password, setPassword] = useState("");
@@ -109,7 +103,10 @@ export default function Signup() {
       console.log("Signup successful:", response);
 
       // 성공 시 로그인 화면으로 이동
-      router.replace("/features/auth/Login");
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
+      router.replace(ROUTES.LOGIN);
     } catch (err) {
       if (err.status === 409) {
         setError("이미 존재하는 계정입니다");
@@ -122,6 +119,10 @@ export default function Signup() {
     }
   };
 
+  if (!email || !emailVerificationToken) {
+    return <Redirect href={ROUTES.EMAIL_VERIFICATION} />;
+  }
+
   return (
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: palette.background }]}
@@ -130,7 +131,7 @@ export default function Signup() {
       {/* 뒤로가기 버튼 */}
       <TouchableOpacity
         style={localStyles.backButton}
-        onPress={() => router.back()}
+        onPress={() => router.dismissTo(ROUTES.EMAIL_VERIFICATION)}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
         <Text style={[localStyles.backButtonText, { color: palette.textPrimary }]}>←</Text>
@@ -192,7 +193,7 @@ export default function Signup() {
           </Text>
           <TouchableOpacity
             onPress={() => {
-              router.replace("/features/auth/Login");
+              router.dismissTo(ROUTES.LOGIN);
             }}
           >
             <Text style={[styles.footerText, styles.link]}>로그인</Text>
