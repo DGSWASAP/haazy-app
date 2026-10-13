@@ -1,3 +1,4 @@
 export const STORAGE_KEYS = {
-  accessToken: "accessToken",
+    accessToken: "userToken",
+    ACCESS_TOKEN: "userToken",
 };

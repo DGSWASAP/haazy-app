@@ -55,4 +55,9 @@ credentials/
 
 # agent environment config
 CLAUDE.md
-.claude/settings.local.json
+.claude/
+
+# Test(jest) config
+.kiro/
+__tests__/
+jest.*
