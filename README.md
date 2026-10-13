@@ -64,36 +64,36 @@ npx expo start -c
 name: Android EAS Build
 
 on:
-  push:
-    branches:
-      - main
+    push:
+        branches:
+            - main
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: "npm"
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: "npm"
 
-      - name: Setup Expo and EAS
-        uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-          eas-cache: true
-          packager: npm
+            - name: Setup Expo and EAS
+              uses: expo/expo-github-action@v8
+              with:
+                  eas-version: latest
+                  token: ${{ secrets.EXPO_TOKEN }}
+                  eas-cache: true
+                  packager: npm
 
-      - name: Install dependencies
-        run: npm ci
+            - name: Install dependencies
+              run: npm ci
 
-      - name: Build Android App
-        run: eas build --platform android --profile preview --non-interactive
+            - name: Build Android App
+              run: eas build --platform android --profile preview --non-interactive
 ```
 
 ---
@@ -190,3 +190,13 @@ src/
 ```
 
 화면 파일은 `app/`, 재사용 코드는 `src/`에 둡니다.
+
+## API 연동
+
+현재 Swagger의 36개 API와 화면 연결, 소셜 로그인 SDK 연결 방법, 검증 범위는 [API 연동 문서](docs/api-integration.md)를 참고하세요.
+
+```bash
+npm run test:api
+npm run lint
+npx expo export --platform all
+```
