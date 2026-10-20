@@ -1,7 +1,6 @@
-import App from "./src/App";
+import { Redirect } from "expo-router";
+import { ROUTES } from "../src/routes/routes";
 
-export default function Page() {
-  return (
-    <App />
-  );
+export default function Index() {
+  return <Redirect href={ROUTES.HOME} />;
 }

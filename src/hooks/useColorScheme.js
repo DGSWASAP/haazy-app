@@ -1,4 +1,4 @@
-import { useColorScheme as useRNColorScheme } from 'react-native';
+import { useColorScheme as useRNColorScheme } from "react-native";
 
 /**
  * @typedef {'light' | 'dark' | null | undefined} ColorScheme
@@ -11,5 +11,5 @@ import { useColorScheme as useRNColorScheme } from 'react-native';
  * @returns {ColorScheme} 'light' | 'dark' | null (시스템이 색상 스킴을 알 수 없는 경우)
  */
 export function useColorScheme() {
-    return useRNColorScheme();
+  return useRNColorScheme();
 }
