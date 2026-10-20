@@ -276,3 +276,43 @@ test("community login opens, session refreshes on focus, and Android back handle
   await ui.unmount();
   assert.equal(ui.backHandlers.size, 0);
 });
+
+test("login rejects the old test shortcut and preserves password spaces", async () => {
+  const calls = [];
+  const ui = screen("features/auth/Login.js", {
+    auth: { login: async (...args) => calls.push(args) },
+  });
+  await ui.mount();
+  await act(async () => field(ui, "이메일").props.onChangeText("test@a"));
+  assert.equal(button(ui, "로그인").props.disabled, true);
+  await act(async () => {
+    field(ui, "이메일").props.onChangeText("user@example.com");
+    field(ui, "비밀번호").props.onChangeText(" Password1! ");
+  });
+  await act(async () => button(ui, "로그인").props.onPress());
+  assert.equal(calls[0][1], " Password1! ");
+  await ui.unmount();
+});
+
+test("signup follows the server name and password constraints", async () => {
+  const ui = screen("features/auth/Signup.js", {
+    params: { email: "user@example.com", emailVerificationToken: "verified" },
+  });
+  await ui.mount();
+  for (const [name, password, valid] of [
+    ["Alex Kim", "Password1!", true],
+    ["A", " Password1! ", true],
+    [" ", "Password1!", false],
+    ["a".repeat(31), "Password1!", false],
+    ["Alex", "Password1🙂", false],
+    ["Alex", "Password1!" + "a".repeat(63), false],
+  ]) {
+    await act(async () => {
+      field(ui, "이름").props.onChangeText(name);
+      field(ui, "비밀번호").props.onChangeText(password);
+      field(ui, "비밀번호 확인").props.onChangeText(password);
+    });
+    assert.equal(button(ui, "회원가입").props.disabled, !valid, `${name}: ${password}`);
+  }
+  await ui.unmount();
+});
