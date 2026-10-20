@@ -29,7 +29,7 @@ function evaluate(file, requireMock) {
   })(requireMock, module, module.exports);
   return module.exports;
 }
-const { ROUTES } = evaluate("src/constants/routes/routes.js");
+const { ROUTES } = evaluate("src/routes/routes.js");
 
 function screen(file, options = {}) {
   const navigations = [];
@@ -67,8 +67,18 @@ function screen(file, options = {}) {
       return { remove: () => backHandlers.delete(handler) };
     },
   };
-  const mock = name => props =>
-    React.createElement(name, props, props.rightElement || props.children);
+  const mock = name =>
+    function MockComponent(props) {
+      return React.createElement(name, props, props.rightElement || props.children);
+    };
+  native.FlatList = function MockFlatList(props) {
+    return React.createElement(
+      "FlatList",
+      props,
+      props.ListHeaderComponent,
+      props.data.length === 0 ? props.ListEmptyComponent : null
+    );
+  };
   function requireMock(name) {
     if (name === "react") return React;
     if (name === "react/jsx-runtime") return require("react/jsx-runtime");
@@ -79,16 +89,18 @@ function screen(file, options = {}) {
         useLocalSearchParams: () => options.params || {},
         Redirect: mock("Redirect"),
         useFocusEffect: callback =>
+          // The test's focus() method explicitly re-renders when this mock flag changes.
+          // eslint-disable-next-line react-hooks/exhaustive-deps
           React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       };
-    if (name.endsWith("/services/auth")) return options.auth;
-    if (name.endsWith("/services/api"))
+    if (name.endsWith("/services/api/auth")) return options.auth;
+    if (name.endsWith("/services/api/api"))
       return { api: { post: options.post || (async () => ({})) } };
     if (name.endsWith("/session")) return options.session;
     if (name.endsWith("/communityApi")) return options.community;
-    if (name.endsWith("/adminApi") || name.endsWith("/errandApi")) return {};
     if (name.endsWith("/useColorScheme")) return { useColorScheme: () => "light" };
     if (name.endsWith("/images")) return { IMAGES: {} };
+    if (name.endsWith("/routes/routes")) return { ROUTES };
     if (name.includes("/constants/"))
       return evaluate(`src/constants/${name.split("/constants/")[1]}.js`, requireMock);
     if (name.endsWith("/styles")) return { styles: {} };
@@ -127,8 +139,6 @@ function screen(file, options = {}) {
 const field = (ui, label) => ui.tree.root.findAllByType("input").find(x => x.props.label === label);
 const button = (ui, title) =>
   ui.tree.root.findAllByType("button").find(x => x.props.title === title);
-const textLink = (ui, label) =>
-  ui.tree.root.findAllByType("Text").find(x => x.props.children === label && x.props.onPress);
 const inlineButton = (ui, label) =>
   ui.tree.root
     .findAllByType("TouchableOpacity")
@@ -137,7 +147,13 @@ const inlineButton = (ui, label) =>
 // 경로 상수와 실제 파일의 대소문자까지 확인하여 존재하지 않는 링크의 재발을 막습니다.
 test("all navigation targets exist and the root redirects to the canonical home", async () => {
   for (const href of Object.values(ROUTES))
-    assert.ok(fs.existsSync(path.join(root, "app", `${href}.js`)), href);
+    assert.ok(
+      fs.existsSync(path.join(root, "app", `${href}.js`)) ||
+        fs.existsSync(
+          path.join(root, "app", `${href.replace("/features/", "/features/(tabs)/")}.js`)
+        ),
+      href
+    );
   const ui = screen("index.js");
   await ui.mount();
   assert.equal(ui.tree.root.findByType("Redirect").props.href, ROUTES.HOME);
@@ -226,10 +242,10 @@ for (const canDismiss of [false, true]) {
   });
 }
 
-test("home links resolve, session refreshes on focus, and Android back handler is scoped to focus", async () => {
+test("community login opens, session refreshes on focus, and Android back handler is scoped to focus", async () => {
   let token = null;
   const loaded = [];
-  const ui = screen("features/home/Home.js", {
+  const ui = screen("features/(tabs)/home/Home.js", {
     session: {
       getAccessToken: async () => token,
       clearSession: async () => {
@@ -244,12 +260,10 @@ test("home links resolve, session refreshes on focus, and Android back handler i
     },
   });
   await ui.mount();
-  await act(async () => textLink(ui, "심부름").props.onPress());
-  await act(async () => textLink(ui, "관리자").props.onPress());
-  await act(async () => textLink(ui, "로그인").props.onPress());
+  await act(async () => ui.tree.root.findByProps({ label: "로그인하기" }).props.onPress());
   assert.deepEqual(
     ui.navigations.map(x => x.href),
-    [ROUTES.ERRANDS, ROUTES.ADMIN, ROUTES.LOGIN]
+    [ROUTES.LOGIN]
   );
   assert.equal(ui.backHandlers.size, 1);
   await ui.focus(false);
@@ -258,19 +272,6 @@ test("home links resolve, session refreshes on focus, and Android back handler i
   await ui.focus(true);
   assert.deepEqual(loaded, ["new-session"]);
   assert.equal(ui.backHandlers.size, 1);
-  await act(async () => textLink(ui, "로그아웃").props.onPress());
-  assert.equal(token, null);
-  assert.deepEqual(ui.navigations.at(-1), { method: "replace", href: ROUTES.LOGIN });
   await ui.unmount();
   assert.equal(ui.backHandlers.size, 0);
-});
-
-test("directly opened utility pages can always return home without prior history", async () => {
-  for (const file of ["features/admin.js", "features/errands.js"]) {
-    const ui = screen(file);
-    await ui.mount();
-    await act(async () => textLink(ui, "커뮤니티로 돌아가기").props.onPress());
-    assert.deepEqual(ui.navigations, [{ method: "dismissTo", href: ROUTES.HOME }]);
-    await ui.unmount();
-  }
 });

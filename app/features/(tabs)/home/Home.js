@@ -10,19 +10,19 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Action, BLUE, Icon, styles } from "../../../src/components/CommunityUI";
-import PostCard from "../../../src/components/PostCard";
-import PostDetail from "../../../src/components/PostDetail";
-import PostEditor from "../../../src/components/PostEditor";
-import { ROUTES } from "../../../src/routes/routes";
+import { Action, BLUE, Icon, styles } from "../../../../src/components/CommunityUI";
+import PostCard from "../../../../src/components/PostCard";
+import PostDetail from "../../../../src/components/PostDetail";
+import PostEditor from "../../../../src/components/PostEditor";
+import { ROUTES } from "../../../../src/routes/routes";
 import {
   createPost,
   deletePost,
   getPost,
   listPosts,
   updatePost,
-} from "../../../src/services/api/communityApi";
-import { clearSession, getAccessToken } from "../../../src/services/session";
+} from "../../../../src/services/api/communityApi";
+import { getAccessToken } from "../../../../src/services/session";
 
 export default function CommunityScreen() {
   const router = useRouter();
@@ -203,32 +203,6 @@ export default function CommunityScreen() {
               <Icon name="search-outline" />
             </Action>
           </View>
-          <View style={{ flexDirection: "row", gap: 16, paddingHorizontal: 22 }}>
-            <Text accessibilityRole="link" onPress={() => router.push(ROUTES.ERRANDS)}>
-              심부름
-            </Text>
-            <Text accessibilityRole="link" onPress={() => router.push(ROUTES.ADMIN)}>
-              관리자
-            </Text>
-            <Text
-              accessibilityRole="link"
-              onPress={async () => {
-                try {
-                  if (token) {
-                    await clearSession();
-                    setToken("");
-                    router.replace(ROUTES.LOGIN);
-                  } else {
-                    router.push(ROUTES.LOGIN);
-                  }
-                } catch (e) {
-                  setError(e.message || "로그아웃하지 못했습니다. 다시 시도해주세요.");
-                }
-              }}
-            >
-              {token ? "로그아웃" : "로그인"}
-            </Text>
-          </View>
           {searching && (
             <TextInput
               accessibilityLabel="게시글 검색어"
@@ -323,6 +297,11 @@ export default function CommunityScreen() {
                         ? "검색 결과가 없습니다."
                         : "첫 번째 이야기를 들려주세요."}
                   </Text>
+                  {!token && (
+                    <Action label="로그인하기" onPress={() => router.push(ROUTES.LOGIN)}>
+                      <Text style={styles.link}>로그인하기</Text>
+                    </Action>
+                  )}
                 </View>
               ) : null
             }

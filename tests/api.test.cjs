@@ -88,10 +88,10 @@ function harness() {
   };
 }
 const h = harness();
-const auth = h.load("src/services/auth.js"),
-  community = h.load("src/services/communityApi.js"),
-  errands = h.load("src/services/errandApi.js"),
-  admin = h.load("src/services/adminApi.js");
+const auth = h.load("src/services/api/auth.js"),
+  community = h.load("src/services/api/communityApi.js"),
+  errands = h.load("src/services/api/errandApi.js"),
+  admin = h.load("src/services/api/adminApi.js");
 const post = {
   id: 1,
   authorId: 2,
@@ -284,7 +284,7 @@ test("all 36 Swagger operations are covered by service contracts or browser URLs
 });
 test("HTTP handling: empty responses, validation errors, HTML, cancellation, expired session", async () => {
   const local = harness(),
-    api = local.load("src/services/api.js"),
+    api = local.load("src/services/api/api.js"),
     session = local.load("src/services/session.js");
   await session.saveSession({ accessToken: "token", expiresIn: 3600 });
   local.setReply(204, null);
