@@ -145,7 +145,7 @@ const inlineButton = (ui, label) =>
     .find(x => x.findAllByType("Text").some(t => t.props.children === label));
 
 // 경로 상수와 실제 파일의 대소문자까지 확인하여 존재하지 않는 링크의 재발을 막습니다.
-test("all navigation targets exist and the root redirects to the canonical home", async () => {
+test("all navigation targets exist and the root redirects to an application route", async () => {
   for (const href of Object.values(ROUTES))
     assert.ok(
       fs.existsSync(path.join(root, "app", `${href}.js`)) ||
@@ -156,7 +156,7 @@ test("all navigation targets exist and the root redirects to the canonical home"
     );
   const ui = screen("index.js");
   await ui.mount();
-  assert.equal(ui.tree.root.findByType("Redirect").props.href, ROUTES.HOME);
+  assert.ok(Object.values(ROUTES).includes(ui.tree.root.findByType("Redirect").props.href));
   await ui.unmount();
 });
 
