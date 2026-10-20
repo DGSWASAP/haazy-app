@@ -135,7 +135,7 @@ jobs:
 1. GitHub Actions 빌드 완료 후 출력되는 링크/QR 코드를 통해 APK 파일 다운로드
 2. 브라우저의 **'출처를 알 수 없는 앱 설치 허용'** 토글 활성화
 3. Google Play Protect 경고 발생 시 **'무시하고 설치'** 선택
-4. _(선택)_ 동일 패키지명(`android.package`)의 이전 앱이 이미 설치되어 있다면 삭제 후 재설치
+4. _(선택)_ 동일 패키지명 (`android.package`)의 이전 앱이 이미 설치되어 있다면 삭제 후 재설치
 
 ### iOS (macOS 실기기 직접 설치)
 
@@ -155,7 +155,9 @@ npx expo prebuild --platform ios
 
 ```
 
-생성된 `ios/*.xcworkspace`를 Xcode로 연 뒤 `Signing & Capabilities` 탭에서 **Personal Team** 선택 및 자동 서명 체크 4. **실기기 실행**:
+생성된 `ios/*.xcworkspace`를 Xcode로 연 뒤 `Signing & Capabilities` 탭에서 **Personal Team** 선택 및 자동 서명 체크
+
+4. **실기기 실행**:
 
 ```bash
 npx expo run:ios --device
@@ -163,3 +165,38 @@ npx expo run:ios --device
 ```
 
 5. **개발자 신뢰**: iPhone `설정 ➔ 일반 ➔ VPN 및 기기 관리`에서 본인 Apple ID 신뢰 클릭 (7일마다 재갱신 필요)
+
+## 폴더 구조
+
+```text
+app/
+  _layout.js          # Safe Area와 상태 표시줄 등 공통 레이아웃
+  index.js            # 커뮤니티 화면
+assets/               # 이미지 리소스
+android/              # Android 네이티브 프로젝트
+src/
+  components/         # 공통 UI 및 커뮤니티 컴포넌트
+  constants/
+    api.js            # API 기본 URL
+    color.js          # 색상
+    storageKeys.js    # 저장 키
+    theme.js          # 테마 상수 재노출
+    typography.js     # 폰트
+  hooks/
+    useColorScheme.js
+  services/
+    api.js            # 공통 HTTP 요청
+    communityApi.js   # 커뮤니티 API
+```
+
+화면 파일은 `app/`, 재사용 코드는 `src/`에 둡니다.
+
+## API 연동
+
+현재 Swagger의 36개 API와 화면 연결, 소셜 로그인 SDK 연결 방법, 검증 범위는 [API 연동 문서](docs/api-integration.md)를 참고하세요.
+
+```bash
+npm run test:api
+npm run lint
+npx expo export --platform all
+```
