@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { Redirect, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -14,13 +14,16 @@ import { AuthButton } from "../../../src/components/auth/AuthButton";
 import { ErrorText } from "../../../src/components/auth/ErrorText";
 import { FormField } from "../../../src/components/auth/FormField";
 import { styles } from "../../../src/components/auth/styles";
-import { API_ENDPOINTS } from "../../../src/constants/api";
 import { IMAGES } from "../../../src/constants/images";
 import { REGEX } from "../../../src/constants/regex";
 import { Colors } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
 import { ROUTES } from "../../../src/routes/routes";
-import { api } from "../../../src/services/api/api";
+import { signup } from "../../../src/services/api/auth";
+import {
+  clearSignupVerification,
+  getSignupVerification,
+} from "../../../src/services/signupVerification";
 
 // Validation constants
 const PASSWORD_MIN_LENGTH = 8;
@@ -35,13 +38,15 @@ const PASSWORD_REGEX = REGEX.PASSWORD;
  */
 export default function Signup() {
   const router = useRouter();
-  const params = useLocalSearchParams();
   const scheme = useColorScheme() ?? "light";
   const palette = Colors[scheme];
 
-  const email = typeof params.email === "string" ? params.email : "";
-  const emailVerificationToken =
-    typeof params.emailVerificationToken === "string" ? params.emailVerificationToken : "";
+  const [verification, setVerification] = useState(getSignupVerification);
+  useEffect(() => {
+    const interval = setInterval(() => setVerification(getSignupVerification()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+  const { email = "", emailVerificationToken = "" } = verification || {};
 
   // Form state
   const [password, setPassword] = useState("");
@@ -81,12 +86,16 @@ export default function Signup() {
    */
   const handleSubmit = async () => {
     if (!isValid || submitting) return;
+    if (getSignupVerification() !== verification) {
+      setVerification(null);
+      return;
+    }
 
     setError(null);
     setSubmitting(true);
 
     try {
-      const response = await api.post(API_ENDPOINTS.SIGNUP, {
+      await signup({
         email,
         emailVerificationToken,
         password,
@@ -94,7 +103,7 @@ export default function Signup() {
         nickname: name,
       });
 
-      console.log("Signup successful:", response);
+      clearSignupVerification();
 
       // 성공 시 로그인 화면으로 이동
       if (router.canDismiss()) {
@@ -107,7 +116,6 @@ export default function Signup() {
       } else {
         setError(err.message || "회원가입에 실패했습니다");
       }
-      console.error("Signup error:", err);
     } finally {
       setSubmitting(false);
     }

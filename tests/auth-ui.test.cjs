@@ -10,7 +10,7 @@ const { create, act } = require("react-test-renderer");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const root = path.resolve(__dirname, "..");
 
-function evaluate(file, requireMock) {
+function evaluate(file, requireMock, globals = {}) {
   const source = babel.transformSync(fs.readFileSync(path.join(root, file), "utf8"), {
     babelrc: false,
     configFile: false,
@@ -26,10 +26,12 @@ function evaluate(file, requireMock) {
     process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://api.example.com" } },
     setInterval: () => 1,
     clearInterval: () => {},
+    ...globals,
   })(requireMock, module, module.exports);
   return module.exports;
 }
 const { ROUTES } = evaluate("src/routes/routes.js");
+const verificationStore = evaluate("src/services/signupVerification.js");
 
 function screen(file, options = {}) {
   const navigations = [];
@@ -94,7 +96,8 @@ function screen(file, options = {}) {
           // eslint-disable-next-line react-hooks/exhaustive-deps
           React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       };
-    if (name.endsWith("/services/api/auth")) return options.auth;
+    if (name.endsWith("/signupVerification")) return verificationStore;
+    if (name.endsWith("/services/api/auth")) return options.auth || {};
     if (name.endsWith("/services/api/api"))
       return { api: { post: options.post || (async () => ({})) } };
     if (name.endsWith("/session"))
@@ -120,7 +123,7 @@ function screen(file, options = {}) {
       return { default: mock(name.split("/").at(-1)), __esModule: true };
     throw new Error(`Unmocked ${name}`);
   }
-  const { default: Component } = evaluate(`app/${file}`, requireMock);
+  const { default: Component } = evaluate(`app/${file}`, requireMock, options.globals);
   let tree;
   return {
     navigations,
@@ -209,7 +212,10 @@ test("signup deep links without verification redirect before showing the form", 
 for (const canDismiss of [false, true]) {
   test(`verified signup returns to login safely (canDismiss=${canDismiss})`, async () => {
     const verification = screen("features/auth/EmailVerification.js", {
-      post: async url => (url.endsWith("confirm") ? { verificationToken: "verified" } : {}),
+      auth: {
+        sendEmailVerification: async () => {},
+        confirmEmailVerification: async () => ({ verificationToken: "verified", expiresIn: 900 }),
+      },
     });
     await verification.mount();
     assert.equal(button(verification, "다음").props.disabled, true);
@@ -220,15 +226,15 @@ for (const canDismiss of [false, true]) {
     await act(async () => button(verification, "다음").props.onPress());
     const navigation = verification.navigations.at(-1);
     assert.equal(navigation.method, "push");
-    assert.equal(navigation.href.pathname, ROUTES.SIGNUP);
-    assert.equal(navigation.href.params.emailVerificationToken, "verified");
+    assert.equal(navigation.href, ROUTES.SIGNUP);
     const calls = [];
     const signup = screen("features/auth/Signup.js", {
       canDismiss,
-      params: navigation.href.params,
-      post: async (url, body) => {
-        calls.push({ url, body });
-        return {};
+      auth: {
+        signup: async body => {
+          calls.push({ body });
+          return {};
+        },
       },
     });
     await signup.mount();
@@ -300,6 +306,10 @@ test("login rejects the old test shortcut and preserves password spaces", async 
 });
 
 test("signup follows the server name and password constraints", async () => {
+  verificationStore.saveSignupVerification("user@example.com", {
+    verificationToken: "verified",
+    expiresIn: 900,
+  });
   const ui = screen("features/auth/Signup.js", {
     params: { email: "user@example.com", emailVerificationToken: "verified" },
   });
@@ -351,5 +361,92 @@ test("session invalidation clears the mounted community screen", async () => {
   await act(async () => notify(null));
   assert.equal(ui.tree.root.findByType("FlatList").props.data.length, 0);
   assert.equal(ui.tree.root.findByProps({ label: "새 게시글 쓰기" }).props.disabled, true);
+  await ui.unmount();
+});
+
+test("email changes discard a pending confirmation and never navigate with its token", async () => {
+  let resolve;
+  const ui = screen("features/auth/EmailVerification.js", {
+    auth: {
+      sendEmailVerification: async () => {},
+      confirmEmailVerification: () =>
+        new Promise(done => {
+          resolve = done;
+        }),
+    },
+  });
+  await ui.mount();
+  await act(async () => field(ui, "이메일").props.onChangeText("a@example.com"));
+  await act(async () => inlineButton(ui, "인증요청").props.onPress());
+  assert.equal(inlineButton(ui, "재전송").props.disabled, true);
+  await act(async () => field(ui, "인증번호 (01:00)").props.onChangeText("123456"));
+  let pending;
+  await act(async () => {
+    pending = inlineButton(ui, "확인").props.onPress();
+  });
+  await act(async () => field(ui, "이메일").props.onChangeText("b@example.com"));
+  await act(async () => {
+    resolve({ verificationToken: "token-a", expiresIn: 900 });
+    await pending;
+  });
+  assert.equal(button(ui, "다음").props.disabled, true);
+  await act(async () => button(ui, "다음").props.onPress());
+  assert.equal(ui.navigations.length, 0);
+  assert.equal(verificationStore.getSignupVerification(), null);
+  await ui.unmount();
+});
+
+test("confirmation uses wall clock expiry even before the next timer tick", async () => {
+  let now = Date.now(),
+    confirms = 0;
+  class Clock extends Date {
+    static now() {
+      return now;
+    }
+  }
+  const ui = screen("features/auth/EmailVerification.js", {
+    globals: { Date: Clock },
+    auth: {
+      sendEmailVerification: async () => {},
+      confirmEmailVerification: async () => {
+        confirms++;
+      },
+    },
+  });
+  await ui.mount();
+  await act(async () => field(ui, "이메일").props.onChangeText("user@example.com"));
+  await act(async () => inlineButton(ui, "인증요청").props.onPress());
+  await act(async () => field(ui, "인증번호 (01:00)").props.onChangeText("123456"));
+  now += 61000;
+  await act(async () => inlineButton(ui, "확인").props.onPress());
+  assert.equal(confirms, 0);
+  assert.ok(field(ui, "인증번호 (시간만료)"));
+  assert.equal(inlineButton(ui, "재전송").props.disabled, false);
+  await ui.unmount();
+});
+
+test("signup rechecks verification at submit time", async () => {
+  let calls = 0;
+  verificationStore.saveSignupVerification("user@example.com", {
+    verificationToken: "verified",
+    expiresIn: 900,
+  });
+  const ui = screen("features/auth/Signup.js", {
+    auth: {
+      signup: async () => {
+        calls++;
+      },
+    },
+  });
+  await ui.mount();
+  await act(async () => {
+    field(ui, "이름").props.onChangeText("Alex");
+    field(ui, "비밀번호").props.onChangeText("Password1!");
+    field(ui, "비밀번호 확인").props.onChangeText("Password1!");
+  });
+  verificationStore.clearSignupVerification();
+  await act(async () => button(ui, "회원가입").props.onPress());
+  assert.equal(calls, 0);
+  assert.equal(ui.tree.root.findByType("Redirect").props.href, ROUTES.EMAIL_VERIFICATION);
   await ui.unmount();
 });
