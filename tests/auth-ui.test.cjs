@@ -83,6 +83,7 @@ function screen(file, options = {}) {
     if (name === "react") return React;
     if (name === "react/jsx-runtime") return require("react/jsx-runtime");
     if (name === "react-native") return native;
+    if (name === "expo-image") return { Image: "Image" };
     if (name === "expo-router")
       return {
         useRouter: () => router,

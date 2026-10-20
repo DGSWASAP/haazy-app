@@ -1,7 +1,7 @@
+import { Image } from "expo-image";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import {
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -138,7 +138,7 @@ export default function Signup() {
       </TouchableOpacity>
 
       <View style={styles.logo_container}>
-        <Image source={IMAGES.LOGO} style={styles.logo} />
+        <Image source={IMAGES.WORDMARK_D} style={styles.logo} contentFit="contain" />
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* 인증 완료된 이메일 (읽기 전용) */}
