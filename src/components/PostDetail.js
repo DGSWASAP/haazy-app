@@ -92,14 +92,28 @@ export default function PostDetail({ post, token }) {
       const { comment, parent } = confirm;
       if (parent) await deleteReply(post.id, parent, comment.id, token);
       else await deleteComment(post.id, comment.id, token);
+      // Clear deleted state before refreshing; a failed refresh must not leave a stale target.
+      setConfirm(null);
+      if (editing?.id === comment.id || (!parent && target === comment.id)) {
+        setEditing(null);
+        setTarget(null);
+        setContent("");
+      }
       if (parent) {
+        setReplies(current => ({
+          ...current,
+          [parent]: current[parent]?.filter(item => item.id !== comment.id),
+        }));
         const items = await listReplies(post.id, parent, token);
         setReplies(current => ({ ...current, [parent]: items }));
-      } else await refresh();
-      setConfirm(null);
-      if (editing?.id === comment.id) {
-        setEditing(null);
-        setContent("");
+      } else {
+        setComments(current => current.filter(item => item.id !== comment.id));
+        setReplies(current => {
+          const next = { ...current };
+          delete next[comment.id];
+          return next;
+        });
+        setComments(await listComments(post.id, token));
       }
     });
   }
