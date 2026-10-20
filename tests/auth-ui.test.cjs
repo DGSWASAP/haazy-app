@@ -97,7 +97,12 @@ function screen(file, options = {}) {
     if (name.endsWith("/services/api/auth")) return options.auth;
     if (name.endsWith("/services/api/api"))
       return { api: { post: options.post || (async () => ({})) } };
-    if (name.endsWith("/session")) return options.session;
+    if (name.endsWith("/session"))
+      return {
+        getAccessToken: async () => null,
+        subscribeSession: () => () => {},
+        ...options.session,
+      };
     if (name.endsWith("/communityApi")) return options.community;
     if (name.endsWith("/useColorScheme")) return { useColorScheme: () => "light" };
     if (name.endsWith("/images")) return { IMAGES: {} };
@@ -314,5 +319,37 @@ test("signup follows the server name and password constraints", async () => {
     });
     assert.equal(button(ui, "회원가입").props.disabled, !valid, `${name}: ${password}`);
   }
+  await ui.unmount();
+});
+
+for (const token of [null, "valid-session"]) {
+  test(`startup routes according to the session (${token})`, async () => {
+    const ui = screen("index.js", { session: { getAccessToken: async () => token } });
+    await ui.mount();
+    assert.equal(
+      ui.tree.root.findByType("Redirect").props.href,
+      token ? ROUTES.HOME : ROUTES.LOGIN
+    );
+    await ui.unmount();
+  });
+}
+
+test("session invalidation clears the mounted community screen", async () => {
+  let notify;
+  const ui = screen("features/(tabs)/home/Home.js", {
+    session: {
+      getAccessToken: async () => "token",
+      subscribeSession: listener => {
+        notify = listener;
+        return () => {};
+      },
+    },
+    community: { listPosts: async () => [{ id: "1", title: "private" }] },
+  });
+  await ui.mount();
+  assert.equal(ui.tree.root.findByType("FlatList").props.data.length, 1);
+  await act(async () => notify(null));
+  assert.equal(ui.tree.root.findByType("FlatList").props.data.length, 0);
+  assert.equal(ui.tree.root.findByProps({ label: "새 게시글 쓰기" }).props.disabled, true);
   await ui.unmount();
 });

@@ -3,7 +3,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ROUTES } from "../../../src/routes/routes";
-import { clearSession, getAccessToken } from "../../../src/services/session";
+import { clearSession, getAccessToken, subscribeSession } from "../../../src/services/session";
 
 function MenuItem({ icon, title, description, onPress }) {
   return (
@@ -35,6 +35,7 @@ export default function MyPage() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      const unsubscribe = subscribeSession(token => setSignedIn(Boolean(token)));
       setLoading(true);
       setError("");
       getAccessToken()
@@ -52,6 +53,7 @@ export default function MyPage() {
         });
       return () => {
         active = false;
+        unsubscribe();
       };
     }, [])
   );
@@ -63,7 +65,7 @@ export default function MyPage() {
     try {
       await clearSession();
       setSignedIn(false);
-      router.push(ROUTES.LOGIN);
+      router.replace(ROUTES.LOGIN);
     } catch {
       setError("로그아웃하지 못했습니다. 다시 시도해주세요.");
     } finally {
