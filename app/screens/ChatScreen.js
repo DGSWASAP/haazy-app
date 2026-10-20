@@ -72,6 +72,8 @@ function FadingTopBlur({ style }) {
 }
 
 export default function ChatScreen({
+    conversationId,
+    partnerId,
     partnerName = 'Lewis',
     partnerAvatar = null,
     initialMessages = [],
@@ -212,15 +214,20 @@ export default function ChatScreen({
                     <Pressable accessibilityRole="button" accessibilityLabel="뒤로 가기" hitSlop={12} onPress={() => onBack ? onBack() : router.back()} style={styles.headerControl}>
                         <Ionicons name="chevron-back" size={29} color="#8A8A8A" />
                     </Pressable>
-                    <View style={styles.profileArea}>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${partnerName} 프로필 보기`}
+                        onPress={() => router.push({ pathname: '/profile', params: { partnerId: partnerId || '', partnerName, partnerAvatar: partnerAvatar || '' } })}
+                        style={styles.profileArea}
+                    >
                         {renderAvatar(40)}
                         <Text numberOfLines={1} style={styles.headerName}>{partnerName}</Text>
-                    </View>
+                    </Pressable>
                     <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="채팅 정보"
                         hitSlop={12}
-                        onPress={() => router.push({ pathname: '/info', params: { partnerName, partnerAvatar: partnerAvatar || '' } })}
+                        onPress={() => router.push({ pathname: '/info', params: { conversationId: conversationId || '', partnerId: partnerId || '', partnerName, partnerAvatar: partnerAvatar || '' } })}
                         style={styles.headerControl}
                     >
                         <Ionicons name="information-circle-outline" size={27} color="#777777" />

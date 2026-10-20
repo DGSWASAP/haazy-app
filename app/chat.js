@@ -82,6 +82,8 @@ export default function ChatPage() {
 
     return (
         <ChatScreen
+            conversationId={conversationId}
+            partnerId={params.partnerId || ''}
             partnerName={params.partnerName || 'Lewis'}
             partnerAvatar={params.partnerAvatar || null}
             initialMessages={messages}

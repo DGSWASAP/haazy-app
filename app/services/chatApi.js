@@ -1,8 +1,14 @@
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/$/, '');
 const MESSAGES_PATH_TEMPLATE = process.env.EXPO_PUBLIC_CHAT_MESSAGES_PATH || '/conversations/:conversationId/messages';
+const CONVERSATION_INFO_PATH_TEMPLATE = process.env.EXPO_PUBLIC_CONVERSATION_INFO_PATH || '/conversations/:conversationId';
 
 function messagesUrl(conversationId) {
     const path = MESSAGES_PATH_TEMPLATE.replace(':conversationId', encodeURIComponent(conversationId));
+    return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+function conversationInfoUrl(conversationId) {
+    const path = CONVERSATION_INFO_PATH_TEMPLATE.replace(':conversationId', encodeURIComponent(conversationId));
     return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
@@ -47,6 +53,16 @@ export async function fetchChatMessages({ conversationId, accessToken }) {
     return messages.map(toMessage);
 }
 
+// 기본 경로 또는 EXPO_PUBLIC_CONVERSATION_INFO_PATH로 대화 상세를 가져옵니다.
+export async function fetchConversationInfo({ conversationId, accessToken }) {
+    return requestJson(conversationInfoUrl(conversationId), {
+        headers: {
+            Accept: 'application/json',
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+    });
+}
+
 export async function createChatMessage({ conversationId, message, accessToken }) {
     const headers = {
         Accept: 'application/json',
@@ -88,6 +104,7 @@ const CONVERSATIONS_PATH = process.env.EXPO_PUBLIC_CONVERSATIONS_PATH || '/conve
 function toConversation(raw) {
     return {
         id: String(raw.id ?? raw.conversationId),
+        partnerId: String(raw.partnerId ?? raw.userId ?? raw.partner?.id ?? ''),
         name: raw.partnerName ?? raw.name ?? raw.username ?? 'Unknown',
         avatar: raw.partnerAvatar ?? raw.avatar ?? raw.profileImage ?? null,
         lastMessage: raw.lastMessage ?? raw.lastMessageText ?? raw.preview ?? '',

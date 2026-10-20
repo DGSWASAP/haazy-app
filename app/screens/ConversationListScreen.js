@@ -134,7 +134,8 @@ const styles = StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: SCREEN_BACKGROUND },
     backdrop: { flex: 1, backgroundColor: SCREEN_BACKGROUND },
     content: { flex: 1, paddingHorizontal: 20, paddingTop: 30 },
-    searchBox: { height: 48, marginHorizontal: 24, marginBottom: 16, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', borderRadius: 24 },
+    // 검색창과 대화 목록 패널의 좌우 폭을 동일하게 맞춥니다.
+    searchBox: { height: 48, marginBottom: 16, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', borderRadius: 24 },
     searchInput: { flex: 1, height: '100%', marginLeft: 10, color: '#1A1A1A', fontSize: 18 },
     listPanel: { flex: 1, marginBottom: 14, borderRadius: 48, paddingHorizontal: 25 },
     list: { paddingTop: 54, paddingBottom: 30 },

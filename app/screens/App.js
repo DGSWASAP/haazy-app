@@ -11,6 +11,7 @@ export default function App() {
                 pathname: '/chat',
                 params: {
                     conversationId: conversation.id,
+                    partnerId: conversation.partnerId || '',
                     partnerName: conversation.name,
                     partnerAvatar: conversation.avatar || '',
                 },
