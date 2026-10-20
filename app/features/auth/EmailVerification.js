@@ -21,7 +21,7 @@ import { REGEX } from "../../../src/constants/regex";
 import { Colors, SEMANTIC } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
 import { ROUTES } from "../../../src/routes/routes";
-import { api } from "../../../src/services/api";
+import { api } from "../../../src/services/api/api";
 
 const EMAIL_REGEX = REGEX.EMAIL;
 const VERIFICATION_CODE_REGEX = REGEX.VERIFICATION_CODE ?? /^\d{6}$/;

@@ -1,4 +1,7 @@
-export const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL.replace(/\/$/, "");
+export const BASE_URL = (
+  process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ||
+  "https://port-0-haazy-mt9yq5ogb830faf7.sel3.cloudtype.app"
+).replace(/\/+$/, "");
 
 /*
   백엔드 요청 경로, 타임아웃 설정, 기본 도메인 주소를 모아둡니다.

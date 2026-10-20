@@ -12,7 +12,7 @@ import {
   likePost,
   unlikePost,
   getLikeCount,
-} from "../services/communityApi";
+} from "../services/api/communityApi";
 export default function PostDetail({ post, token }) {
   const [comments, setComments] = useState([]);
   const [replies, setReplies] = useState({});
