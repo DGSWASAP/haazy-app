@@ -10,7 +10,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import AccessTokenPanel from "../../../src/components/AccessTokenPanel";
 import { Action, BLUE, Icon, styles } from "../../../src/components/CommunityUI";
 import PostCard from "../../../src/components/PostCard";
 import PostDetail from "../../../src/components/PostDetail";
@@ -23,7 +22,7 @@ import {
   listPosts,
   updatePost,
 } from "../../../src/services/api/communityApi";
-import { clearSession, getAccessToken, saveSession } from "../../../src/services/session";
+import { clearSession, getAccessToken } from "../../../src/services/session";
 
 export default function CommunityScreen() {
   const router = useRouter();
@@ -230,15 +229,6 @@ export default function CommunityScreen() {
               {token ? "로그아웃" : "로그인"}
             </Text>
           </View>
-          <AccessTokenPanel
-            hasToken={!!token}
-            disabled={busy || loading}
-            onApply={async value => {
-              if (value !== (await getAccessToken())) await saveSession({ accessToken: value });
-              if (value === token) load(value);
-              else setToken(value);
-            }}
-          />
           {searching && (
             <TextInput
               accessibilityLabel="게시글 검색어"
@@ -328,7 +318,7 @@ export default function CommunityScreen() {
                 <View style={styles.empty}>
                   <Text style={styles.meta}>
                     {!token
-                      ? "토큰을 설정하면 게시글을 불러옵니다."
+                      ? "로그인하면 게시글을 불러옵니다."
                       : query
                         ? "검색 결과가 없습니다."
                         : "첫 번째 이야기를 들려주세요."}
