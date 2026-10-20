@@ -24,7 +24,7 @@ import { api } from "../../../src/services/api/api";
 
 // Validation constants
 const PASSWORD_MIN_LENGTH = 8;
-const NAME_REGEX = REGEX.NAME; // 한글만 허용
+const NAME_REGEX = REGEX.NAME;
 const PASSWORD_REGEX = REGEX.PASSWORD;
 
 /**
@@ -51,17 +51,11 @@ export default function Signup() {
   const [error, setError] = useState(null);
 
   // Form validation errors
-  const nameError = name
-    ? !NAME_REGEX.test(name)
-      ? "이름은 한글로 작성해주세요"
-      : name.length < 2 || name.length > 5
-        ? "이름은 2자 이상 5자 이내로 작성해주세요"
-        : null
-    : null;
-
+  const nameError =
+    name && !NAME_REGEX.test(name.trim()) ? "이름은 공백이 아닌 1~30자로 작성해주세요" : null;
   const passwordError = password
-    ? password.length < PASSWORD_MIN_LENGTH
-      ? `비밀번호는 ${PASSWORD_MIN_LENGTH}자 이상`
+    ? password.length < PASSWORD_MIN_LENGTH || password.length > 72
+      ? "비밀번호는 8~72자로 작성해주세요"
       : !PASSWORD_REGEX.test(password)
         ? "비밀번호에 영문, 숫자, 특수문자를 각각 포함해주세요"
         : null
@@ -156,7 +150,7 @@ export default function Signup() {
         <FormField
           label="이름"
           value={name}
-          onChangeText={value => setName(value.trim())}
+          onChangeText={setName}
           placeholder="홍길동"
           error={nameError}
         />
@@ -164,7 +158,7 @@ export default function Signup() {
         <FormField
           label="비밀번호"
           value={password}
-          onChangeText={value => setPassword(value.trim())}
+          onChangeText={setPassword}
           secureTextEntry
           placeholder="••••••••"
           error={passwordError}

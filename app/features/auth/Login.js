@@ -50,7 +50,7 @@ export default function Login() {
     : null;
 
   // Form is valid when all fields are filled and no errors
-  const isValid = (email && password && !emailError && !passwordError) || email === "test@a";
+  const isValid = email && password && !emailError && !passwordError;
 
   /**
    * 로그인 요청 핸들러
@@ -101,7 +101,7 @@ export default function Login() {
         <FormField
           label="비밀번호"
           value={password}
-          onChangeText={value => setPassword(value.trim(" "))}
+          onChangeText={setPassword}
           secureTextEntry
           placeholder="••••••••"
           error={passwordError}
