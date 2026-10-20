@@ -1,12 +1,10 @@
 # Swagger API 연동
 
 기준: 2026-10-13에 받은 `/v3/api-docs/haazy` (총 36개 operation).
-기본 서버: https://port-0-haazy-mt9yq5ogb830faf7.sel3.cloudtype.app
-`EXPO_PUBLIC_API_BASE_URL`로 다른 환경을 설정할 수 있습니다.
 
 ## 호출 방법
 
-인증이 필요한 서비스 함수는 마지막 `token` 인수를 생략하면 저장된 세션을 사용합니다. 커뮤니티 조회 함수의 마지막 `signal`은 요청 취소용입니다. 공개 인증 API는 Bearer 토큰을 전송하지 않습니다. 빈 201/202/204 응답은 null을 반환합니다. `ApiError`의 `status`, `message`, `data`로 오류를 처리합니다.
+인증이 필요한 서비스 함수의 `token` 인수를 생략하면 저장된 세션을 사용합니다. 명시한 토큰도 저장된 유효 세션과 일치해야 합니다. 401 응답은 요청에 사용한 세션만 정리하며, 요청은 10초 후 취소됩니다. 커뮤니티 조회 함수의 마지막 `signal`은 요청 취소용입니다. 공개 인증 API는 Bearer 토큰을 전송하지 않습니다. 빈 201/202/204 응답은 null을 반환합니다. `ApiError`의 `status`, `message`, `data`로 오류를 처리합니다.
 
 - `auth.js`: 이메일 로그인·회원가입·중복 확인·인증번호 발송/확인·Google/Naver 토큰 로그인·공개 설정 조회.
 - `communityApi.js`: 게시글 CRUD·댓글 CRUD·대댓글 조회/작성/삭제·좋아요 추가/취소/개수.
@@ -17,12 +15,16 @@
 
 ## 화면
 
-- `/login`: 이메일 로그인.
-- `/signup`: 중복 확인 → 인증번호 발송 → 6자리 확인 → 일회용 인증 토큰을 이용한 가입. 인증번호 1분/재발송 60초/가입 토큰 유효기간을 처리합니다. 이메일이 바뀌면 인증 상태를 폐기합니다.
-- `/`, `/home`: 게시글 CRUD, 댓글·대댓글, 좋아요/취소/개수. 작성 categoryId는 사용자 입력을 받아 전송하고 PATCH에는 넣지 않습니다. 실제 카테고리 메타데이터 API가 없으므로 이름을 추측하지 않습니다.
+- `/features/auth/Login`: 이메일 로그인.
+- `/features/auth/EmailVerification` → `/features/auth/Signup`: 인증번호 발송 → 6자리 확인 → 일회용 인증 토큰을 이용한 가입. 인증번호 1분/재발송 60초/가입 토큰 유효기간을 처리합니다. 이메일이 바뀌면 인증 상태를 폐기합니다.
+- `/features/home/Home`: 게시글 CRUD, 댓글·대댓글, 좋아요/취소/개수. 작성 categoryId는 사용자 입력을 받아 전송하고 PATCH에는 넣지 않습니다. 실제 카테고리 메타데이터 API가 없으므로 이름을 추측하지 않습니다.
 - `/features/errands`, `/features/chat`, `/features/lost-found`: 준비 중 가상 페이지. 심부름 화면 구현은 `src/screens/ErrandsScreen.js`에 보관합니다.
 - 하단 메뉴: 대신해요·커뮤니티·채팅·분실물·마이페이지. `/features/my-page`에서 로그인·회원가입으로 이동합니다.
 - 관리자 화면과 진입 메뉴는 현재 앱에서 제거했습니다. 관리자 API 어댑터는 남아 있습니다.
+
+`/`은 저장된 세션의 만료를 확인하여 홈 또는 로그인으로 이동합니다. Web은 기존 localStorage, 네이티브는 SecureStore를 사용합니다. 서버에서 철회한 토큰은 첫 401 응답에서 정리됩니다. HttpOnly 쿠키 인증은 백엔드 후속 작업입니다.
+
+회원가입 인증 토큰은 메모리에만 보관하며 URL·영구 저장소로 전달하지 않습니다. 새로고침하면 이메일 인증부터 다시 시작합니다. 서버 `expiresIn` 만료 시 다시 인증해야 합니다. 이름은 공백이 아닌 최대 30자, 비밀번호는 서버와 동일한 8~72자 및 문자 조합 조건을 검사합니다.
 
 ## 소셜 로그인 연결
 
@@ -42,41 +44,41 @@ Naver 웹 전용 두 endpoint는 JSON 요청이 아니라 브라우저 이동입
 
 ## API 목록
 
-| 메서드 | 경로                                                               | 모듈/처리                                                 |
-| ------ | ------------------------------------------------------------------ | --------------------------------------------------------- |
-| GET    | `/community/posts`                                                 | `src/services/communityApi.js`                            |
-| POST   | `/community/posts`                                                 | `src/services/communityApi.js`                            |
-| POST   | `/community/posts/{postId}/likes`                                  | `src/services/communityApi.js`                            |
-| DELETE | `/community/posts/{postId}/likes`                                  | `src/services/communityApi.js`                            |
-| GET    | `/community/posts/{postId}/comments`                               | `src/services/communityApi.js`                            |
-| POST   | `/community/posts/{postId}/comments`                               | `src/services/communityApi.js`                            |
-| GET    | `/community/posts/{postId}/comments/{commentId}/replies`           | `src/services/communityApi.js`                            |
-| POST   | `/community/posts/{postId}/comments/{commentId}/replies`           | `src/services/communityApi.js`                            |
-| POST   | `/auth/user/signup`                                                | `src/services/auth.js`                                    |
-| POST   | `/auth/user/naver-login`                                           | `src/services/auth.js`                                    |
-| POST   | `/auth/user/login`                                                 | `src/services/auth.js`                                    |
-| POST   | `/auth/user/google-login`                                          | `src/services/auth.js`                                    |
-| POST   | `/auth/user/email-verification/send`                               | `src/services/auth.js`                                    |
-| POST   | `/auth/user/email-verification/confirm`                            | `src/services/auth.js`                                    |
-| POST   | `/auth/admin/users`                                                | `src/services/adminApi.js`                                |
-| GET    | `/api/errands`                                                     | `src/services/errandApi.js`                               |
-| POST   | `/api/errands`                                                     | `src/services/errandApi.js`                               |
-| DELETE | `/community/posts/{postId}/comments/{commentId}`                   | `src/services/communityApi.js`                            |
-| PATCH  | `/community/posts/{postId}/comments/{commentId}`                   | `src/services/communityApi.js`                            |
-| GET    | `/community/posts/{id}`                                            | `src/services/communityApi.js`                            |
-| DELETE | `/community/posts/{id}`                                            | `src/services/communityApi.js`                            |
-| PATCH  | `/community/posts/{id}`                                            | `src/services/communityApi.js`                            |
-| GET    | `/auth/admin/users/{email}`                                        | `src/services/adminApi.js`                                |
-| DELETE | `/auth/admin/users/{email}`                                        | `src/services/adminApi.js`                                |
-| PATCH  | `/auth/admin/users/{email}`                                        | `src/services/adminApi.js`                                |
-| GET    | `/api/errands/{errandId}`                                          | `src/services/errandApi.js`                               |
-| DELETE | `/api/errands/{errandId}`                                          | `src/services/errandApi.js`                               |
-| PATCH  | `/api/errands/{errandId}`                                          | `src/services/errandApi.js`                               |
-| GET    | `/community/posts/{postId}/likes/count`                            | `src/services/communityApi.js`                            |
-| GET    | `/auth/user/naver/start`                                           | `src/services/auth.js · getNaverStartUrl (브라우저 이동)` |
-| GET    | `/auth/user/naver/config`                                          | `src/services/auth.js`                                    |
-| GET    | `/auth/user/naver/callback`                                        | `src/services/auth.js · getNaverCallbackUrl (HTML 콜백)`  |
-| GET    | `/auth/user/google-config`                                         | `src/services/auth.js`                                    |
-| GET    | `/auth/user/check-email`                                           | `src/services/auth.js`                                    |
-| GET    | `/api/errands/me`                                                  | `src/services/errandApi.js`                               |
-| DELETE | `/community/posts/{postId}/comments/{commentId}/replies/{replyId}` | `src/services/communityApi.js`                            |
+| 메서드 | 경로                                                               | 모듈/처리                                                     |
+| ------ | ------------------------------------------------------------------ | ------------------------------------------------------------- |
+| GET    | `/community/posts`                                                 | `src/services/api/communityApi.js`                            |
+| POST   | `/community/posts`                                                 | `src/services/api/communityApi.js`                            |
+| POST   | `/community/posts/{postId}/likes`                                  | `src/services/api/communityApi.js`                            |
+| DELETE | `/community/posts/{postId}/likes`                                  | `src/services/api/communityApi.js`                            |
+| GET    | `/community/posts/{postId}/comments`                               | `src/services/api/communityApi.js`                            |
+| POST   | `/community/posts/{postId}/comments`                               | `src/services/api/communityApi.js`                            |
+| GET    | `/community/posts/{postId}/comments/{commentId}/replies`           | `src/services/api/communityApi.js`                            |
+| POST   | `/community/posts/{postId}/comments/{commentId}/replies`           | `src/services/api/communityApi.js`                            |
+| POST   | `/auth/user/signup`                                                | `src/services/api/auth.js`                                    |
+| POST   | `/auth/user/naver-login`                                           | `src/services/api/auth.js`                                    |
+| POST   | `/auth/user/login`                                                 | `src/services/api/auth.js`                                    |
+| POST   | `/auth/user/google-login`                                          | `src/services/api/auth.js`                                    |
+| POST   | `/auth/user/email-verification/send`                               | `src/services/api/auth.js`                                    |
+| POST   | `/auth/user/email-verification/confirm`                            | `src/services/api/auth.js`                                    |
+| POST   | `/auth/admin/users`                                                | `src/services/api/adminApi.js`                                |
+| GET    | `/api/errands`                                                     | `src/services/api/errandApi.js`                               |
+| POST   | `/api/errands`                                                     | `src/services/api/errandApi.js`                               |
+| DELETE | `/community/posts/{postId}/comments/{commentId}`                   | `src/services/api/communityApi.js`                            |
+| PATCH  | `/community/posts/{postId}/comments/{commentId}`                   | `src/services/api/communityApi.js`                            |
+| GET    | `/community/posts/{id}`                                            | `src/services/api/communityApi.js`                            |
+| DELETE | `/community/posts/{id}`                                            | `src/services/api/communityApi.js`                            |
+| PATCH  | `/community/posts/{id}`                                            | `src/services/api/communityApi.js`                            |
+| GET    | `/auth/admin/users/{email}`                                        | `src/services/api/adminApi.js`                                |
+| DELETE | `/auth/admin/users/{email}`                                        | `src/services/api/adminApi.js`                                |
+| PATCH  | `/auth/admin/users/{email}`                                        | `src/services/api/adminApi.js`                                |
+| GET    | `/api/errands/{errandId}`                                          | `src/services/api/errandApi.js`                               |
+| DELETE | `/api/errands/{errandId}`                                          | `src/services/api/errandApi.js`                               |
+| PATCH  | `/api/errands/{errandId}`                                          | `src/services/api/errandApi.js`                               |
+| GET    | `/community/posts/{postId}/likes/count`                            | `src/services/api/communityApi.js`                            |
+| GET    | `/auth/user/naver/start`                                           | `src/services/api/auth.js · getNaverStartUrl (브라우저 이동)` |
+| GET    | `/auth/user/naver/config`                                          | `src/services/api/auth.js`                                    |
+| GET    | `/auth/user/naver/callback`                                        | `src/services/api/auth.js · getNaverCallbackUrl (HTML 콜백)`  |
+| GET    | `/auth/user/google-config`                                         | `src/services/api/auth.js`                                    |
+| GET    | `/auth/user/check-email`                                           | `src/services/api/auth.js`                                    |
+| GET    | `/api/errands/me`                                                  | `src/services/api/errandApi.js`                               |
+| DELETE | `/community/posts/{postId}/comments/{commentId}/replies/{replyId}` | `src/services/api/communityApi.js`                            |
