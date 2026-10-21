@@ -22,7 +22,7 @@ import {
   listPosts,
   updatePost,
 } from "../../../../src/services/api/communityApi";
-import { getAccessToken } from "../../../../src/services/session";
+import { getAccessToken, subscribeSession } from "../../../../src/services/session";
 
 export default function CommunityScreen() {
   const router = useRouter();
@@ -62,6 +62,7 @@ export default function CommunityScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      const unsubscribe = subscribeSession(value => setToken(value || ""));
       getAccessToken()
         .then(value => {
           if (active) setToken(value || "");
@@ -71,6 +72,7 @@ export default function CommunityScreen() {
         });
       return () => {
         active = false;
+        unsubscribe();
       };
     }, [])
   );
@@ -80,6 +82,9 @@ export default function CommunityScreen() {
     setSelected(null);
     setScreen("feed");
     setLoading(false);
+    setError("");
+    setNotice("");
+    setConfirmDelete(false);
     if (token) load(token);
     return () => activeRequest.current?.abort();
     // Token changes start a new authenticated session.

@@ -27,22 +27,13 @@ npm install
 
 ### 2. Environment Variables (`.env`)
 
-프로젝트 루트에 `.env` 또는 `.env.local` 파일을 생성하고 아래 환경 변수를 설정합니다.
+`.env.example`을 `.env.local`로 복사합니다. 앱이 사용하는 환경 변수는 `EXPO_PUBLIC_API_BASE_URL`이며, `src/constants/api.js`에서 읽습니다. 현재 개발·운영은 같은 API를 사용하고 EAS의 모든 빌드 프로필에도 해당 공개 주소를 지정합니다. 주소를 바꾸면 로컬 환경 파일과 `eas.json`을 함께 수정하세요.
 
 ```bash
-# API Base URL
-EXPO_PUBLIC_API_BASE_URL=https://api.example.com
-EXPO_PUBLIC_API_ENV=development
-EXPO_PUBLIC_USE_MOCK_API=false
-
-# Feature Flags & Analytics
-EXPO_PUBLIC_ANALYTICS_ENABLED=false
-EXPO_PUBLIC_APP_VARIANT=haazy-rn
-
-# EAS Project ID
-EXPO_PUBLIC_EAS_PROJECT_ID=your-eas-project-id-here
-
+cp .env.example .env.local
 ```
+
+Expo는 표준 `.env` 파일을 읽습니다. `expo export`는 production 환경을 사용하므로 `.env.production`이나 `.env.local`에 오래된 주소가 남아 있지 않은지 확인하세요. `EXPO_PUBLIC_` 값은 앱 번들에 공개되므로 비밀키를 넣으면 안 됩니다. Mock API 전환 기능은 없습니다.
 
 ### 3. Local Development
 
@@ -56,45 +47,9 @@ npx expo start -c
 
 ## ⚙️ CI/CD Workflow & Automation
 
-본 프로젝트는 `main` 브랜치에 코드 `push` 시 GitHub Actions가 이를 감지하여 **Android Preview APK**를 자동으로 빌드합니다.
+모든 PR과 `main`·`develop` push에서 lint, Jest, API/화면 회귀 테스트, Expo 의존성 호환성 검사, Android·iOS·Web 번들 내보내기를 실행합니다. 치명적 의존성 취약점이 발견되면 실패합니다. SDK 54에 남은 취약점과 수동 검증 범위는 [개발 점검 기록](docs/development-audit.md)에 정리합니다.
 
-### Workflow Configuration (`.github/workflows/android-build.yml`)
-
-```yaml
-name: Android EAS Build
-
-on:
-  push:
-    branches:
-      - main
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: "npm"
-
-      - name: Setup Expo and EAS
-        uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-          eas-cache: true
-          packager: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build Android App
-        run: eas build --platform android --profile preview --non-interactive
-```
+`main` push는 품질 검사를 통과한 뒤 기존 Android Preview APK EAS 빌드를 실행합니다. PR 검사는 EAS 토큰 없이 실행되며, 원격 빌드는 `EXPO_TOKEN` secret이 필요합니다. 저장소 브랜치 보호에서 `quality`를 필수 검사로 지정할 수 있습니다.
 
 ---
 
@@ -171,7 +126,7 @@ npx expo run:ios --device
 ```text
 app/
   _layout.js          # Safe Area와 상태 표시줄 등 공통 레이아웃
-  index.js            # 커뮤니티 화면
+  index.js            # 세션 확인 후 홈 또는 로그인
 assets/               # 이미지 리소스
 android/              # Android 네이티브 프로젝트
 src/
@@ -185,8 +140,11 @@ src/
   hooks/
     useColorScheme.js
   services/
-    api.js            # 공통 HTTP 요청
-    communityApi.js   # 커뮤니티 API
+    api/
+      api.js          # 공통 HTTP 요청
+      communityApi.js # 커뮤니티 API
+    session.js        # 세션 저장·만료
+    signupVerification.js # 임시 회원가입 인증
 ```
 
 화면 파일은 `app/`, 재사용 코드는 `src/`에 둡니다.

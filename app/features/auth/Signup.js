@@ -1,7 +1,7 @@
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { Image } from "expo-image";
+import { Redirect, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import {
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -14,17 +14,20 @@ import { AuthButton } from "../../../src/components/auth/AuthButton";
 import { ErrorText } from "../../../src/components/auth/ErrorText";
 import { FormField } from "../../../src/components/auth/FormField";
 import { styles } from "../../../src/components/auth/styles";
-import { API_ENDPOINTS } from "../../../src/constants/api";
 import { IMAGES } from "../../../src/constants/images";
 import { REGEX } from "../../../src/constants/regex";
 import { Colors } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
 import { ROUTES } from "../../../src/routes/routes";
-import { api } from "../../../src/services/api/api";
+import { signup } from "../../../src/services/api/auth";
+import {
+  clearSignupVerification,
+  getSignupVerification,
+} from "../../../src/services/signupVerification";
 
 // Validation constants
 const PASSWORD_MIN_LENGTH = 8;
-const NAME_REGEX = REGEX.NAME; // 한글만 허용
+const NAME_REGEX = REGEX.NAME;
 const PASSWORD_REGEX = REGEX.PASSWORD;
 
 /**
@@ -35,13 +38,15 @@ const PASSWORD_REGEX = REGEX.PASSWORD;
  */
 export default function Signup() {
   const router = useRouter();
-  const params = useLocalSearchParams();
   const scheme = useColorScheme() ?? "light";
   const palette = Colors[scheme];
 
-  const email = typeof params.email === "string" ? params.email : "";
-  const emailVerificationToken =
-    typeof params.emailVerificationToken === "string" ? params.emailVerificationToken : "";
+  const [verification, setVerification] = useState(getSignupVerification);
+  useEffect(() => {
+    const interval = setInterval(() => setVerification(getSignupVerification()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+  const { email = "", emailVerificationToken = "" } = verification || {};
 
   // Form state
   const [password, setPassword] = useState("");
@@ -51,17 +56,11 @@ export default function Signup() {
   const [error, setError] = useState(null);
 
   // Form validation errors
-  const nameError = name
-    ? !NAME_REGEX.test(name)
-      ? "이름은 한글로 작성해주세요"
-      : name.length < 2 || name.length > 5
-        ? "이름은 2자 이상 5자 이내로 작성해주세요"
-        : null
-    : null;
-
+  const nameError =
+    name && !NAME_REGEX.test(name.trim()) ? "이름은 공백이 아닌 1~30자로 작성해주세요" : null;
   const passwordError = password
-    ? password.length < PASSWORD_MIN_LENGTH
-      ? `비밀번호는 ${PASSWORD_MIN_LENGTH}자 이상`
+    ? password.length < PASSWORD_MIN_LENGTH || password.length > 72
+      ? "비밀번호는 8~72자로 작성해주세요"
       : !PASSWORD_REGEX.test(password)
         ? "비밀번호에 영문, 숫자, 특수문자를 각각 포함해주세요"
         : null
@@ -87,12 +86,16 @@ export default function Signup() {
    */
   const handleSubmit = async () => {
     if (!isValid || submitting) return;
+    if (getSignupVerification() !== verification) {
+      setVerification(null);
+      return;
+    }
 
     setError(null);
     setSubmitting(true);
 
     try {
-      const response = await api.post(API_ENDPOINTS.SIGNUP, {
+      await signup({
         email,
         emailVerificationToken,
         password,
@@ -100,7 +103,7 @@ export default function Signup() {
         nickname: name,
       });
 
-      console.log("Signup successful:", response);
+      clearSignupVerification();
 
       // 성공 시 로그인 화면으로 이동
       if (router.canDismiss()) {
@@ -113,7 +116,6 @@ export default function Signup() {
       } else {
         setError(err.message || "회원가입에 실패했습니다");
       }
-      console.error("Signup error:", err);
     } finally {
       setSubmitting(false);
     }
@@ -138,7 +140,7 @@ export default function Signup() {
       </TouchableOpacity>
 
       <View style={styles.logo_container}>
-        <Image source={IMAGES.LOGO} style={styles.logo} />
+        <Image source={IMAGES.WORDMARK_D} style={styles.logo} contentFit="contain" />
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* 인증 완료된 이메일 (읽기 전용) */}
@@ -156,7 +158,7 @@ export default function Signup() {
         <FormField
           label="이름"
           value={name}
-          onChangeText={value => setName(value.trim())}
+          onChangeText={setName}
           placeholder="홍길동"
           error={nameError}
         />
@@ -164,7 +166,7 @@ export default function Signup() {
         <FormField
           label="비밀번호"
           value={password}
-          onChangeText={value => setPassword(value.trim())}
+          onChangeText={setPassword}
           secureTextEntry
           placeholder="••••••••"
           error={passwordError}
