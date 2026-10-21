@@ -13,6 +13,9 @@ function harness() {
   let reply = { status: 200, body: {} };
   const context = {
     console,
+    AbortController,
+    setTimeout,
+    clearTimeout,
     Date,
     Object,
     Error,
@@ -290,15 +293,16 @@ test("HTTP handling: empty responses, validation errors, HTML, cancellation, exp
   local.setReply(204, null);
   assert.equal(await api.request("/test"), null);
   for (const status of [400, 401, 403, 404, 409, 429, 503]) {
+    await session.saveSession({ accessToken: "token", expiresIn: 3600 });
     local.setReply(status, { message: "server error" });
     await assert.rejects(
-      () => api.request("/test", "explicit"),
+      () => api.request("/test", "token"),
       e => e.status === status && e.message === "server error"
     );
   }
   local.setReply(502, "<html>bad gateway</html>");
   await assert.rejects(
-    () => api.request("/test", "explicit"),
+    () => api.request("/test", "token"),
     e => e.status === 502
   );
   local.setReply(200, "<html>callback</html>");
@@ -306,11 +310,12 @@ test("HTTP handling: empty responses, validation errors, HTML, cancellation, exp
     await api.request("/test", null, { authenticated: false, responseType: "text" }),
     "<html>callback</html>"
   );
-  await assert.rejects(() => api.request("/test", "explicit"), /JSON/);
+  await assert.rejects(() => api.request("/test", "token"), /JSON/);
   const controller = new AbortController();
   local.setReply(200, {});
-  await api.request("/test", "explicit", { signal: controller.signal });
-  assert.equal(local.calls.at(-1).options.signal, controller.signal);
+  await api.request("/test", "token", { signal: controller.signal });
+  controller.abort();
+  assert.equal(local.calls.at(-1).options.signal.aborted, false); // listener is removed after completion
   local.storage.set("haazyTokenExpiresAt", String(Date.now() - 1));
   assert.equal(await session.getAccessToken(), null);
   assert.equal(local.storage.has("userToken"), false);
@@ -331,4 +336,24 @@ test("category is only sent when creating a post; server author/category IDs sur
   const mapped = community.normalizePost(post);
   assert.equal(mapped.authorId, 2);
   assert.equal(mapped.categoryId, 4);
+});
+
+test("explicit screen tokens cannot bypass expiry or survive a 401", async () => {
+  const h = harness();
+  const session = h.load("src/services/session.js");
+  const { request } = h.load("src/services/api/api.js");
+  await session.saveSession({ accessToken: "token", expiresIn: 3600 });
+  h.storage.set("haazyTokenExpiresAt", String(Date.now() - 1));
+  await assert.rejects(
+    () => request("/test", "token"),
+    e => e.status === 401
+  );
+  assert.equal(h.calls.length, 0);
+  await session.saveSession({ accessToken: "token", expiresIn: 3600 });
+  h.setReply(401, {});
+  await assert.rejects(
+    () => request("/test", "token"),
+    e => e.status === 401
+  );
+  assert.equal(await session.getAccessToken(), null);
 });
