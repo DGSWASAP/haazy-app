@@ -1,4 +1,3 @@
-import { Image } from "expo-image";
 import { Redirect, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -10,11 +9,12 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import WordmarkD from "../../../assets/images/wordmark-deco.svg";
+import AuthBackground from "../../../src/components/auth/AuthBackground";
 import { AuthButton } from "../../../src/components/auth/AuthButton";
 import { ErrorText } from "../../../src/components/auth/ErrorText";
 import { FormField } from "../../../src/components/auth/FormField";
 import { styles } from "../../../src/components/auth/styles";
-import { IMAGES } from "../../../src/constants/images";
 import { REGEX } from "../../../src/constants/regex";
 import { Colors } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
@@ -130,6 +130,7 @@ export default function Signup() {
       style={[styles.container, { backgroundColor: palette.background }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
+      <AuthBackground />
       {/* 뒤로가기 버튼 */}
       <TouchableOpacity
         style={localStyles.backButton}
@@ -140,7 +141,7 @@ export default function Signup() {
       </TouchableOpacity>
 
       <View style={styles.logo_container}>
-        <Image source={IMAGES.WORDMARK_D} style={styles.logo} contentFit="contain" />
+        <WordmarkD style={styles.logo} />
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* 인증 완료된 이메일 (읽기 전용) */}
@@ -182,24 +183,26 @@ export default function Signup() {
         />
         <ErrorText message={error} />
 
-        <AuthButton
-          title="회원가입"
-          onPress={handleSubmit}
-          loading={submitting}
-          disabled={!isValid}
-        />
+        <View styles={styles.confirm_container}>
+          <AuthButton
+            title="회원가입"
+            onPress={handleSubmit}
+            loading={submitting}
+            disabled={!isValid}
+          />
 
-        <View style={styles.footer}>
-          <Text style={[styles.footerText, { color: palette.textPrimary }]}>
-            이미 계정이 존재하나요?{" "}
-          </Text>
-          <TouchableOpacity
-            onPress={() => {
-              router.dismissTo(ROUTES.LOGIN);
-            }}
-          >
-            <Text style={[styles.footerText, styles.link]}>로그인</Text>
-          </TouchableOpacity>
+          <View style={styles.footer}>
+            <Text style={[styles.footerText, { color: palette.textPrimary }]}>
+              이미 계정이 존재하나요?{" "}
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                router.dismissTo(ROUTES.LOGIN);
+              }}
+            >
+              <Text style={[styles.footerText, styles.link]}>로그인</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
