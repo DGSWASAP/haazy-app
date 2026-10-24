@@ -119,8 +119,13 @@ function screen(file, options = {}) {
     if (name.endsWith("/ErrorText")) return { ErrorText: mock("error") };
     if (name.endsWith("/CommunityUI"))
       return { Action: mock("action"), Icon: mock("icon"), styles: {} };
-    if (name.includes("/components/"))
-      return { default: mock(name.split("/").at(-1)), __esModule: true };
+    if (name.endsWith(".svg") || name.endsWith(".png"))
+      return { default: mock(name.split("/").at(-1).replace(/\.[^.]+$/, "")), __esModule: true };
+    if (name.includes("/components/")) {
+      const compName = name.split("/").at(-1);
+      const Component = mock(compName);
+      return { default: Component, [compName]: Component, __esModule: true };
+    }
     throw new Error(`Unmocked ${name}`);
   }
   const { default: Component } = evaluate(`app/${file}`, requireMock, options.globals);
@@ -185,14 +190,14 @@ for (const canDismiss of [false, true]) {
     await ui.mount();
     assert.equal(button(ui, "로그인").props.disabled, true);
     await act(async () => {
-      field(ui, "이메일").props.onChangeText("user@example.com");
+      field(ui, "이메일").props.onChangeText("user@dgsw.hs.kr");
       field(ui, "비밀번호").props.onChangeText("Password1!");
     });
     await act(async () => button(ui, "로그인").props.onPress());
     assert.equal(ui.navigations.length, 0);
     fail = false;
     await act(async () => button(ui, "로그인").props.onPress());
-    assert.deepEqual(calls.at(-1), ["user@example.com", "Password1!"]);
+    assert.deepEqual(calls.at(-1), ["user@dgsw.hs.kr", "Password1!"]);
     assert.deepEqual(ui.navigations, [
       ...(canDismiss ? [{ method: "dismissAll", href: undefined }] : []),
       { method: "replace", href: ROUTES.HOME },
@@ -219,7 +224,7 @@ for (const canDismiss of [false, true]) {
     });
     await verification.mount();
     assert.equal(button(verification, "다음").props.disabled, true);
-    await act(async () => field(verification, "이메일").props.onChangeText("user@example.com"));
+    await act(async () => field(verification, "이메일").props.onChangeText("user@dgsw.hs.kr"));
     await act(async () => inlineButton(verification, "인증요청").props.onPress());
     await act(async () => field(verification, "인증번호 (01:00)").props.onChangeText("123456"));
     await act(async () => inlineButton(verification, "확인").props.onPress());
@@ -297,7 +302,7 @@ test("login rejects the old test shortcut and preserves password spaces", async 
   await act(async () => field(ui, "이메일").props.onChangeText("test@a"));
   assert.equal(button(ui, "로그인").props.disabled, true);
   await act(async () => {
-    field(ui, "이메일").props.onChangeText("user@example.com");
+    field(ui, "이메일").props.onChangeText("user@dgsw.hs.kr");
     field(ui, "비밀번호").props.onChangeText(" Password1! ");
   });
   await act(async () => button(ui, "로그인").props.onPress());
@@ -306,12 +311,12 @@ test("login rejects the old test shortcut and preserves password spaces", async 
 });
 
 test("signup follows the server name and password constraints", async () => {
-  verificationStore.saveSignupVerification("user@example.com", {
+  verificationStore.saveSignupVerification("user@dgsw.hs.kr", {
     verificationToken: "verified",
     expiresIn: 900,
   });
   const ui = screen("features/auth/Signup.js", {
-    params: { email: "user@example.com", emailVerificationToken: "verified" },
+    params: { email: "user@dgsw.hs.kr", emailVerificationToken: "verified" },
   });
   await ui.mount();
   for (const [name, password, valid] of [
@@ -376,7 +381,7 @@ test("email changes discard a pending confirmation and never navigate with its t
     },
   });
   await ui.mount();
-  await act(async () => field(ui, "이메일").props.onChangeText("a@example.com"));
+  await act(async () => field(ui, "이메일").props.onChangeText("a@dgsw.hs.kr"));
   await act(async () => inlineButton(ui, "인증요청").props.onPress());
   assert.equal(inlineButton(ui, "재전송").props.disabled, true);
   await act(async () => field(ui, "인증번호 (01:00)").props.onChangeText("123456"));
@@ -384,7 +389,7 @@ test("email changes discard a pending confirmation and never navigate with its t
   await act(async () => {
     pending = inlineButton(ui, "확인").props.onPress();
   });
-  await act(async () => field(ui, "이메일").props.onChangeText("b@example.com"));
+  await act(async () => field(ui, "이메일").props.onChangeText("b@dgsw.hs.kr"));
   await act(async () => {
     resolve({ verificationToken: "token-a", expiresIn: 900 });
     await pending;
@@ -414,7 +419,7 @@ test("confirmation uses wall clock expiry even before the next timer tick", asyn
     },
   });
   await ui.mount();
-  await act(async () => field(ui, "이메일").props.onChangeText("user@example.com"));
+  await act(async () => field(ui, "이메일").props.onChangeText("user@dgsw.hs.kr"));
   await act(async () => inlineButton(ui, "인증요청").props.onPress());
   await act(async () => field(ui, "인증번호 (01:00)").props.onChangeText("123456"));
   now += 61000;
@@ -427,7 +432,7 @@ test("confirmation uses wall clock expiry even before the next timer tick", asyn
 
 test("signup rechecks verification at submit time", async () => {
   let calls = 0;
-  verificationStore.saveSignupVerification("user@example.com", {
+  verificationStore.saveSignupVerification("user@dgsw.hs.kr", {
     verificationToken: "verified",
     expiresIn: 900,
   });
