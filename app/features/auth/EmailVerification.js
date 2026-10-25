@@ -2,7 +2,6 @@ import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -11,16 +10,17 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import WordmarkD from "../../../assets/images/wordmark-deco.svg";
+import AuthBackground from "../../../src/components/auth/AuthBackground";
 import { AuthButton } from "../../../src/components/auth/AuthButton";
 import { ErrorText } from "../../../src/components/auth/ErrorText";
 import { FormField } from "../../../src/components/auth/FormField";
 import { styles } from "../../../src/components/auth/styles";
-import { IMAGES } from "../../../src/constants/images";
 import { REGEX } from "../../../src/constants/regex";
 import { Colors, SEMANTIC } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
 import { ROUTES } from "../../../src/routes/routes";
-import { sendEmailVerification, confirmEmailVerification } from "../../../src/services/api/auth";
+import { confirmEmailVerification, sendEmailVerification } from "../../../src/services/api/auth";
 import {
   clearSignupVerification,
   getSignupVerification,
@@ -28,7 +28,7 @@ import {
 } from "../../../src/services/signupVerification";
 
 const EMAIL_REGEX = REGEX.EMAIL;
-const VERIFICATION_CODE_REGEX = REGEX.VERIFICATION_CODE ?? /^\d{6}$/;
+const VERIFICATION_CODE_REGEX = REGEX.VERIFICATION_CODE;
 
 /**
  * 이메일 입력 및 인증 화면
@@ -187,8 +187,9 @@ export default function EmailVerification() {
       style={[styles.container, { backgroundColor: palette.background }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
+      <AuthBackground />
       <View style={styles.logo_container}>
-        <Image source={IMAGES.LOGO} style={styles.logo} />
+        <WordmarkD style={styles.logo} />
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* 이메일 입력 + 인증요청 / 인증완료 버튼 */}
@@ -277,24 +278,26 @@ export default function EmailVerification() {
 
         {!isCodeSent && <ErrorText message={verificationError} />}
 
-        {/* 이메일 인증 안내/성공 메시지 */}
-        {verificationSuccess ? (
-          <Text style={localStyles.verificationSuccessText}>{verificationSuccess}</Text>
-        ) : null}
+        <View style={styles.confirm_container}>
+          {/* 이메일 인증 안내/성공 메시지 */}
+          {verificationSuccess ? (
+            <Text style={localStyles.verificationSuccessText}>{verificationSuccess}</Text>
+          ) : null}
 
-        <AuthButton title="다음" onPress={handleNext} disabled={!isEmailVerified} />
+          <AuthButton title="다음" onPress={handleNext} disabled={!isEmailVerified} />
 
-        <View style={styles.footer}>
-          <Text style={[styles.footerText, { color: palette.textPrimary }]}>
-            이미 계정이 존재하나요?{" "}
-          </Text>
-          <TouchableOpacity
-            onPress={() => {
-              router.dismissTo(ROUTES.LOGIN);
-            }}
-          >
-            <Text style={[styles.footerText, styles.link]}>로그인</Text>
-          </TouchableOpacity>
+          <View style={styles.footer}>
+            <Text style={[styles.footerText, { color: palette.textPrimary }]}>
+              이미 계정이 존재하나요?{" "}
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                router.dismissTo(ROUTES.LOGIN);
+              }}
+            >
+              <Text style={[styles.footerText, styles.link]}>로그인</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

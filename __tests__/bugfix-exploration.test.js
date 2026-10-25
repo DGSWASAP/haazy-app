@@ -11,7 +11,14 @@ test("Expo entry mounts the root navigation inside the safe area", async () => {
   }
   Stack.Screen = "Screen";
   const load = createLoader({
-    "expo-router": { Stack },
+    "expo-router": {
+      Stack,
+      SplashScreen: { preventAutoHideAsync: () => {}, hideAsync: () => {} },
+    },
+    "@expo-google-fonts/archivo-black": {
+      useFonts: () => [true, null],
+      ArchivoBlack_400Regular: "ArchivoBlack_400Regular",
+    },
     "expo-status-bar": { StatusBar: "StatusBar" },
     "react-native-safe-area-context": { SafeAreaProvider: "Provider", SafeAreaView: "SafeArea" },
   });
