@@ -3,6 +3,7 @@
 import { StyleSheet } from "react-native";
 import { LAYOUT } from "../../constants/layout/layout";
 import { SEMANTIC } from "../../constants/theme/color";
+import { Fonts } from "../../constants/theme/typography";
 
 export const styles = StyleSheet.create({
   container: {
@@ -19,14 +20,24 @@ export const styles = StyleSheet.create({
     height: 200,
   },
   scroll: {
-    padding: 24,
+    padding: LAYOUT.spacing.lg,
     paddingTop: LAYOUT.spacing.xl,
-    gap: 20,
+    gap: 30,
+  },
+  title_container: {
+    marginTop: 45,
+    alignSelf: "flex-start",
   },
   title: {
-    fontSize: 32,
-    fontWeight: "bold",
-    marginBottom: 32,
+    fontSize: 26,
+    fontFamily: Fonts.title,
+  },
+  form_container: {
+    gap: 20,
+  },
+  confirm_container: {
+    verticalAlign: "bottom",
+    paddingBlockStart: 50,
   },
   footer: {
     marginTop: 24,
@@ -40,5 +51,9 @@ export const styles = StyleSheet.create({
   link: {
     fontWeight: "600",
     color: SEMANTIC.primary,
+  },
+  background_icon: {
+    width: 300,
+    aspectRatio: 1,
   },
 });

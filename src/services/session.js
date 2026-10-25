@@ -5,6 +5,7 @@ const EXPIRY_KEY = "haazyTokenExpiresAt";
 const listeners = new Set();
 let storageTask = Promise.resolve();
 let expiryTimer;
+
 function scheduleExpiry(expiry) {
   clearTimeout(expiryTimer);
   if (!expiry) return;

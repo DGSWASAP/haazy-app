@@ -1,7 +1,6 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -9,11 +8,13 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import WordmarkD from "../../../assets/images/wordmark-deco.svg";
+import AuthBackground from "../../../src/components/auth/AuthBackground";
 import { AuthButton } from "../../../src/components/auth/AuthButton";
 import { ErrorText } from "../../../src/components/auth/ErrorText";
 import { FormField } from "../../../src/components/auth/FormField";
 import { styles } from "../../../src/components/auth/styles";
-import { IMAGES } from "../../../src/constants/images";
+import { Title } from "../../../src/components/auth/Title";
 import { REGEX } from "../../../src/constants/regex";
 import { Colors } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
@@ -85,50 +86,60 @@ export default function Login() {
       style={[styles.container, { backgroundColor: palette.background }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
+      <AuthBackground />
+
       <View style={styles.logo_container}>
-        <Image source={IMAGES.LOGO} style={styles.logo} />
+        <WordmarkD style={styles.logo} />
       </View>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <FormField
-          label="이메일"
-          value={email}
-          onChangeText={value => setEmail(value.trim(" "))}
-          placeholder="test@dgsw.hs.kr"
-          keyboardType="email-address"
-          error={emailError}
-        />
-
-        <FormField
-          label="비밀번호"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          placeholder="••••••••"
-          error={passwordError}
-        />
-
-        <ErrorText message={error} />
-
-        <AuthButton
-          title="로그인"
-          onPress={handleSubmit}
-          loading={submitting}
-          disabled={!isValid}
-        />
-
-        <View style={styles.footer}>
-          <Text style={[styles.footerText, { color: palette.textPrimary }]}>
-            계정이 존재하지 않나요?{" "}
-          </Text>
-          <TouchableOpacity
-            onPress={() => {
-              router.push(ROUTES.EMAIL_VERIFICATION);
-            }}
-          >
-            <Text style={[styles.footerText, styles.link]}>회원가입</Text>
-          </TouchableOpacity>
+      <View>
+        <View style={styles.title_container}>
+          <Title>Sign in to your account.</Title>
         </View>
-      </ScrollView>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <View style={styles.form_container}>
+            <FormField
+              label="이메일"
+              value={email}
+              onChangeText={value => setEmail(value.trim(" "))}
+              placeholder="test@dgsw.hs.kr"
+              keyboardType="email-address"
+              error={emailError}
+            />
+
+            <FormField
+              label="비밀번호"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              placeholder="••••••••"
+              error={passwordError}
+            />
+          </View>
+          <ErrorText message={error} />
+
+          <View style={styles.confirm_container}>
+            <AuthButton
+              title="로그인"
+              onPress={handleSubmit}
+              loading={submitting}
+              disabled={!isValid}
+            />
+
+            <View style={styles.footer}>
+              <Text style={[styles.footerText, { color: palette.textPrimary }]}>
+                계정이 존재하지 않나요?{" "}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  router.push(ROUTES.EMAIL_VERIFICATION);
+                }}
+              >
+                <Text style={[styles.footerText, styles.link]}>회원가입</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }
