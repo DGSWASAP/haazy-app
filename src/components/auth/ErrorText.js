@@ -11,9 +11,11 @@ import { FONT_SIZE } from "../../constants/theme/typography";
  * @param {import("react-native").StyleProp<import("react-native").TextStyle>} [props.style] - 추가 텍스트 스타일
  */
 export function ErrorText({ message, style }) {
+  if (!message) return null;
+
   return (
     <Text style={[styles.text, style]} accessibilityRole="alert" accessibilityLiveRegion="polite">
-      {message || null}
+      {message}
     </Text>
   );
 }
