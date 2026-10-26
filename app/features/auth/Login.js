@@ -11,10 +11,10 @@ import {
 import WordmarkD from "../../../assets/images/wordmark-deco.svg";
 import AuthBackground from "../../../src/components/auth/AuthBackground";
 import { AuthButton } from "../../../src/components/auth/AuthButton";
+import { AuthTitle } from "../../../src/components/auth/AuthTitle";
 import { ErrorText } from "../../../src/components/auth/ErrorText";
 import { FormField } from "../../../src/components/auth/FormField";
 import { styles } from "../../../src/components/auth/styles";
-import { Title } from "../../../src/components/auth/Title";
 import { REGEX } from "../../../src/constants/regex";
 import { Colors } from "../../../src/constants/theme/color";
 import { useColorScheme } from "../../../src/hooks/useColorScheme";
@@ -93,7 +93,7 @@ export default function Login() {
       </View>
       <View>
         <View style={styles.title_container}>
-          <Title>Sign in to your account.</Title>
+          <AuthTitle>Sign in to your account.</AuthTitle>
         </View>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.form_container}>
@@ -115,9 +115,11 @@ export default function Login() {
               error={passwordError}
             />
           </View>
-          <ErrorText message={error} />
 
           <View style={styles.confirm_container}>
+            <View style={styles.error_container}>
+              <ErrorText message={error} />
+            </View>
             <AuthButton
               title="로그인"
               onPress={handleSubmit}

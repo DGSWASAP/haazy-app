@@ -10,7 +10,7 @@ export default function Index() {
     let active = true;
     getAccessToken()
       .then(token => {
-        if (active) setDestination(token ? ROUTES.HOME : ROUTES.LOGIN);
+        if (active) setDestination(token ? ROUTES.HOME : ROUTES.HOME);
       })
       .catch(() => {
         if (active) setDestination(ROUTES.LOGIN);

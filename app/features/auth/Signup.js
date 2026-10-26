@@ -144,46 +144,50 @@ export default function Signup() {
         <WordmarkD style={styles.logo} />
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {/* 인증 완료된 이메일 (읽기 전용) */}
-        <FormField
-          label="이메일"
-          value={email}
-          editable={false}
-          rightElement={
-            <View style={localStyles.verifiedBadge}>
-              <Text style={localStyles.verifiedText}>인증완료</Text>
-            </View>
-          }
-        />
+        <View style={styles.form_container}>
+          {/* 인증 완료된 이메일 (읽기 전용) */}
+          <FormField
+            label="이메일"
+            value={email}
+            editable={false}
+            rightElement={
+              <View style={localStyles.verifiedBadge}>
+                <Text style={localStyles.verifiedText}>인증완료</Text>
+              </View>
+            }
+          />
 
-        <FormField
-          label="이름"
-          value={name}
-          onChangeText={setName}
-          placeholder="홍길동"
-          error={nameError}
-        />
+          <FormField
+            label="이름"
+            value={name}
+            onChangeText={setName}
+            placeholder="홍길동"
+            error={nameError}
+          />
 
-        <FormField
-          label="비밀번호"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          placeholder="••••••••"
-          error={passwordError}
-        />
+          <FormField
+            label="비밀번호"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            placeholder="••••••••"
+            error={passwordError}
+          />
 
-        <FormField
-          label="비밀번호 확인"
-          value={passwordConfirm}
-          onChangeText={setPasswordConfirm}
-          secureTextEntry
-          placeholder="••••••••"
-          error={confirmError}
-        />
-        <ErrorText message={error} />
+          <FormField
+            label="비밀번호 확인"
+            value={passwordConfirm}
+            onChangeText={setPasswordConfirm}
+            secureTextEntry
+            placeholder="••••••••"
+            error={confirmError}
+          />
+        </View>
 
         <View styles={styles.confirm_container}>
+          <View style={styles.error_container}>
+            <ErrorText message={error} />
+          </View>
           <AuthButton
             title="회원가입"
             onPress={handleSubmit}
