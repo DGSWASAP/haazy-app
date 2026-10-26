@@ -1,9 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ROUTES } from "../../../src/routes/routes";
-import { clearSession, getAccessToken, subscribeSession } from "../../../src/services/session";
+import { clearSession } from "../../../src/services/session";
 
 function MenuItem({ icon, title, description, onPress }) {
   return (
@@ -28,35 +28,8 @@ function MenuItem({ icon, title, description, onPress }) {
 export default function MyPage() {
   const router = useRouter();
   const [signedIn, setSignedIn] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      const unsubscribe = subscribeSession(token => setSignedIn(Boolean(token)));
-      setLoading(true);
-      setError("");
-      getAccessToken()
-        .then(token => {
-          if (active) setSignedIn(Boolean(token));
-        })
-        .catch(() => {
-          if (active) {
-            setSignedIn(false);
-            setError("로그인 정보를 불러오지 못했습니다. 다시 로그인해주세요.");
-          }
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-      return () => {
-        active = false;
-        unsubscribe();
-      };
-    }, [])
-  );
 
   async function logout() {
     if (busy) return;
@@ -79,70 +52,6 @@ export default function MyPage() {
       <Text accessibilityRole="header" style={styles.heading}>
         마이페이지
       </Text>
-      <View style={styles.profile}>
-        <View style={styles.avatar}>
-          <Ionicons name="person-outline" size={32} color="#608EFF" />
-        </View>
-        <Text style={styles.profileTitle}>
-          {loading
-            ? "나의 공간을 불러오는 중"
-            : signedIn
-              ? "나의 학교 생활"
-              : "로그인하고 시작해요"}
-        </Text>
-        <Text style={styles.description}>
-          {signedIn
-            ? "친구들과 나눈 이야기와 대신한 일을 확인해보세요."
-            : "학교 친구들과 이야기를 나누고, 서로의 일을 도와요."}
-        </Text>
-        {!loading && !signedIn && (
-          <View style={styles.authActions}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push(ROUTES.LOGIN)}
-              style={styles.loginButton}
-            >
-              <Text style={styles.loginLabel}>로그인</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push(ROUTES.EMAIL_VERIFICATION)}
-              style={styles.signupButton}
-            >
-              <Text style={styles.signupLabel}>회원가입</Text>
-            </Pressable>
-          </View>
-        )}
-      </View>
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      ) : null}
-      <View style={styles.menus}>
-        <MenuItem
-          icon="document-text-outline"
-          title="커뮤니티"
-          description="우리 학교 이야기 둘러보기"
-          onPress={() => router.navigate(ROUTES.HOME)}
-        />
-        <MenuItem
-          icon="checkmark-circle-outline"
-          title="대신해요"
-          description="친구와 도움을 주고받는 공간 · 준비 중"
-          onPress={() => router.navigate(ROUTES.ERRANDS)}
-        />
-      </View>
-      {signedIn && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={logout}
-          style={styles.logout}
-        >
-          <Text style={styles.logoutLabel}>{busy ? "로그아웃 중…" : "로그아웃"}</Text>
-        </Pressable>
-      )}
     </ScrollView>
   );
 }
