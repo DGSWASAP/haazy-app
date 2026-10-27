@@ -1,13 +1,15 @@
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/$/, "");
+import { BASE_URL } from "../../../constants/api";
+import { request } from "../api";
+
 const MESSAGES_PATH_TEMPLATE =
   process.env.EXPO_PUBLIC_CHAT_MESSAGES_PATH || "/conversations/:conversationId/messages";
 
-function messagesUrl(conversationId) {
+function messagesPath(conversationId) {
   const path = MESSAGES_PATH_TEMPLATE.replace(
     ":conversationId",
     encodeURIComponent(conversationId)
   );
-  return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  return path.startsWith("/") ? path : `/${path}`;
 }
 
 function toMessage(rawMessage) {
@@ -22,31 +24,15 @@ function toMessage(rawMessage) {
   };
 }
 
-async function requestJson(url, options = {}) {
-  const response = await fetch(url, options);
-  const body = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    throw new Error(body?.message || body?.error || `요청에 실패했습니다. (${response.status})`);
-  }
-
-  return body;
-}
-
 export function getChatApiConfigError() {
-  if (!API_BASE_URL || API_BASE_URL === "https://api.example.com") {
+  if (!BASE_URL || BASE_URL === "https://api.example.com") {
     return "EXPO_PUBLIC_API_BASE_URL을 실제 백엔드 주소로 설정하세요.";
   }
   return null;
 }
 
 export async function fetchChatMessages({ conversationId, accessToken }) {
-  const responseBody = await requestJson(messagesUrl(conversationId), {
-    headers: {
-      Accept: "application/json",
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    },
-  });
+  const responseBody = await request(messagesPath(conversationId), accessToken);
   const messages = Array.isArray(responseBody)
     ? responseBody
     : (responseBody.messages ?? responseBody.data ?? []);
@@ -54,10 +40,6 @@ export async function fetchChatMessages({ conversationId, accessToken }) {
 }
 
 export async function createChatMessage({ conversationId, message, accessToken }) {
-  const headers = {
-    Accept: "application/json",
-    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-  };
   const hasAttachment = !!message.attachment;
   const requestBody = hasAttachment
     ? (() => {
@@ -71,14 +53,10 @@ export async function createChatMessage({ conversationId, message, accessToken }
         });
         return formData;
       })()
-    : JSON.stringify({ text: message.text, createdAt: message.createdAt });
+    : { text: message.text, createdAt: message.createdAt };
 
-  const responseBody = await requestJson(messagesUrl(conversationId), {
+  const responseBody = await request(messagesPath(conversationId), accessToken, {
     method: "POST",
-    headers: {
-      ...headers,
-      ...(!hasAttachment ? { "Content-Type": "application/json" } : {}),
-    },
     // The server must derive the sender from the authenticated user; never send a user ID from the client.
     body: requestBody,
   });
@@ -104,17 +82,11 @@ function toConversation(raw) {
 
 export async function fetchConversations({ accessToken } = {}) {
   // 백엔드 주소가 없을 때도 첫 화면은 바로 사용할 수 있도록 기본 목록을 표시합니다.
-  if (process.env.EXPO_PUBLIC_USE_MOCK_API === "true" || !API_BASE_URL) {
+  if (process.env.EXPO_PUBLIC_USE_MOCK_API === "true" || !BASE_URL) {
     return MOCK_CONVERSATIONS;
   }
 
-  const url = `${API_BASE_URL}${CONVERSATIONS_PATH}`;
-  const body = await requestJson(url, {
-    headers: {
-      Accept: "application/json",
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    },
-  });
+  const body = await request(CONVERSATIONS_PATH, accessToken);
 
   const list = Array.isArray(body) ? body : (body.conversations ?? body.data ?? []);
   return list.map(toConversation);
