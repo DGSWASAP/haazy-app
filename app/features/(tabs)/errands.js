@@ -255,7 +255,7 @@ export default function Errands() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#FFFFFF", width: "100%", maxWidth: 600, alignSelf: "center" },
+  root: { flex: 1, backgroundColor: "#F8F8F8", width: "100%", maxWidth: 600, alignSelf: "center" },
   listContent: { paddingBottom: 112, flexGrow: 1 },
   header: {
     paddingHorizontal: 24,

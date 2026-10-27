@@ -9,7 +9,7 @@ export default function MainTabs() {
       initialRouteName="home/Home"
       backBehavior="history"
       tabBar={props => <BottomMenuBar {...props} />}
-      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: "#F7F8FA" } }}
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: "#F8F8F8" } }}
     >
       <Tabs.Screen name="errands" options={{ title: "대신해요" }} />
       <Tabs.Screen name="errands-write" options={{ href: null }} />

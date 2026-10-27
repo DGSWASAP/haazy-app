@@ -19,8 +19,9 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
     };
   }, []);
 
-  if (keyboardVisible) return null;
-  if (["errands-write", "errand-detail"].includes(state.routes[state.index]?.name)) return null;
+  const currentRoute = state.routes[state.index]?.name;
+  if (keyboardVisible && currentRoute !== "errands-write") return null;
+  if (currentRoute === "errand-detail") return null;
 
   return (
     <View style={styles.container}>
@@ -70,7 +71,7 @@ const styles = StyleSheet.create({
   // The root SafeAreaView reserves the system gesture / navigation area.
   // Keeping the bar in normal layout also reserves space for each screen's content.
   container: {
-    backgroundColor: "#F7F8FA",
+    backgroundColor: "#F8F8F8",
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 12,
