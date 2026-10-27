@@ -41,15 +41,13 @@ function PhotoPicker({ photos, onAddPhotos, onRemovePhoto }) {
       >
         <Pressable onPress={onAddPhotos} style={form.addPhoto}>
           <Ionicons color="#7a7a7a" name="camera" size={29} />
-          <Text style={form.photoCount}>{photos.length}/{MAX_IMAGES}</Text>
+          <Text style={form.photoCount}>
+            {photos.length}/{MAX_IMAGES}
+          </Text>
         </Pressable>
-        {photos.map((photo) => (
+        {photos.map(photo => (
           <View key={photo.uri} style={form.previewWrap}>
-            <Image
-              source={{ uri: photo.uri }}
-              resizeMode="cover"
-              style={form.preview}
-            />
+            <Image source={{ uri: photo.uri }} resizeMode="cover" style={form.preview} />
             <Pressable
               accessibilityLabel="사진 삭제"
               onPress={() => onRemovePhoto(photo.uri)}
@@ -78,10 +76,7 @@ export default function ErrandsWrite() {
     if (photos.length >= MAX_IMAGES) return;
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      return Alert.alert(
-        "사진 권한 필요",
-        "게시물 사진을 추가하려면 사진 접근을 허용해 주세요.",
-      );
+      return Alert.alert("사진 권한 필요", "게시물 사진을 추가하려면 사진 접근을 허용해 주세요.");
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
@@ -90,7 +85,7 @@ export default function ErrandsWrite() {
       selectionLimit: MAX_IMAGES - photos.length,
     });
     if (!result.canceled) {
-      setPhotos((current) => [...current, ...result.assets].slice(0, MAX_IMAGES));
+      setPhotos(current => [...current, ...result.assets].slice(0, MAX_IMAGES));
     }
   }
 
@@ -113,7 +108,7 @@ export default function ErrandsWrite() {
           content: description.trim(),
           price: Number(point),
         },
-        await getAccessToken(),
+        await getAccessToken()
       );
       Alert.alert("작성 완료", "게시물이 등록되었습니다.", [
         { text: "확인", onPress: () => router.back() },
@@ -145,10 +140,7 @@ export default function ErrandsWrite() {
           <View style={form.headerBalance} />
         </View>
         <ScrollView
-          contentContainerStyle={[
-            form.content,
-            { paddingHorizontal: horizontalPadding },
-          ]}
+          contentContainerStyle={[form.content, { paddingHorizontal: horizontalPadding }]}
           keyboardShouldPersistTaps="handled"
           removeClippedSubviews={false}
           showsVerticalScrollIndicator={false}
@@ -156,9 +148,7 @@ export default function ErrandsWrite() {
           <PhotoPicker
             photos={photos}
             onAddPhotos={addPhotos}
-            onRemovePhoto={(uri) =>
-              setPhotos((current) => current.filter((photo) => photo.uri !== uri))
-            }
+            onRemovePhoto={uri => setPhotos(current => current.filter(photo => photo.uri !== uri))}
           />
           <FormField label="제목">
             <TextInput
@@ -202,14 +192,9 @@ export default function ErrandsWrite() {
           <Pressable
             disabled={busy}
             onPress={submit}
-            style={({ pressed }) => [
-              form.submitButton,
-              pressed && form.pressed,
-            ]}
+            style={({ pressed }) => [form.submitButton, pressed && form.pressed]}
           >
-            <Text style={form.submitText}>
-              {busy ? "등록 중..." : "작성 완료"}
-            </Text>
+            <Text style={form.submitText}>{busy ? "등록 중..." : "작성 완료"}</Text>
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>

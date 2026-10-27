@@ -1,5 +1,15 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+
+const BLUE = "#608EFF";
+const TAB_ICONS = {
+  errands: ["home-outline", "home"],
+  "home/Home": ["chatbubbles-outline", "chatbubbles"],
+  chat: ["chatbubble-ellipses-outline", "chatbubble-ellipses"],
+  "lost-found": ["search-outline", "search"],
+  "my-page": ["person-outline", "person"],
+};
 
 export default function BottomMenuBar({ state, descriptors, navigation }) {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -23,15 +33,16 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
   if (keyboardVisible && currentRoute !== "errands-write") return null;
   if (currentRoute === "errand-detail") return null;
 
+  const visibleRoutes = state.routes.filter(
+    route =>
+      !["errands-write", "errand-detail"].includes(route.name) &&
+      descriptors[route.key].options.href !== null
+  );
+
   return (
     <View style={styles.container}>
       <View style={styles.bar}>
-        {state.routes
-          .filter(route =>
-            !["errands-write", "errand-detail"].includes(route.name) &&
-            descriptors[route.key].options.href !== null
-          )
-          .map(route => {
+        {visibleRoutes.map(route => {
           const selected = state.routes[state.index]?.key === route.key;
           const { options } = descriptors[route.key];
           const label = options.title || route.name;
@@ -58,21 +69,25 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
                 pressed && styles.pressed,
               ]}
             >
+              <Ionicons
+                name={TAB_ICONS[route.name]?.[selected ? 1 : 0] || "ellipse-outline"}
+                size={22}
+                color={selected ? BLUE : "#8A91A0"}
+                accessible={false}
+              />
               <Text style={[styles.label, selected && styles.selectedLabel]}>{label}</Text>
             </Pressable>
           );
-          })}
+        })}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // The root SafeAreaView reserves the system gesture / navigation area.
-  // Keeping the bar in normal layout also reserves space for each screen's content.
   container: {
     backgroundColor: "#F8F8F8",
-    paddingHorizontal: 16,
+    paddingHorizontal: 22,
     paddingTop: 10,
     paddingBottom: 12,
   },
@@ -81,28 +96,29 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: "center",
     flexDirection: "row",
-    padding: 5,
-    borderRadius: 32,
+    padding: 6,
+    borderRadius: 24,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#F0F0F0",
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.14,
-    shadowRadius: 5,
-    elevation: 5,
+    borderColor: "#ECEEF2",
+    shadowColor: "#273D76",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 3,
   },
   item: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 52,
     paddingHorizontal: 2,
-    paddingVertical: 12,
-    borderRadius: 26,
+    paddingVertical: 7,
+    borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
+    gap: 3,
   },
-  selectedItem: { backgroundColor: "#303030" },
-  label: { color: "#858585", fontSize: 11, fontWeight: "700", textAlign: "center" },
-  selectedLabel: { color: "#FFFFFF" },
+  selectedItem: { backgroundColor: "#EEF3FF" },
+  label: { color: "#858B98", fontSize: 10, fontWeight: "600", textAlign: "center" },
+  selectedLabel: { color: BLUE, fontWeight: "700" },
   pressed: { opacity: 0.65 },
 });

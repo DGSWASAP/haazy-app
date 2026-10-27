@@ -1,33 +1,53 @@
-name: EAS Android Build
+name: Quality and EAS Android Build
 
 on:
+  pull_request:
   push:
-    branches:
-      - main
+    branches: [main, develop]
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  quality:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm' # yarn -> npm
+          cache: npm
+      - run: npm ci
+      - run: npm run lint -- --no-cache
+      - run: npm test -- --runInBand
+      - run: npm run test:api
+      - name: Check Expo dependency compatibility
+        run: npx expo install --check
+      - name: Load the public production API address
+        run: node -e "console.log('EXPO_PUBLIC_API_BASE_URL=' + require('./eas.json').build.production.env.EXPO_PUBLIC_API_BASE_URL)" >> "$GITHUB_ENV"
+      - name: Export Android, iOS and Web bundles
+        run: npx expo export --platform all --max-workers 2
+      - name: Block critical dependency vulnerabilities
+        # Remaining SDK 54 advisories are tracked in docs/development-audit.md.
+        run: npm audit --audit-level=critical
 
+  build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Setup Expo and EAS
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
           eas-cache: true
-          packager: npm # yarn -> npm
-
-      - name: 📦 Install dependencies
-        run: npm ci
-
-      - name: 🚀 Build Android APK (Preview)
+          packager: npm
+      - name: Build Android APK (Preview)
         run: eas build --platform android --profile preview --non-interactive
