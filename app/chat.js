@@ -5,8 +5,8 @@ import {
     createChatMessage,
     fetchChatMessages,
     getChatApiConfigError,
-} from './services/chatApi';
-import { publishConversationUpdate } from './services/conversationEvents';
+} from '../src/services/chatApi';
+import { publishConversationUpdate } from '../src/services/conversationEvents';
 
 // 채팅 화면과 API 상태를 연결하는 라우트입니다.
 export default function ChatPage() {
