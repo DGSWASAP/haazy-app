@@ -30,7 +30,6 @@ export default function ChatRoomScreen() {
       if (showLoading) setIsLoading(true);
       setErrorMessage("");
       try {
-        // Add the signed-in user's token here when authentication is added.
         setMessages(await fetchChatMessages({ conversationId }));
       } catch (error) {
         setErrorMessage(error.message || "메시지를 불러오지 못했습니다.");
