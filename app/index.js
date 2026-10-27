@@ -1,5 +1,6 @@
-import { Redirect } from 'expo-router';
+import { Redirect } from "expo-router";
+import { ROUTES } from "../src/routes/routes";
 
-export default function IndexPage() {
-  return <Redirect href="/post-create" />;
+export default function Index() {
+  return <Redirect href={ROUTES.ERRANDS} />;
 }
