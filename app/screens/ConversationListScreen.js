@@ -3,8 +3,8 @@ import { View, Text, TextInput, ActivityIndicator, FlatList, StyleSheet } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { fetchConversations } from '../services/chatApi';
-import { subscribeToConversationUpdates } from '../services/conversationEvents';
+import { fetchConversations } from '../../src/services/chatApi';
+import { subscribeToConversationUpdates } from '../../src/services/conversationEvents';
 import ConversationRow from '../../src/components/ConversationRow';
 import LiquidGlass from '../../src/components/LiquidGlass';
 
