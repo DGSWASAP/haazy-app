@@ -11,10 +11,16 @@
     "setup": "npm install && expo prebuild && npx pod-install",
     "prebuild": "expo prebuild",
     "prebuild:clean": "expo prebuild --clean",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test": "jest",
+    "format": "prettier --write .",
+    "test:watch": "jest --watch",
+    "test:api": "node --test tests/*.test.cjs"
   },
   "dependencies": {
     "@expo-google-fonts/oxygen": "^0.4.1",
+    "@babel/core": "^7.26.0",
+    "@expo-google-fonts/archivo-black": "^0.4.1",
     "@expo/vector-icons": "^15.0.3",
     "@react-native-masked-view/masked-view": "0.3.2",
     "@react-navigation/bottom-tabs": "^7.4.0",
@@ -31,6 +37,7 @@
     "expo-linear-gradient": "~15.0.8",
     "expo-linking": "~8.0.12",
     "expo-router": "~6.0.24",
+    "expo-secure-store": "~15.0.8",
     "expo-splash-screen": "~31.0.13",
     "expo-status-bar": "~3.0.9",
     "expo-symbols": "~1.0.8",
@@ -43,12 +50,31 @@
     "react-native-reanimated": "~4.1.1",
     "react-native-safe-area-context": "~5.6.0",
     "react-native-screens": "~4.16.0",
+    "react-native-svg": "15.12.1",
     "react-native-web": "~0.21.0",
     "react-native-worklets": "0.5.1"
   },
   "devDependencies": {
-    "eslint": "^9.25.0",
-    "eslint-config-expo": "~10.0.0"
+    "@babel/core": "^7.25.0",
+    "@react-native-community/cli-server-api": "^20.2.0",
+    "@testing-library/jest-native": "^5.4.3",
+    "@testing-library/react-native": "^13.3.3",
+    "babel-jest": "~29.7.0",
+    "babel-preset-expo": "~54.0.10",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~10.0.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-prettier": "^5.5.6",
+    "fast-check": "^4.9.0",
+    "jest": "~29.7.0",
+    "jest-expo": "^54.0.0",
+    "prettier": "^3.9.6",
+    "react-native-svg-transformer": "^1.5.3",
+    "react-test-renderer": "19.1.0"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "postcss": "^8.5.31",
+    "brace-expansion@^1.1.7": "^1.1.21"
+  }
 }
