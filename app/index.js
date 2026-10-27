@@ -3,8 +3,9 @@ import App from "./screens/App";
 import { useEffect, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
 
-export default function Page() {
+export default function Index() {
     const [isAppReady, setIsAppReady] = useState(false);
+    const [destination, setDestination] = useState(null);
 
     useEffect(() => {
         async function prepare() {
@@ -22,6 +23,18 @@ export default function Page() {
         }
 
         prepare();
+      
+        let active = true;
+        getAccessToken()
+          .then(token => {
+            if (active) setDestination(token ? ROUTES.HOME : ROUTES.HOME);
+          })
+          .catch(() => {
+            if (active) setDestination(ROUTES.LOGIN);
+          });
+        return () => {
+          active = false;
+        };
     }, []);
 
     if (!isAppReady) {
@@ -29,4 +42,17 @@ export default function Page() {
     }
 
     return <App />;
+import { Redirect } from "expo-router";
+import { useEffect, useState } from "react";
+import { ActivityIndicator } from "react-native";
+import { ROUTES } from "../src/routes/routes";
+import { getAccessToken } from "../src/services/session";
+
+export default function Index() {
+  
+  return destination ? (
+    <Redirect href={destination} />
+  ) : (
+    <ActivityIndicator accessibilityLabel="로그인 확인 중" />
+  );
 }
