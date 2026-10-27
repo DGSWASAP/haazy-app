@@ -55,7 +55,7 @@ export const styles = StyleSheet.create({
   },
   link: {
     fontWeight: "600",
-    color: SEMANTIC.primary,
+    color: SEMANTIC.secondary,
   },
   background_icon: {
     width: 300,

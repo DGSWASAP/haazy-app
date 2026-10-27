@@ -1,4 +1,4 @@
-import { request } from "./api";
+import { request } from "../api";
 export function listErrands({ keyword, categoryId, page = 0, size = 20 } = {}, token, signal) {
   return request("/api/errands", token, { query: { keyword, categoryId, page, size }, signal });
 }

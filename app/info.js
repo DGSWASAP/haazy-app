@@ -1,8 +1,13 @@
-import { useLocalSearchParams } from 'expo-router';
-import ConversationInfoScreen from './screens/ConversationInfoScreen';
+import { useLocalSearchParams } from "expo-router";
+import ConversationInfoScreen from "../src/screens/chat/ConversationInfoScreen";
 
 // 채팅에서 전달받은 상대 정보를 임시 정보 화면에 표시합니다.
 export default function ConversationInfoPage() {
-    const params = useLocalSearchParams();
-    return <ConversationInfoScreen partnerName={params.partnerName || '상대방'} partnerAvatar={params.partnerAvatar || ''} />;
+  const params = useLocalSearchParams();
+  return (
+    <ConversationInfoScreen
+      partnerName={params.partnerName || "상대방"}
+      partnerAvatar={params.partnerAvatar || ""}
+    />
+  );
 }
