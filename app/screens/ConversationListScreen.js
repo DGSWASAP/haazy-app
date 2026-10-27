@@ -6,10 +6,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { fetchConversations } from '../services/chatApi';
 import { subscribeToConversationUpdates } from '../services/conversationEvents';
 import ConversationRow from '../../src/components/ConversationRow';
-import LiquidGlass from '../../src/components/LiquidGlass';
 
 const REFRESH_INTERVAL_MS = 15000;
-const SCREEN_BACKGROUND = '#F4F4F6';
+const SCREEN_BACKGROUND = '#FFFFFF';
 
 // 마지막 메시지 시간이 최신인 대화를 목록 맨 위에 표시합니다.
 function sortByLatestConversation(conversations) {
@@ -94,10 +93,13 @@ export default function ConversationListScreen({ onSelectConversation }) {
     return (
         <SafeAreaView style={styles.safeArea}>
             <StatusBar style="dark" backgroundColor={SCREEN_BACKGROUND} translucent={false} />
-            <View style={styles.backdrop}>
             <View style={styles.content}>
-                <LiquidGlass style={styles.searchBox} intensity={35}>
-                    <Ionicons name="search" size={22} color="#4D4D4D" />
+                <View style={styles.header}>
+                    <Text style={styles.eyebrow}>HAAZY</Text>
+                    <Text style={styles.title}>메시지</Text>
+                </View>
+                <View style={styles.searchBox}>
+                    <Ionicons name="search" size={22} color="#697386" />
                     <TextInput
                         accessibilityLabel="대화 검색"
                         value={searchQuery}
@@ -107,8 +109,8 @@ export default function ConversationListScreen({ onSelectConversation }) {
                         returnKeyType="search"
                         style={styles.searchInput}
                     />
-                </LiquidGlass>
-                <LiquidGlass style={styles.listPanel} intensity={55}>
+                </View>
+                <View style={styles.listPanel}>
                 {isLoading && <ActivityIndicator size="large" color="#00AEFF" style={styles.loader} />}
                 {!!error && <Text style={styles.error}>{error}</Text>}
                 {!isLoading && conversations.length > 0 && (
@@ -123,8 +125,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
                         onRefresh={() => loadConversations({ showLoader: true })}
                     />
                 )}
-                </LiquidGlass>
-            </View>
+                </View>
             </View>
         </SafeAreaView>
     );
@@ -132,14 +133,15 @@ export default function ConversationListScreen({ onSelectConversation }) {
 
 const styles = StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: SCREEN_BACKGROUND },
-    backdrop: { flex: 1, backgroundColor: SCREEN_BACKGROUND },
-    content: { flex: 1, paddingHorizontal: 20, paddingTop: 30 },
-    // 검색창과 대화 목록 패널의 좌우 폭을 동일하게 맞춥니다.
-    searchBox: { height: 48, marginBottom: 16, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', borderRadius: 24 },
-    searchInput: { flex: 1, height: '100%', marginLeft: 10, color: '#1A1A1A', fontSize: 18 },
-    listPanel: { flex: 1, marginBottom: 14, borderRadius: 48, paddingHorizontal: 25 },
-    list: { paddingTop: 54, paddingBottom: 30 },
+    content: { flex: 1, paddingHorizontal: 20 },
+    header: { paddingTop: 22, paddingBottom: 20 },
+    eyebrow: { color: '#5066F6', fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
+    title: { marginTop: 4, color: '#172033', fontSize: 32, fontWeight: '800', letterSpacing: -0.8 },
+    searchBox: { height: 48, marginBottom: 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', borderRadius: 14, backgroundColor: '#F2F4F7', borderWidth: 1, borderColor: '#E7E9ED' },
+    searchInput: { flex: 1, height: '100%', marginLeft: 10, color: '#172033', fontSize: 16 },
+    listPanel: { flex: 1 },
+    list: { paddingBottom: 24 },
     loader: { marginTop: 40 },
-    error: { textAlign: 'center', color: '#B42318', marginTop: 40 },
-    empty: { paddingTop: 40, textAlign: 'center', color: '#6B6B6B', fontSize: 15 },
+    error: { textAlign: 'center', color: '#B42318', marginTop: 20 },
+    empty: { paddingTop: 40, textAlign: 'center', color: '#8E96A3', fontSize: 15 },
 });

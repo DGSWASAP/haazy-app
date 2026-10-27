@@ -10,12 +10,16 @@ export default function ConversationInfoScreen({ conversationId, partnerId, part
     const router = useRouter();
     const initial = partnerName?.[0]?.toUpperCase() || '?';
     const [conversationInfo, setConversationInfo] = useState(null);
+    const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 
     useEffect(() => {
         if (!conversationId || getChatApiConfigError()) return;
 
         // 백엔드 연결 후 공유 미디어·알림 같은 대화 정보를 이 화면에 반영합니다.
-        fetchConversationInfo({ conversationId }).then(setConversationInfo).catch(() => {});
+        fetchConversationInfo({ conversationId }).then((info) => {
+            setConversationInfo(info);
+            setNotificationsEnabled(info.notificationsEnabled ?? true);
+        }).catch(() => {});
     }, [conversationId]);
 
     return (
@@ -44,10 +48,10 @@ export default function ConversationInfoScreen({ conversationId, partnerId, part
                 <Text style={styles.sectionTitle}>대화</Text>
                 <View style={styles.itemRow}>
                     <Text style={styles.item}>알림</Text>
-                    <Switch value={conversationInfo?.notificationsEnabled ?? true} />
+                    <Switch value={notificationsEnabled} onValueChange={setNotificationsEnabled} trackColor={{ false: '#D6DAE1', true: '#AEBBFF' }} thumbColor={notificationsEnabled ? '#5066F6' : '#FFFFFF'} />
                 </View>
-                <Pressable style={styles.itemRow}><Text style={styles.item}>공유한 미디어{conversationInfo?.sharedMediaCount != null ? ` ${conversationInfo.sharedMediaCount}` : ''}</Text><Ionicons name="chevron-forward" size={20} color="#969696" /></Pressable>
-                <Pressable style={styles.itemRow}><Text style={styles.item}>대화 검색</Text><Ionicons name="chevron-forward" size={20} color="#969696" /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="공유한 미디어 보기" style={styles.itemRow}><View><Text style={styles.item}>공유한 미디어</Text><Text style={styles.itemSub}>{conversationInfo?.sharedMediaCount != null ? `${conversationInfo.sharedMediaCount}개` : '아직 없음'}</Text></View><Ionicons name="chevron-forward" size={20} color="#A3AAB6" /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="대화 검색" style={styles.itemRow}><Text style={styles.item}>대화 검색</Text><Ionicons name="chevron-forward" size={20} color="#A3AAB6" /></Pressable>
             </View>
         </SafeAreaView>
     );
@@ -55,18 +59,19 @@ export default function ConversationInfoScreen({ conversationId, partnerId, part
 
 const styles = StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: '#FFFFFF' },
-    header: { height: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    backButton: { width: 36, height: 40, alignItems: 'center', justifyContent: 'center' },
-    headerTitle: { color: '#111111', fontSize: 17, fontWeight: '700' },
-    partnerRow: { marginHorizontal: 20, paddingVertical: 20, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#D8D8D8' },
-    avatar: { width: 64, height: 64, borderRadius: 32, marginRight: 14, backgroundColor: '#D1D1D6' },
-    avatarFallback: { alignItems: 'center', justifyContent: 'center' },
+    header: { height: 60, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E7E9ED' },
+    backButton: { width: 42, height: 44, alignItems: 'center', justifyContent: 'center' },
+    headerTitle: { color: '#172033', fontSize: 17, fontWeight: '700' },
+    partnerRow: { marginHorizontal: 20, marginTop: 12, paddingVertical: 20, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E7E9ED' },
+    avatar: { width: 62, height: 62, borderRadius: 20, marginRight: 14, backgroundColor: '#D1D1D6' },
+    avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#5066F6' },
     initial: { color: '#FFFFFF', fontSize: 25, fontWeight: '700' },
     partnerCopy: { flex: 1 },
-    name: { color: '#111111', fontSize: 19, fontWeight: '700' },
-    note: { marginTop: 4, color: '#777777', fontSize: 14 },
-    section: { marginHorizontal: 20, paddingTop: 18 },
-    sectionTitle: { color: '#777777', fontSize: 13, fontWeight: '600', marginBottom: 8 },
-    itemRow: { minHeight: 53, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    item: { color: '#222222', fontSize: 17 },
+    name: { color: '#172033', fontSize: 18, fontWeight: '700' },
+    note: { marginTop: 4, color: '#8E96A3', fontSize: 14 },
+    section: { marginHorizontal: 20, paddingTop: 24 },
+    sectionTitle: { color: '#8E96A3', fontSize: 13, fontWeight: '700', marginBottom: 7 },
+    itemRow: { minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#EEF0F3' },
+    item: { color: '#172033', fontSize: 16, fontWeight: '500' },
+    itemSub: { marginTop: 3, color: '#8E96A3', fontSize: 13 },
 });

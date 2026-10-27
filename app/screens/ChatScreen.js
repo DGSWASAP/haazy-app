@@ -1,74 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
-const BLUE = '#4BA5FF';
-const OTHER_BUBBLE = 'rgba(231, 231, 231, 0.70)';
-
-// A running dev client may predate these native modules. Do not crash the whole
-// chat screen; a rebuilt client transparently switches these fallbacks to native.
-let NativeBlurView = null;
 let ImagePicker = null;
-let NativeLinearGradient = null;
-let NativeMaskedView = null;
-try {
-    NativeBlurView = require('expo-blur').BlurView;
-} catch {
-    // A dev client may predate the native modules.
-}
 try {
     ImagePicker = require('expo-image-picker');
 } catch {
     // The action handler explains how to enable photo picking after a rebuild.
-}
-try {
-    NativeLinearGradient = require('expo-linear-gradient').LinearGradient;
-    NativeMaskedView = require('@react-native-masked-view/masked-view').default;
-} catch {
-    // A plain BlurView fallback keeps the screen usable until the client rebuilds.
-}
-
-function GlassBlur(props) {
-    return NativeBlurView ? <NativeBlurView {...props} /> : <View {...props} />;
-}
-
-function FadingTopBlur({ style }) {
-    // MaskedView + BlurView: 블러 위에 그라데이션 마스크 적용 (최상급)
-    if (NativeBlurView && NativeLinearGradient && NativeMaskedView) {
-        return (
-            <NativeMaskedView
-                pointerEvents="none"
-                style={style}
-                maskElement={(
-                    <NativeLinearGradient
-                        style={StyleSheet.absoluteFill}
-                        colors={['rgba(0,0,0,1)', 'rgba(0,0,0,0.85)', 'rgba(0,0,0,0)']}
-                        locations={[0, 0.55, 1]}
-                    />
-                )}
-            >
-                <NativeBlurView intensity={48} tint="light" experimentalBlurMethod="dimezisBlurView" style={StyleSheet.absoluteFill} />
-            </NativeMaskedView>
-        );
-    }
-
-    // LinearGradient만 있을 때: 흰색→투명 그라데이션 (블러 없음)
-    if (NativeLinearGradient) {
-        return (
-            <NativeLinearGradient
-                pointerEvents="none"
-                style={style}
-                colors={['rgba(255,255,255,1)', 'rgba(255,255,255,0.92)', 'rgba(255,255,255,0.60)', 'rgba(255,255,255,0)']}
-                locations={[0, 0.45, 0.72, 1]}
-            />
-        );
-    }
-
-    // 아무것도 없을 때: 단순 BlurView fallback
-    return <GlassBlur intensity={48} tint="light" experimentalBlurMethod="dimezisBlurView" pointerEvents="none" style={style} />;
 }
 
 export default function ChatScreen({
@@ -90,11 +31,23 @@ export default function ChatScreen({
     const [messages, setMessages] = useState(initialMessages);
     const [input, setInput] = useState('');
     const [attachment, setAttachment] = useState(null);
+    const [keyboardVisible, setKeyboardVisible] = useState(false);
     const flatListRef = useRef(null);
 
     useEffect(() => {
         setMessages(initialMessages);
     }, [initialMessages]);
+
+    useEffect(() => {
+        const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+        const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+        const showSubscription = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+        const hideSubscription = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+        return () => {
+            showSubscription.remove();
+            hideSubscription.remove();
+        };
+    }, []);
 
     async function pickPhoto() {
         if (!ImagePicker) {
@@ -194,57 +147,57 @@ export default function ChatScreen({
     return (
         <View style={styles.root}>
             <StatusBar style="dark" translucent backgroundColor="transparent" />
-            <SafeAreaView edges={['bottom']} style={styles.safeArea}>
-                <FlatList
-                    ref={flatListRef}
-                    data={[...messages].reverse()}
-                    keyExtractor={(item) => item.id.toString()}
-                    renderItem={renderMessage}
-                    inverted
-                    showsVerticalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerStyle={[styles.messageList, { paddingBottom: insets.top + 72 }]}
-                    ListEmptyComponent={isLoading ? <Text style={styles.loadingText}>메시지를 불러오는 중...</Text> : null}
-                />
+            <KeyboardAvoidingView
+                style={{ flex: 1 }}
+                // Keep the composer inside the resized window on both platforms.
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            >
+                <SafeAreaView edges={['left', 'right']} style={styles.safeArea}>
+                    <FlatList
+                        ref={flatListRef}
+                        data={[...messages].reverse()}
+                        keyExtractor={(item) => item.id.toString()}
+                        renderItem={renderMessage}
+                        inverted
+                        showsVerticalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                        contentContainerStyle={[styles.messageList, { paddingBottom: insets.top + 72 }]}
+                        ListEmptyComponent={isLoading ? <Text style={styles.loadingText}>메시지를 불러오는 중...</Text> : <Text style={styles.emptyText}>첫 메시지를 보내 대화를 시작해 보세요.</Text>}
+                    />
 
-                {/* The list deliberately sits below this blur layer: messages fade as they scroll under the profile bar. */}
-                <FadingTopBlur style={[styles.topBlur, { height: insets.top + 196 }]} />
+                    <View style={[styles.header, { height: insets.top + 64, paddingTop: insets.top }]}>
+                        <Pressable accessibilityRole="button" accessibilityLabel="뒤로 가기" hitSlop={12} onPress={() => onBack ? onBack() : router.back()} style={styles.headerControl}>
+                            <Ionicons name="chevron-back" size={29} color="#8A8A8A" />
+                        </Pressable>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`${partnerName} 프로필 보기`}
+                            onPress={() => router.push({ pathname: '/profile', params: { partnerId: partnerId || '', partnerName, partnerAvatar: partnerAvatar || '' } })}
+                            style={styles.profileArea}
+                        >
+                            {renderAvatar(40)}
+                            <Text numberOfLines={1} style={styles.headerName}>{partnerName}</Text>
+                        </Pressable>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="채팅 정보"
+                            hitSlop={12}
+                            onPress={() => router.push({ pathname: '/info', params: { conversationId: conversationId || '', partnerId: partnerId || '', partnerName, partnerAvatar: partnerAvatar || '' } })}
+                            style={styles.headerControl}
+                        >
+                            <Ionicons name="information-circle-outline" size={27} color="#777777" />
+                        </Pressable>
+                    </View>
 
-                <View style={[styles.header, { height: insets.top + 72, paddingTop: insets.top + 13 }]}>
-                    <Pressable accessibilityRole="button" accessibilityLabel="뒤로 가기" hitSlop={12} onPress={() => onBack ? onBack() : router.back()} style={styles.headerControl}>
-                        <Ionicons name="chevron-back" size={29} color="#8A8A8A" />
-                    </Pressable>
-                    <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`${partnerName} 프로필 보기`}
-                        onPress={() => router.push({ pathname: '/profile', params: { partnerId: partnerId || '', partnerName, partnerAvatar: partnerAvatar || '' } })}
-                        style={styles.profileArea}
-                    >
-                        {renderAvatar(40)}
-                        <Text numberOfLines={1} style={styles.headerName}>{partnerName}</Text>
-                    </Pressable>
-                    <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="채팅 정보"
-                        hitSlop={12}
-                        onPress={() => router.push({ pathname: '/info', params: { conversationId: conversationId || '', partnerId: partnerId || '', partnerName, partnerAvatar: partnerAvatar || '' } })}
-                        style={styles.headerControl}
-                    >
-                        <Ionicons name="information-circle-outline" size={27} color="#777777" />
-                    </Pressable>
-                </View>
+                    {!!errorMessage && (
+                        <Pressable accessibilityRole="button" onPress={onRetry} disabled={!onRetry} style={[styles.errorBanner, { top: insets.top + 70 }]}>
+                            <Text style={styles.errorText}>{errorMessage}{onRetry ? ' 다시 시도' : ''}</Text>
+                        </Pressable>
+                    )}
 
-                {!!errorMessage && (
-                    <Pressable accessibilityRole="button" onPress={onRetry} disabled={!onRetry} style={[styles.errorBanner, { top: insets.top + 74 }]}>
-                        <Text style={styles.errorText}>{errorMessage}{onRetry ? ' 다시 시도' : ''}</Text>
-                    </Pressable>
-                )}
-
-                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-                    <View style={styles.composerWrap}>
+                    <View style={[styles.composerWrap, { paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 10) }]}>
                         <View style={styles.composer}>
-                            <GlassBlur intensity={72} tint="light" experimentalBlurMethod="dimezisBlurView" pointerEvents="none" style={StyleSheet.absoluteFill} />
-                            <View pointerEvents="none" style={styles.composerRim} />
                             {attachment && (
                                 <View style={styles.attachmentPreview}>
                                     <Image source={{ uri: attachment.uri }} style={styles.attachmentImage} />
@@ -254,7 +207,6 @@ export default function ChatScreen({
                                 </View>
                             )}
                             <TextInput
-                                autoFocus
                                 accessibilityLabel="메시지 입력"
                                 style={styles.input}
                                 value={input}
@@ -266,15 +218,15 @@ export default function ChatScreen({
                                 textAlignVertical="center"
                             />
                             <Pressable accessibilityRole="button" accessibilityLabel="사진 첨부" hitSlop={10} onPress={pickPhoto} style={styles.iconButton}>
-                                <Ionicons name="add-circle-outline" size={28} color="#929292" />
-                            </Pressable>
-                            <Pressable accessibilityRole="button" accessibilityLabel="메시지 보내기" disabled={(!input.trim() && !attachment) || isSending} hitSlop={10} onPress={handleSend} style={styles.sendButton}>
-                                <Ionicons name={isSending ? 'time-outline' : 'send-outline'} size={29} color={(input.trim() || attachment) && !isSending ? '#0088FF' : '#A9A9A9'} />
+                                <Ionicons name="add" size={23} color="#5D6672" />
                             </Pressable>
                         </View>
+                        <Pressable accessibilityRole="button" accessibilityLabel="메시지 보내기" disabled={(!input.trim() && !attachment) || isSending} hitSlop={10} onPress={handleSend} style={[styles.sendButton, (input.trim() || attachment) && !isSending ? styles.sendButtonActive : styles.sendButtonInactive]}>
+                            <Ionicons name={isSending ? 'time-outline' : 'arrow-up'} size={21} color="#FFFFFF" />
+                        </Pressable>
                     </View>
-                </KeyboardAvoidingView>
-            </SafeAreaView>
+                </SafeAreaView>
+            </KeyboardAvoidingView>
         </View>
     );
 }
@@ -282,37 +234,38 @@ export default function ChatScreen({
 const styles = StyleSheet.create({
     root: { flex: 1, backgroundColor: '#FFFFFF' },
     safeArea: { flex: 1 },
-    topBlur: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
-    header: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'flex-start', zIndex: 20 },
-    headerControl: { width: 33, height: 40, alignItems: 'center', justifyContent: 'center' },
-    profileArea: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 15 },
-    avatar: { borderWidth: 1, borderColor: '#949494' },
-    avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#272727', borderWidth: 1, borderColor: '#949494' },
+    header: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', zIndex: 20, backgroundColor: '#FFFFFF', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E7E9ED' },
+    headerControl: { width: 42, height: 48, alignItems: 'center', justifyContent: 'center' },
+    profileArea: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
+    avatar: { borderWidth: 1, borderColor: '#E2E5EA' },
+    avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#5066F6', borderWidth: 0 },
     avatarInitial: { color: '#FFFFFF', fontWeight: '700' },
-    headerName: { flexShrink: 1, color: '#000000', fontSize: 23, fontWeight: '400', letterSpacing: -0.25 },
-    errorBanner: { position: 'absolute', zIndex: 25, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 12, backgroundColor: '#FFF0F0' },
+    headerName: { flexShrink: 1, color: '#172033', fontSize: 17, fontWeight: '700', letterSpacing: -0.2 },
+    errorBanner: { position: 'absolute', zIndex: 25, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: '#FFF1F1', borderWidth: 1, borderColor: '#FFD8D8' },
     errorText: { color: '#B42318', fontSize: 13 },
-    messageList: { flexGrow: 1, paddingHorizontal: 11, paddingTop: 0, paddingBottom: 10 },
-    loadingText: { marginTop: 24, textAlign: 'center', color: '#999999', fontSize: 14 },
-    messageRow: { flexDirection: 'row', alignItems: 'flex-end', marginVertical: 5 },
+    messageList: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 },
+    loadingText: { marginTop: 28, textAlign: 'center', color: '#8E96A3', fontSize: 14 },
+    emptyText: { marginTop: 28, textAlign: 'center', color: '#8E96A3', fontSize: 14 },
+    messageRow: { flexDirection: 'row', alignItems: 'flex-end', marginVertical: 4 },
     groupedMessageRow: { marginVertical: 1 },
     mineRow: { justifyContent: 'flex-end' },
     otherRow: { justifyContent: 'flex-start' },
-    avatarSlot: { width: 35, minHeight: 30, alignItems: 'flex-start', justifyContent: 'flex-end' },
-    messageBody: { maxWidth: '74%' },
-    bubble: { minHeight: 42, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 10 },
-    mineBubble: { backgroundColor: BLUE, borderRadius: 22 },
-    otherBubble: { backgroundColor: OTHER_BUBBLE, borderRadius: 22 },
-    messageText: { fontSize: 17, lineHeight: 22, letterSpacing: -0.43 },
-    readReceipt: { alignSelf: 'flex-end', marginTop: 3, marginRight: 2, color: '#8A8A8A', fontSize: 11 },
-    messageImage: { width: 190, height: 190, marginBottom: 7, borderRadius: 14, resizeMode: 'cover' },
-    composerWrap: { paddingHorizontal: 11, paddingTop: 7, paddingBottom: 10 },
-    composer: { minHeight: 48, maxHeight: 120, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', borderRadius: 50, backgroundColor: 'rgba(230,230,230,0.50)', elevation: 3, shadowColor: '#76808A', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.1, shadowRadius: 8 },
-    composerRim: { ...StyleSheet.absoluteFillObject, borderRadius: 50, borderWidth: 1, borderColor: 'rgba(255,255,255,0.72)', backgroundColor: 'rgba(255,255,255,0.10)' },
+    avatarSlot: { width: 34, minHeight: 30, alignItems: 'flex-start', justifyContent: 'flex-end' },
+    messageBody: { maxWidth: '78%' },
+    bubble: { minHeight: 40, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: 14, paddingVertical: 10 },
+    mineBubble: { backgroundColor: '#4065F6', borderRadius: 18 },
+    otherBubble: { backgroundColor: '#F0F2F5', borderRadius: 18 },
+    messageText: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2 },
+    readReceipt: { alignSelf: 'flex-end', marginTop: 3, marginRight: 2, color: '#8E96A3', fontSize: 11 },
+    messageImage: { width: 208, height: 208, marginBottom: 7, borderRadius: 12, resizeMode: 'cover' },
+    composerWrap: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, backgroundColor: '#FFFFFF', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E7E9ED' },
+    composer: { flex: 1, minHeight: 48, maxHeight: 120, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', borderRadius: 24, backgroundColor: '#F2F4F7', borderWidth: 1, borderColor: '#E7E9ED' },
     attachmentPreview: { zIndex: 1, width: 38, height: 38, marginLeft: 8 },
     attachmentImage: { width: 38, height: 38, borderRadius: 9 },
     removeAttachment: { position: 'absolute', top: -5, right: -5, backgroundColor: '#FFFFFF', borderRadius: 8 },
-    input: { zIndex: 1, flex: 1, minHeight: 48, maxHeight: 104, color: '#000000', fontSize: 18, lineHeight: 23, paddingLeft: 22, paddingRight: 3, paddingVertical: 10 },
-    iconButton: { zIndex: 1, width: 39, height: 48, alignItems: 'center', justifyContent: 'center' },
-    sendButton: { zIndex: 1, width: 45, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: 2 },
+    input: { flex: 1, minHeight: 48, maxHeight: 104, color: '#172033', fontSize: 16, lineHeight: 22, paddingLeft: 16, paddingRight: 4, paddingVertical: 11 },
+    iconButton: { width: 42, height: 48, alignItems: 'center', justifyContent: 'center' },
+    sendButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
+    sendButtonActive: { backgroundColor: '#4065F6' },
+    sendButtonInactive: { backgroundColor: '#C8CDD6' },
 });

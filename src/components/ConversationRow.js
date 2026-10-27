@@ -27,15 +27,15 @@ export default function ConversationRow({ conversation, onPress }) {
 }
 
 const styles = StyleSheet.create({
-    row: { minHeight: 72, flexDirection: 'row', alignItems: 'center', paddingVertical: 10 },
+    row: { minHeight: 78, flexDirection: 'row', alignItems: 'center', paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#EEF0F3' },
     pressed: { opacity: 0.65 },
-    avatar: { width: 52, height: 52, borderRadius: 26, marginRight: 16, backgroundColor: '#D1D1D6' },
-    avatarFallback: { alignItems: 'center', justifyContent: 'center' },
+    avatar: { width: 54, height: 54, borderRadius: 18, marginRight: 13, backgroundColor: '#D1D1D6' },
+    avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#5066F6' },
     avatarInitial: { color: '#FFFFFF', fontSize: 20, fontWeight: '600' },
     copy: { flex: 1, minWidth: 0 },
-    name: { color: '#111111', fontSize: 21, fontWeight: '400', marginBottom: 4 },
+    name: { color: '#172033', fontSize: 16, fontWeight: '600', marginBottom: 4 },
     unreadName: { fontWeight: '700' },
-    preview: { color: '#222222', fontSize: 14 },
+    preview: { color: '#8E96A3', fontSize: 14 },
     unreadPreview: { fontWeight: '700' },
-    unreadDot: { width: 10, height: 10, borderRadius: 5, marginLeft: 12, backgroundColor: '#0AAEFF' },
+    unreadDot: { width: 8, height: 8, borderRadius: 4, marginLeft: 12, backgroundColor: '#5066F6' },
 });
