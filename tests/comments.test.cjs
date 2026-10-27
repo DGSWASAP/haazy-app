@@ -1,0 +1,54 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const React = require("react");
+const { create, act } = require("react-test-renderer");
+const createLoader = require("./helpers/load-module.cjs");
+global.IS_REACT_ACT_ENVIRONMENT = true;
+for (const editingReply of [false, true]) {
+  test(`deleting a parent resets its composer even if refresh fails (editing=${editingReply})`, async () => {
+    let deleted = false;
+    const created = [];
+    const load = createLoader({
+      "react-native": { ScrollView: "ScrollView", Text: "Text", TextInput: "Input", View: "View" },
+      "./CommunityUI": { Avatar: "Avatar", Action: "Action", styles: {} },
+      "../services/api/communityApi": {
+        listComments: async () => {
+          if (deleted) throw new Error("refresh failed");
+          return [{ id: "parent", content: "parent" }];
+        },
+        getLikeCount: async () => ({ count: 0 }),
+        listReplies: async () => [{ id: "reply", parentId: "parent", content: "reply" }],
+        deleteComment: async () => {
+          deleted = true;
+        },
+        createComment: async (...args) => {
+          created.push(args);
+        },
+        createReply: async () => {
+          throw new Error("must not reply to the deleted parent");
+        },
+        updateComment: async () => {
+          throw new Error("must not edit a deleted reply");
+        },
+      },
+    });
+    const Component = load("src/components/PostDetail.js").default;
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(Component, { post: { id: "post" }, token: "token" }));
+    });
+    const actions = label => tree.root.findAllByType("Action").filter(x => x.props.label === label);
+    if (editingReply) {
+      await act(async () => actions("답글 보기")[0].props.onPress());
+      await act(async () => actions("댓글 수정")[1].props.onPress());
+    } else await act(async () => actions("답글 작성")[0].props.onPress());
+    await act(async () => actions("댓글 삭제")[0].props.onPress());
+    await act(async () => actions("댓글 삭제 확인")[0].props.onPress());
+    assert.equal(actions("댓글 작성 취소").length, 0);
+    assert.equal(tree.root.findByType("Input").props.value, "");
+    await act(async () => tree.root.findByType("Input").props.onChangeText("new comment"));
+    await act(async () => actions("댓글 저장")[0].props.onPress());
+    assert.equal(created.length, 1);
+    await act(async () => tree.unmount());
+  });
+}

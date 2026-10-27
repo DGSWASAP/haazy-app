@@ -55,4 +55,11 @@ credentials/
 
 # agent environment config
 CLAUDE.md
-.claude/settings.local.json
+.claude/
+
+# IDE Platform config
+.kiro/
+
+# Postman
+.postman/
+postman/

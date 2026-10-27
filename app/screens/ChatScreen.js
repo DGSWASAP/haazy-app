@@ -1,0 +1,311 @@
+import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+
+const BLUE = '#4BA5FF';
+const OTHER_BUBBLE = 'rgba(231, 231, 231, 0.70)';
+
+// A running dev client may predate these native modules. Do not crash the whole
+// chat screen; a rebuilt client transparently switches these fallbacks to native.
+let NativeBlurView = null;
+let ImagePicker = null;
+let NativeLinearGradient = null;
+let NativeMaskedView = null;
+try {
+    NativeBlurView = require('expo-blur').BlurView;
+} catch {
+    // A dev client may predate the native modules.
+}
+try {
+    ImagePicker = require('expo-image-picker');
+} catch {
+    // The action handler explains how to enable photo picking after a rebuild.
+}
+try {
+    NativeLinearGradient = require('expo-linear-gradient').LinearGradient;
+    NativeMaskedView = require('@react-native-masked-view/masked-view').default;
+} catch {
+    // A plain BlurView fallback keeps the screen usable until the client rebuilds.
+}
+
+function GlassBlur(props) {
+    return NativeBlurView ? <NativeBlurView {...props} /> : <View {...props} />;
+}
+
+function FadingTopBlur({ style }) {
+    // MaskedView + BlurView: 블러 위에 그라데이션 마스크 적용 (최상급)
+    if (NativeBlurView && NativeLinearGradient && NativeMaskedView) {
+        return (
+            <NativeMaskedView
+                pointerEvents="none"
+                style={style}
+                maskElement={(
+                    <NativeLinearGradient
+                        style={StyleSheet.absoluteFill}
+                        colors={['rgba(0,0,0,1)', 'rgba(0,0,0,0.85)', 'rgba(0,0,0,0)']}
+                        locations={[0, 0.55, 1]}
+                    />
+                )}
+            >
+                <NativeBlurView intensity={48} tint="light" experimentalBlurMethod="dimezisBlurView" style={StyleSheet.absoluteFill} />
+            </NativeMaskedView>
+        );
+    }
+
+    // LinearGradient만 있을 때: 흰색→투명 그라데이션 (블러 없음)
+    if (NativeLinearGradient) {
+        return (
+            <NativeLinearGradient
+                pointerEvents="none"
+                style={style}
+                colors={['rgba(255,255,255,1)', 'rgba(255,255,255,0.92)', 'rgba(255,255,255,0.60)', 'rgba(255,255,255,0)']}
+                locations={[0, 0.45, 0.72, 1]}
+            />
+        );
+    }
+
+    // 아무것도 없을 때: 단순 BlurView fallback
+    return <GlassBlur intensity={48} tint="light" experimentalBlurMethod="dimezisBlurView" pointerEvents="none" style={style} />;
+}
+
+export default function ChatScreen({
+    partnerName = 'Lewis',
+    partnerAvatar = null,
+    initialMessages = [],
+    onSendMessage,
+    isLoading = false,
+    isSending = false,
+    errorMessage = '',
+    onRetry,
+    onBack,
+    onMessageSent,
+}) {
+    const router = useRouter();
+    const insets = useSafeAreaInsets();
+    const [messages, setMessages] = useState(initialMessages);
+    const [input, setInput] = useState('');
+    const [attachment, setAttachment] = useState(null);
+    const flatListRef = useRef(null);
+
+    useEffect(() => {
+        setMessages(initialMessages);
+    }, [initialMessages]);
+
+    async function pickPhoto() {
+        if (!ImagePicker) {
+            Alert.alert('사진 첨부 준비 중', '새 Android 빌드가 필요합니다. npx expo run:android로 다시 설치한 뒤 사진을 선택할 수 있습니다.');
+            return;
+        }
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) return;
+
+        const result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            allowsEditing: false,
+            quality: 0.85,
+            selectionLimit: 1,
+        });
+
+        if (!result.canceled) {
+            const asset = result.assets[0];
+            setAttachment({ uri: asset.uri, mimeType: asset.mimeType || 'image/jpeg', name: asset.fileName || 'photo.jpg' });
+        }
+    }
+
+    async function handleSend() {
+        const text = input.trim();
+        if (!text && !attachment) return;
+
+        const newMessage = {
+            id: Date.now().toString(),
+            text,
+            from: 'user',
+            createdAt: new Date().toISOString(),
+            attachment,
+        };
+
+        setInput('');
+        if (onSendMessage) {
+            const wasSaved = await onSendMessage(newMessage);
+            if (wasSaved === false) {
+                setInput(text);
+                return;
+            }
+        } else {
+            setMessages((currentMessages) => [...currentMessages, newMessage]);
+        }
+        // 대화 목록이 최근 메시지와 시간으로 즉시 갱신되도록 알립니다.
+        onMessageSent?.(newMessage);
+        setAttachment(null);
+    }
+
+    function renderAvatar(size) {
+        if (partnerAvatar) {
+            return <Image source={{ uri: partnerAvatar }} style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]} />;
+        }
+        return (
+            <View style={[styles.avatarFallback, { width: size, height: size, borderRadius: size / 2 }]}>
+                <Text style={[styles.avatarInitial, { fontSize: size * 0.42 }]}>{partnerName?.[0]?.toUpperCase() || 'U'}</Text>
+            </View>
+        );
+    }
+
+    function renderMessage({ item, index }) {
+        const isMine = item.from === 'user';
+        const reversed = [...messages].reverse();
+        // inverted list에서는 앞 항목이 시간상 더 최신(화면상 아래) 메시지입니다.
+        const newerMessage = reversed[index - 1];
+        const olderMessage = reversed[index + 1];
+        const connectsToNewer = newerMessage?.from === item.from;
+        const connectsToOlder = olderMessage?.from === item.from;
+        const showAvatar = !isMine && !connectsToNewer;
+        const imageUrl = item.imageUrl || item.attachment?.uri;
+        const latestOwnMessage = [...messages].reverse().find((message) => message.from === 'user');
+        const showReadReceipt = isMine && !!item.readAt && item.id === latestOwnMessage?.id;
+        const connectedCornerStyle = isMine
+            ? {
+                borderTopRightRadius: connectsToOlder ? 6 : 22,
+                borderBottomRightRadius: connectsToNewer ? 6 : 22,
+            }
+            : {
+                borderTopLeftRadius: connectsToOlder ? 6 : 22,
+                borderBottomLeftRadius: connectsToNewer ? 6 : 22,
+            };
+
+        return (
+            <View style={[styles.messageRow, isMine ? styles.mineRow : styles.otherRow, (connectsToNewer || connectsToOlder) && styles.groupedMessageRow]}>
+                {!isMine && <View style={styles.avatarSlot}>{showAvatar && renderAvatar(30)}</View>}
+                <View style={styles.messageBody}>
+                    <View style={[styles.bubble, isMine ? styles.mineBubble : styles.otherBubble, connectedCornerStyle]}>
+                        {!!imageUrl && <Image source={{ uri: imageUrl }} style={styles.messageImage} />}
+                        {!!item.text && <Text style={[styles.messageText, { color: isMine ? '#FFFFFF' : '#000000' }]}>{item.text}</Text>}
+                    </View>
+                    {showReadReceipt && <Text style={styles.readReceipt}>읽음</Text>}
+                </View>
+            </View>
+        );
+    }
+
+    return (
+        <View style={styles.root}>
+            <StatusBar style="dark" translucent backgroundColor="transparent" />
+            <SafeAreaView edges={['bottom']} style={styles.safeArea}>
+                <FlatList
+                    ref={flatListRef}
+                    data={[...messages].reverse()}
+                    keyExtractor={(item) => item.id.toString()}
+                    renderItem={renderMessage}
+                    inverted
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={[styles.messageList, { paddingBottom: insets.top + 72 }]}
+                    ListEmptyComponent={isLoading ? <Text style={styles.loadingText}>메시지를 불러오는 중...</Text> : null}
+                />
+
+                {/* The list deliberately sits below this blur layer: messages fade as they scroll under the profile bar. */}
+                <FadingTopBlur style={[styles.topBlur, { height: insets.top + 196 }]} />
+
+                <View style={[styles.header, { height: insets.top + 72, paddingTop: insets.top + 13 }]}>
+                    <Pressable accessibilityRole="button" accessibilityLabel="뒤로 가기" hitSlop={12} onPress={() => onBack ? onBack() : router.back()} style={styles.headerControl}>
+                        <Ionicons name="chevron-back" size={29} color="#8A8A8A" />
+                    </Pressable>
+                    <View style={styles.profileArea}>
+                        {renderAvatar(40)}
+                        <Text numberOfLines={1} style={styles.headerName}>{partnerName}</Text>
+                    </View>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="채팅 정보"
+                        hitSlop={12}
+                        onPress={() => router.push({ pathname: '/info', params: { partnerName, partnerAvatar: partnerAvatar || '' } })}
+                        style={styles.headerControl}
+                    >
+                        <Ionicons name="information-circle-outline" size={27} color="#777777" />
+                    </Pressable>
+                </View>
+
+                {!!errorMessage && (
+                    <Pressable accessibilityRole="button" onPress={onRetry} disabled={!onRetry} style={[styles.errorBanner, { top: insets.top + 74 }]}>
+                        <Text style={styles.errorText}>{errorMessage}{onRetry ? ' 다시 시도' : ''}</Text>
+                    </Pressable>
+                )}
+
+                <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+                    <View style={styles.composerWrap}>
+                        <View style={styles.composer}>
+                            <GlassBlur intensity={72} tint="light" experimentalBlurMethod="dimezisBlurView" pointerEvents="none" style={StyleSheet.absoluteFill} />
+                            <View pointerEvents="none" style={styles.composerRim} />
+                            {attachment && (
+                                <View style={styles.attachmentPreview}>
+                                    <Image source={{ uri: attachment.uri }} style={styles.attachmentImage} />
+                                    <Pressable accessibilityRole="button" accessibilityLabel="첨부 사진 제거" onPress={() => setAttachment(null)} style={styles.removeAttachment}>
+                                        <Ionicons name="close-circle" size={16} color="#555555" />
+                                    </Pressable>
+                                </View>
+                            )}
+                            <TextInput
+                                autoFocus
+                                accessibilityLabel="메시지 입력"
+                                style={styles.input}
+                                value={input}
+                                onChangeText={setInput}
+                                placeholder={attachment ? '사진에 메시지 추가' : '메시지를 입력하세요'}
+                                placeholderTextColor="#8F8F8F"
+                                multiline
+                                maxLength={2000}
+                                textAlignVertical="center"
+                            />
+                            <Pressable accessibilityRole="button" accessibilityLabel="사진 첨부" hitSlop={10} onPress={pickPhoto} style={styles.iconButton}>
+                                <Ionicons name="add-circle-outline" size={28} color="#929292" />
+                            </Pressable>
+                            <Pressable accessibilityRole="button" accessibilityLabel="메시지 보내기" disabled={(!input.trim() && !attachment) || isSending} hitSlop={10} onPress={handleSend} style={styles.sendButton}>
+                                <Ionicons name={isSending ? 'time-outline' : 'send-outline'} size={29} color={(input.trim() || attachment) && !isSending ? '#0088FF' : '#A9A9A9'} />
+                            </Pressable>
+                        </View>
+                    </View>
+                </KeyboardAvoidingView>
+            </SafeAreaView>
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    root: { flex: 1, backgroundColor: '#FFFFFF' },
+    safeArea: { flex: 1 },
+    topBlur: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
+    header: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'flex-start', zIndex: 20 },
+    headerControl: { width: 33, height: 40, alignItems: 'center', justifyContent: 'center' },
+    profileArea: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 15 },
+    avatar: { borderWidth: 1, borderColor: '#949494' },
+    avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#272727', borderWidth: 1, borderColor: '#949494' },
+    avatarInitial: { color: '#FFFFFF', fontWeight: '700' },
+    headerName: { flexShrink: 1, color: '#000000', fontSize: 23, fontWeight: '400', letterSpacing: -0.25 },
+    errorBanner: { position: 'absolute', zIndex: 25, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 12, backgroundColor: '#FFF0F0' },
+    errorText: { color: '#B42318', fontSize: 13 },
+    messageList: { flexGrow: 1, paddingHorizontal: 11, paddingTop: 0, paddingBottom: 10 },
+    loadingText: { marginTop: 24, textAlign: 'center', color: '#999999', fontSize: 14 },
+    messageRow: { flexDirection: 'row', alignItems: 'flex-end', marginVertical: 5 },
+    groupedMessageRow: { marginVertical: 1 },
+    mineRow: { justifyContent: 'flex-end' },
+    otherRow: { justifyContent: 'flex-start' },
+    avatarSlot: { width: 35, minHeight: 30, alignItems: 'flex-start', justifyContent: 'flex-end' },
+    messageBody: { maxWidth: '74%' },
+    bubble: { minHeight: 42, justifyContent: 'center', overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 10 },
+    mineBubble: { backgroundColor: BLUE, borderRadius: 22 },
+    otherBubble: { backgroundColor: OTHER_BUBBLE, borderRadius: 22 },
+    messageText: { fontSize: 17, lineHeight: 22, letterSpacing: -0.43 },
+    readReceipt: { alignSelf: 'flex-end', marginTop: 3, marginRight: 2, color: '#8A8A8A', fontSize: 11 },
+    messageImage: { width: 190, height: 190, marginBottom: 7, borderRadius: 14, resizeMode: 'cover' },
+    composerWrap: { paddingHorizontal: 11, paddingTop: 7, paddingBottom: 10 },
+    composer: { minHeight: 48, maxHeight: 120, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', borderRadius: 50, backgroundColor: 'rgba(230,230,230,0.50)', elevation: 3, shadowColor: '#76808A', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.1, shadowRadius: 8 },
+    composerRim: { ...StyleSheet.absoluteFillObject, borderRadius: 50, borderWidth: 1, borderColor: 'rgba(255,255,255,0.72)', backgroundColor: 'rgba(255,255,255,0.10)' },
+    attachmentPreview: { zIndex: 1, width: 38, height: 38, marginLeft: 8 },
+    attachmentImage: { width: 38, height: 38, borderRadius: 9 },
+    removeAttachment: { position: 'absolute', top: -5, right: -5, backgroundColor: '#FFFFFF', borderRadius: 8 },
+    input: { zIndex: 1, flex: 1, minHeight: 48, maxHeight: 104, color: '#000000', fontSize: 18, lineHeight: 23, paddingLeft: 22, paddingRight: 3, paddingVertical: 10 },
+    iconButton: { zIndex: 1, width: 39, height: 48, alignItems: 'center', justifyContent: 'center' },
+    sendButton: { zIndex: 1, width: 45, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: 2 },
+});

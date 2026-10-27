@@ -1,10 +1,20 @@
-// https://docs.expo.dev/guides/using-eslint/
-const { defineConfig } = require('eslint/config');
-const expoConfig = require('eslint-config-expo/flat');
+const expoConfig = require("eslint-config-expo/flat");
+const eslintPluginPrettierRecommended = require("eslint-plugin-prettier/recommended");
 
-module.exports = defineConfig([
-  expoConfig,
+module.exports = [
+  // Global ignores
   {
-    ignores: ['dist/*'],
+    ignores: ["dist/*", ".expo/*", "node_modules/*", "android/*", "ios/*", ".git/*"],
   },
-]);
+  // Expo config (spread if it's an array)
+  ...(Array.isArray(expoConfig) ? expoConfig : [expoConfig]),
+  // Prettier integration (must be last)
+  eslintPluginPrettierRecommended,
+  // Additional file-specific rules
+  {
+    files: ["babel.config.js", "eslint.config.js"],
+    rules: {
+      // Allow CommonJS in config files
+    },
+  },
+];
