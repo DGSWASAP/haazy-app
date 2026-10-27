@@ -1,12 +1,23 @@
-import ComingSoonScreen from "../../../src/components/ComingSoonScreen";
+import { useRouter } from "expo-router";
+import ConversationListScreen from "../../../src/screens/chat/ConversationListScreen";
+import { ROUTES } from "../../../src/routes/routes";
 
-export default function Chat() {
+// 대화 선택 시 필요한 상대 정보를 채팅 라우트로 전달합니다.
+export default function ChatPage() {
+  const router = useRouter();
+
   return (
-    <ComingSoonScreen
-      title="채팅"
-      icon="chatbubbles-outline"
-      heading="친구와 더 가깝게"
-      description={"의뢰한 친구와 대신해주는 친구를 연결하는\n1:1 채팅을 준비하고 있어요."}
+    <ConversationListScreen
+      onSelectConversation={conversation =>
+        router.push({
+          pathname: ROUTES.CHAT_ROOM,
+          params: {
+            conversationId: conversation.id,
+            partnerName: conversation.name,
+            partnerAvatar: conversation.avatar || "",
+          },
+        })
+      }
     />
   );
 }

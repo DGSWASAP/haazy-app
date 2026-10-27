@@ -1,10 +1,12 @@
 export const ROUTES = {
-  HOME: "/features/home/Home",
+  HOME: "/features/(tabs)/home/Home",
   LOGIN: "/features/auth/Login",
   EMAIL_VERIFICATION: "/features/auth/EmailVerification",
   SIGNUP: "/features/auth/Signup",
-  ERRANDS: "/features/errands",
-  CHAT: "/features/chat",
-  LOST_FOUND: "/features/lost-found",
-  MY_PAGE: "/features/my-page",
+  ERRANDS: "/features/(tabs)/errands",
+  CHAT: "/features/(tabs)/chat",
+  CHAT_ROOM: "/chat",
+  CONVERSATION_INFO: "/info",
+  LOST_FOUND: "/features/(tabs)/lost-found",
+  MY_PAGE: "/features/(tabs)/mypage",
 };
