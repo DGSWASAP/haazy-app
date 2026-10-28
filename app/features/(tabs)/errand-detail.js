@@ -1,3 +1,5 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -10,9 +12,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { getErrand } from "../../../src/services/api/errandApi";
+import { getErrand } from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
 
 function getImage(item) {

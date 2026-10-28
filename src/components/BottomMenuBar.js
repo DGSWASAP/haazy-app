@@ -8,7 +8,7 @@ const TAB_ICONS = {
   "home/Home": ["chatbubbles-outline", "chatbubbles"],
   chat: ["chatbubble-ellipses-outline", "chatbubble-ellipses"],
   "lost-found": ["search-outline", "search"],
-  "my-page": ["person-outline", "person"],
+  mypage: ["person-outline", "person"],
 };
 
 export default function BottomMenuBar({ state, descriptors, navigation }) {

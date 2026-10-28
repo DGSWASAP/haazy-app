@@ -1,3 +1,5 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -10,11 +12,9 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useFocusEffect, useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { listErrands } from "../../../src/services/api/errandApi";
-import { getAccessToken } from "../../../src/services/session";
 import { ROUTES } from "../../../src/routes/routes";
+import { listErrands } from "../../../src/services/api/errand/errandApi";
+import { getAccessToken } from "../../../src/services/session";
 
 const PAGE_SIZE = 20;
 
