@@ -34,6 +34,14 @@
     "plugins": [
       "expo-router",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "심부름 및 채팅에 사진을 첨부할 수 있도록 사진 보관함에 접근합니다.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
@@ -43,12 +51,6 @@
           "dark": {
             "backgroundColor": "#000000"
           }
-        }
-      ],
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "채팅에 사진을 첨부하려면 사진 라이브러리 접근을 허용해주세요."
         }
       ],
       "expo-secure-store",

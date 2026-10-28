@@ -28,7 +28,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#F7F8FA" }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#F8F8F8" }}>
         <StatusBar style="dark" />
         <Stack initialRouteName="index" screenOptions={{ headerShown: false }}>
           <Stack.Screen name="features/(tabs)" />
