@@ -1,4 +1,4 @@
-import { request } from "./api";
+import { request } from "../api";
 export function createUser({ email, password, name, nickname, grade }, token) {
   return request("/auth/admin/users", token, {
     method: "POST",

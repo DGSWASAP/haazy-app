@@ -91,10 +91,10 @@ function harness() {
   };
 }
 const h = harness();
-const auth = h.load("src/services/api/auth.js"),
-  community = h.load("src/services/api/communityApi.js"),
-  errands = h.load("src/services/api/errandApi.js"),
-  admin = h.load("src/services/api/adminApi.js");
+const auth = h.load("src/services/api/auth/auth.js"),
+  community = h.load("src/services/api/community/communityApi.js"),
+  errands = h.load("src/services/api/errand/errandApi.js"),
+  admin = h.load("src/services/api/admin/adminApi.js");
 const post = {
   id: 1,
   authorId: 2,
