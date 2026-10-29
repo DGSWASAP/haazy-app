@@ -6,5 +6,5 @@ export const ROUTES = {
   ERRANDS: "/features/errands",
   CHAT: "/features/chat",
   LOST_FOUND: "/features/lost-found",
-  MY_PAGE: "/features/my-page",
+  MY_PAGE: "/features/mypage",
 };

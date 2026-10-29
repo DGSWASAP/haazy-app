@@ -19,6 +19,7 @@ export default function MainTabs() {
         options={{ title: "분실물", tabBarAccessibilityLabel: "분실물 찾기" }}
       />
       <Tabs.Screen name="my-page" options={{ title: "마이페이지" }} />
+      <Tabs.Screen name="mypage" options={{ href: null }} />
     </Tabs>
   );
 }
