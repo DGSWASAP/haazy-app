@@ -8,6 +8,7 @@ const babel = require("@babel/core");
 const spec = require("./fixtures/openapi.json");
 function harness() {
   const storage = new Map();
+  const asyncStore = new Map();
   const cache = new Map();
   const calls = [];
   let reply = { status: 200, body: {} };
@@ -68,6 +69,30 @@ function harness() {
             throw new Error("Web must not use SecureStore");
           },
         };
+      if (name === "@react-native-async-storage/async-storage") {
+        const asyncMock = {
+          getItem: async k => asyncStore.get(k) || null,
+          setItem: async (k, v) => asyncStore.set(k, String(v)),
+          removeItem: async k => asyncStore.delete(k),
+          clear: async () => asyncStore.clear(),
+        };
+        return { ...asyncMock, default: asyncMock };
+      }
+      if (name.startsWith("@/") || name.startsWith("~/")) {
+        const rest = name.slice(2);
+        const resolved = fs.existsSync(path.resolve(__dirname, "..", "src", rest + ".js"))
+          ? `src/${rest}.js`
+          : `${rest}.js`;
+        return load(resolved);
+      }
+      if (name.startsWith("@constants/"))
+        return load(`src/constants/${name.slice("@constants/".length)}.js`);
+      if (name.startsWith("@services/"))
+        return load(`src/services/${name.slice("@services/".length)}.js`);
+      if (name.startsWith("@routes/"))
+        return load(`src/routes/${name.slice("@routes/".length)}.js`);
+      if (name.startsWith("@components/"))
+        return load(`src/components/${name.slice("@components/".length)}.js`);
       if (!name.startsWith(".")) return require(name);
       return load(
         path.relative(

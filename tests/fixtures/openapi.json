@@ -3,7 +3,7 @@
   "info": { "title": "Haazy API", "description": "Haazy 백엔드 API 문서", "version": "1.0.0" },
   "servers": [
     {
-      "url": "https://port-0-haazy-mt9yq5ogb830faf7.sel3.cloudtype.app",
+      "url": "https://haazy-aws.duckdns.org",
       "description": "Generated server url"
     }
   ],
