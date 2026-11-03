@@ -1,20 +1,22 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { Image, ScrollView, Text, View } from "react-native";
+import MenuCard from "@components/mypage/MenuCard";
+import { styles } from "@components/mypage/style";
+import { IMAGES } from "@constants/images";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { ROUTES } from "@routes/routes";
+import { getMyProfile } from "@services/api/mypageApi";
+import { getAccessToken } from "@services/session";
+import { getCachedUserStats, setCachedUserStats } from "@services/userStatsCache";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
+import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { styles } from "../../../src/components/mypage/style";
-import { IMAGES } from "../../../src/constants/images";
-import { ROUTES } from "../../../src/routes/routes";
-import CrownBadge from "../../../src/components/mypage/CrownBadge";
-import MenuCard from "../../../src/components/mypage/MenuCard";
-import PointIcon from "../../../src/components/mypage/PointIcon";
 
 export default function MyPage({
-  name = "박찬우",
-  tier = "실버",
-  points = 30,
-  errandsCount = 7,
-  postsCount = 3,
+  name: propName = "박찬우",
+  tier: propTier = "실버",
+  points: propPoints = 3500,
+  errandsCount: propErrandsCount = 5,
+  postsCount: propPostsCount = 2,
   avatarSource,
   onPressMyPosts,
   onPressMyApplications,
@@ -23,10 +25,58 @@ export default function MyPage({
 }) {
   const router = useRouter();
 
-  const handleMyPosts = onPressMyPosts || (() => router.navigate(ROUTES.HOME));
-  const handleMyApplications = onPressMyApplications || (() => router.navigate(ROUTES.ERRANDS));
-  const handlePoints = onPressPoints || (() => {});
-  const handleSettings = onPressSettings || (() => {});
+  const [stats, setStats] = useState({
+    name: propName,
+    tier: propTier,
+    points: propPoints,
+    errandsCount: propErrandsCount,
+    postsCount: propPostsCount,
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      // 1. AsyncStorage 캐시에서 즉시 복원하여 화면 깜빡임 방지
+      getCachedUserStats().then(cached => {
+        if (active && cached) {
+          setStats(prev => ({
+            ...prev,
+            ...cached,
+          }));
+        }
+      });
+
+      // 2. 백그라운드에서 서버 최신 데이터 동기화
+      getAccessToken()
+        .then(token => getMyProfile(token))
+        .then(fresh => {
+          if (active && fresh) {
+            setStats(prev => ({
+              ...prev,
+              name: fresh.name ?? prev.name,
+              tier: fresh.tier ?? prev.tier,
+              points: fresh.points ?? prev.points,
+              errandsCount: fresh.errandsCount ?? prev.errandsCount,
+              postsCount: fresh.postsCount ?? prev.postsCount,
+            }));
+            setCachedUserStats(fresh);
+          }
+        })
+        .catch(() => {
+          // 오프라인이거나 서버 에러 시 캐시된 데이터 유지
+        });
+
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
+
+  const handleMyPosts = onPressMyPosts || (() => router.navigate(ROUTES.MYPOST));
+  const handleMyApplications = onPressMyApplications || (() => router.navigate(ROUTES.MYERRAND));
+  const handlePoints = onPressPoints || (() => router.navigate(ROUTES.MYPOINT));
+  const handleSettings = onPressSettings || (() => router.navigate(ROUTES.MYCONFIG));
 
   const profileImageSource = avatarSource || IMAGES.PROFILE_DEFAULT;
 
@@ -37,34 +87,50 @@ export default function MyPage({
         <View style={styles.profileCard}>
           <View style={styles.profileHeader}>
             <View style={styles.avatarWrap}>
-              <CrownBadge />
               <View style={styles.avatarCircle}>
                 <Image source={profileImageSource} style={styles.avatarImage} resizeMode="cover" />
               </View>
             </View>
 
             <View style={styles.profileMeta}>
-              <Text style={styles.userName}>{name}</Text>
-              <Text style={styles.userTier}>등급 {tier}</Text>
+              <Text style={styles.userName}>{stats.nickname}</Text>
+              <Text style={styles.userTier}>등급 {stats.tier}</Text>
             </View>
           </View>
 
           {/* 3단 통계 (포인트 / 심부름 횟수 / 게시글) */}
           <View style={styles.statsRow}>
-            <View style={styles.statCol}>
-              <Text style={styles.statNumber}>{points}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`포인트 ${stats.points}점`}
+              onPress={handlePoints}
+              style={styles.statCol}
+            >
+              <Text style={styles.statNumber}>
+                {typeof stats.points === "number" ? stats.points.toLocaleString() : stats.points}
+              </Text>
               <Text style={styles.statLabel}>포인트</Text>
-            </View>
+            </Pressable>
             <View style={styles.statDivider} />
-            <View style={styles.statCol}>
-              <Text style={styles.statNumber}>{errandsCount}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`심부름 횟수 ${stats.errandsCount}회`}
+              onPress={handleMyApplications}
+              style={styles.statCol}
+            >
+              <Text style={styles.statNumber}>{stats.errandsCount}</Text>
               <Text style={styles.statLabel}>심부름 횟수</Text>
-            </View>
+            </Pressable>
             <View style={styles.statDivider} />
-            <View style={styles.statCol}>
-              <Text style={styles.statNumber}>{postsCount}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`게시글 ${stats.postsCount}개`}
+              onPress={handleMyPosts}
+              style={styles.statCol}
+            >
+              <Text style={styles.statNumber}>{stats.postsCount}</Text>
               <Text style={styles.statLabel}>게시글</Text>
-            </View>
+            </Pressable>
           </View>
         </View>
 
@@ -78,12 +144,18 @@ export default function MyPage({
           />
           <MenuCard
             icon={<Ionicons name="checkmark-circle-outline" size={26} color="#111111" />}
-            title="내 지원내역"
+            title="내 심부름 내역"
             description="내가 지원한 업무 보기"
             onPress={handleMyApplications}
           />
           <MenuCard
-            icon={<PointIcon />}
+            icon={
+              <MaterialCommunityIcons
+                name="star-four-points-circle-outline"
+                size={24}
+                color="black"
+              />
+            }
             title="포인트 내역"
             description="내 포인트 내역보기"
             onPress={handlePoints}

@@ -120,7 +120,15 @@ function screen(file, options = {}) {
     if (name.endsWith("/CommunityUI"))
       return { Action: mock("action"), Icon: mock("icon"), styles: {} };
     if (name.endsWith(".svg") || name.endsWith(".png"))
-      return { default: mock(name.split("/").at(-1).replace(/\.[^.]+$/, "")), __esModule: true };
+      return {
+        default: mock(
+          name
+            .split("/")
+            .at(-1)
+            .replace(/\.[^.]+$/, "")
+        ),
+        __esModule: true,
+      };
     if (name.includes("/components/")) {
       const compName = name.split("/").at(-1);
       const Component = mock(compName);

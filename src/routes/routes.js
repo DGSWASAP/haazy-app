@@ -7,4 +7,11 @@ export const ROUTES = {
   CHAT: "/features/chat",
   LOST_FOUND: "/features/lost-found",
   MY_PAGE: "/features/mypage",
+  MYCONFIG: "/features/mypage/myconfig",
+  MYPOINT: "/features/mypage/mypoint",
+  MYPOINTS: "/features/mypage/mypoint",
+  MYPOST: "/features/mypage/mypost",
+  MYERRAND: "/features/mypage/myerrand",
+  PROFILE_EDIT: "/features/mypage/profile-edit",
+  ADMIN: "/features/mypage/admin",
 };

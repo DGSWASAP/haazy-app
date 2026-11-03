@@ -1,14 +1,28 @@
+import { IMAGES } from "../constants/images";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
-import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 
-const BLUE = "#608EFF";
-const TAB_ICONS = {
-  errands: ["home-outline", "home"],
-  "home/Home": ["chatbubbles-outline", "chatbubbles"],
-  chat: ["chatbubble-ellipses-outline", "chatbubble-ellipses"],
-  "lost-found": ["search-outline", "search"],
-  mypage: ["person-outline", "person"],
+const TAB_CONFIG = {
+  "lost-found": {
+    icons: ["compass-outline", "compass"],
+    size: 28,
+  },
+  errands: {
+    icons: ["add-circle-outline", "add-circle"],
+    size: 30,
+  },
+  chat: {
+    icons: ["paper-plane-outline", "paper-plane"],
+    size: 25,
+  },
+  "home/Home": {
+    icons: ["home-outline", "home"],
+    size: 26,
+  },
+  mypage: {
+    isAvatar: true,
+  },
 };
 
 export default function BottomMenuBar({ state, descriptors, navigation }) {
@@ -34,85 +48,139 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
   return (
     <View style={styles.container}>
       <View style={styles.bar}>
-        {state.routes.map((route, index) => {
-          const selected = state.index === index;
-          const { options } = descriptors[route.key];
-          const label = options.title || route.name;
-          return (
-            <Pressable
-              key={route.key}
-              accessibilityRole="tab"
-              accessibilityLabel={options.tabBarAccessibilityLabel || label}
-              accessibilityState={{ selected }}
-              onPress={() => {
-                const event = navigation.emit({
-                  type: "tabPress",
-                  target: route.key,
-                  canPreventDefault: true,
-                });
-                if (!selected && !event.defaultPrevented) {
-                  navigation.navigate(route.name, route.params);
-                }
-              }}
-              onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
-              style={({ pressed }) => [
-                styles.item,
-                selected && styles.selectedItem,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Ionicons
-                name={TAB_ICONS[route.name]?.[selected ? 1 : 0] || "ellipse-outline"}
-                size={22}
-                color={selected ? BLUE : "#8A91A0"}
-                accessible={false}
-              />
-              <Text style={[styles.label, selected && styles.selectedLabel]}>{label}</Text>
-            </Pressable>
-          );
-        })}
+        {state.routes
+          .filter(route => descriptors[route.key]?.options?.href !== null)
+          .map(route => {
+            const currentRouteName = state.routes[state.index]?.name;
+            const isSelected = currentRouteName === route.name;
+            const isExactRoute = isSelected;
+            const { options } = descriptors[route.key];
+            const label = options.title || route.name;
+            const config = TAB_CONFIG[route.name] || {
+              icons: ["ellipse-outline", "ellipse"],
+              size: 24,
+            };
+
+            return (
+              <Pressable
+                key={route.key}
+                accessibilityRole="tab"
+                accessibilityLabel={options.tabBarAccessibilityLabel || label}
+                accessibilityState={{ selected: isSelected }}
+                onPress={() => {
+                  const event = navigation.emit({
+                    type: "tabPress",
+                    target: route.key,
+                    canPreventDefault: true,
+                  });
+                  if (!isExactRoute && !event.defaultPrevented) {
+                    navigation.navigate(route.name, route.params);
+                  }
+                }}
+                onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
+                style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+              >
+                <View style={[styles.indicator, isSelected && styles.activeIndicator]}>
+                  {config.isAvatar ? (
+                    <View style={[styles.avatarCircle, isSelected && styles.activeAvatarCircle]}>
+                      <Image
+                        source={IMAGES.LOGO}
+                        style={styles.avatarImage}
+                        resizeMode="contain"
+                        accessible={false}
+                      />
+                    </View>
+                  ) : (
+                    <Ionicons
+                      name={config.icons[isSelected ? 1 : 0]}
+                      size={config.size}
+                      color="#000000"
+                      accessible={false}
+                    />
+                  )}
+                </View>
+              </Pressable>
+            );
+          })}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // The root SafeAreaView reserves the system gesture / navigation area.
-  // Keeping the bar in normal layout also reserves space for each screen's content.
   container: {
     backgroundColor: "#F7F8FA",
-    paddingHorizontal: 22,
-    paddingTop: 10,
-    paddingBottom: 12,
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: Platform.OS === "ios" ? 14 : 12,
+    alignItems: "center",
   },
   bar: {
     width: "100%",
-    maxWidth: 560,
-    alignSelf: "center",
+    maxWidth: 420,
+    height: 68,
+    borderRadius: 34,
     flexDirection: "row",
-    padding: 6,
-    borderRadius: 24,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#ECEEF2",
-    shadowColor: "#273D76",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 1,
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 8,
+    backgroundColor: "rgba(110, 115, 125, 0.48)",
+    borderWidth: 1.5,
+    borderColor: "rgba(255, 255, 255, 0.65)",
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 8,
+    ...(Platform.OS === "web"
+      ? {
+          backdropFilter: "blur(24px)",
+          WebkitBackdropFilter: "blur(24px)",
+        }
+      : {}),
   },
   item: {
     flex: 1,
-    minHeight: 58,
-    paddingHorizontal: 2,
-    paddingVertical: 8,
-    borderRadius: 18,
-    gap: 4,
+    height: "100%",
     alignItems: "center",
     justifyContent: "center",
   },
-  selectedItem: { backgroundColor: "#EAF0FF" },
-  label: { color: "#8A91A0", fontSize: 10, fontWeight: "600", textAlign: "center" },
-  selectedLabel: { color: BLUE, fontWeight: "700" },
-  pressed: { opacity: 0.65 },
+  indicator: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "transparent",
+  },
+  activeIndicator: {
+    backgroundColor: "rgba(255, 255, 255, 0.28)",
+    borderRadius: 27,
+  },
+  avatarCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    opacity: 0.75,
+  },
+  activeAvatarCircle: {
+    opacity: 1,
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  avatarImage: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+  },
+  pressed: {
+    opacity: 0.7,
+  },
 });
