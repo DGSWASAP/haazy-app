@@ -127,10 +127,14 @@ npx expo run:ios --device
 app/
   _layout.js          # Safe Area와 상태 표시줄 등 공통 레이아웃
   index.js            # 세션 확인 후 홈 또는 로그인
+  chat.js             # 선택한 대화의 채팅방 진입점
+  info.js             # 대화 상대 정보 진입점
+  features/           # 탭·인증 화면의 라우트 진입점
 assets/               # 이미지 리소스
 android/              # Android 네이티브 프로젝트
 src/
   components/         # 공통 UI 및 커뮤니티 컴포넌트
+  screens/            # 인증·커뮤니티·채팅 화면 구현
   constants/
     api.js            # API 기본 URL
     color.js          # 색상
@@ -147,7 +151,9 @@ src/
     signupVerification.js # 임시 회원가입 인증
 ```
 
-화면 파일은 `app/`, 재사용 코드는 `src/`에 둡니다.
+Expo Router가 경로로 인식하는 파일과 레이아웃은 `app/`에 둡니다. 화면 구현은
+`src/screens/`, UI 컴포넌트는 `src/components/`에 두고 라우트에서 불러옵니다.
+채팅 탭은 대화 목록을 표시하고, 선택한 대화는 `/chat`에서 열립니다.
 
 ## API 연동
 

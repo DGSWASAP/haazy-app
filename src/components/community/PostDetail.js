@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
-import { Avatar, Action, styles } from "./CommunityUI";
 import {
-  listComments,
   createComment,
-  updateComment,
-  deleteComment,
-  listReplies,
   createReply,
+  deleteComment,
   deleteReply,
-  likePost,
-  unlikePost,
   getLikeCount,
-} from "../services/api/communityApi";
+  likePost,
+  listComments,
+  listReplies,
+  unlikePost,
+  updateComment,
+} from "../../services/api/community/communityApi";
+import { Action, Avatar, styles } from "./CommunityUI";
 export default function PostDetail({ post, token }) {
   const [comments, setComments] = useState([]);
   const [replies, setReplies] = useState({});

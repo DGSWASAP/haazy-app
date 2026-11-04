@@ -6,6 +6,7 @@ import { getAccessToken } from "../src/services/session";
 
 export default function Index() {
   const [destination, setDestination] = useState(null);
+
   useEffect(() => {
     let active = true;
     getAccessToken()
@@ -19,6 +20,7 @@ export default function Index() {
       active = false;
     };
   }, []);
+
   return destination ? (
     <Redirect href={destination} />
   ) : (

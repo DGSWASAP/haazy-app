@@ -20,6 +20,13 @@ function evaluate(file, requireMock, globals = {}) {
     ],
   }).code;
   const module = { exports: {} };
+  const requireModule = name => {
+    if (name.startsWith(".") && name.includes("/screens/")) {
+      const target = path.resolve(root, path.dirname(file), `${name}.js`);
+      return evaluate(path.relative(root, target), requireMock, globals);
+    }
+    return requireMock(name);
+  };
   vm.runInNewContext(`(function(require,module,exports){${source}\n})`, {
     console,
     AbortController,
@@ -27,7 +34,7 @@ function evaluate(file, requireMock, globals = {}) {
     setInterval: () => 1,
     clearInterval: () => {},
     ...globals,
-  })(requireMock, module, module.exports);
+  })(requireModule, module, module.exports);
   return module.exports;
 }
 const { ROUTES } = evaluate("src/routes/routes.js");
@@ -97,7 +104,7 @@ function screen(file, options = {}) {
           React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       };
     if (name.endsWith("/signupVerification")) return verificationStore;
-    if (name.endsWith("/services/api/auth")) return options.auth || {};
+    if (name.endsWith("/services/api/auth/auth")) return options.auth || {};
     if (name.endsWith("/services/api/api"))
       return { api: { post: options.post || (async () => ({})) } };
     if (name.endsWith("/session"))

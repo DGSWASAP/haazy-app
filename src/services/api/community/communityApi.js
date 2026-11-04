@@ -1,4 +1,4 @@
-import { request } from "./api";
+import { request } from "../api";
 const id = value => encodeURIComponent(value);
 export function normalizePost(post) {
   if (

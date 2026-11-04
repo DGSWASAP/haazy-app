@@ -22,7 +22,7 @@ export const styles = StyleSheet.create({
   scroll: {
     padding: LAYOUT.spacing.lg,
     paddingTop: LAYOUT.spacing.xl,
-    gap: 30,
+    gap: 24,
   },
   title_container: {
     marginTop: 45,
@@ -35,9 +35,14 @@ export const styles = StyleSheet.create({
   form_container: {
     gap: 20,
   },
+  error_container: {
+    marginBottom: LAYOUT.spacing.sm,
+    padding: 0,
+    margin: 0,
+  },
   confirm_container: {
     verticalAlign: "bottom",
-    paddingBlockStart: 50,
+    paddingBlockEnd: 50,
   },
   footer: {
     marginTop: 24,
@@ -50,7 +55,7 @@ export const styles = StyleSheet.create({
   },
   link: {
     fontWeight: "600",
-    color: SEMANTIC.primary,
+    color: SEMANTIC.secondary,
   },
   background_icon: {
     width: 300,
