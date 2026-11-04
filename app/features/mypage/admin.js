@@ -1,6 +1,6 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { Ionicons } from "@expo/vector-icons";
-import { createUser, deleteUser, getUser, updateUser } from "@services/api/adminApi";
+import { createUser, deleteUser, getUser, updateUser } from "@services/api/admin/adminApi";
 import { getAccessToken } from "@services/session";
 import { useState } from "react";
 import {

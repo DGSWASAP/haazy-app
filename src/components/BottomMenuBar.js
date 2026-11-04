@@ -1,7 +1,7 @@
-import { IMAGES } from "../constants/images";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
+import { IMAGES } from "../constants/images";
 
 const TAB_CONFIG = {
   "lost-found": {
@@ -56,7 +56,7 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
   return (
     <View style={styles.container}>
       <View style={styles.bar}>
-        {state.routes
+        {visibleRoutes
           .filter(route => descriptors[route.key]?.options?.href !== null)
           .map(route => {
             const currentRouteName = state.routes[state.index]?.name;

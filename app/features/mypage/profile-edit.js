@@ -55,7 +55,7 @@ export default function ProfileEdit({
           if (data.email) setEmail(data.email);
         }
       })
-      .catch(() => { });
+      .catch(() => {});
     return () => {
       active = false;
     };

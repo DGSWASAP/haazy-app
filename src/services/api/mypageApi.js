@@ -1,6 +1,6 @@
 import { setCachedUserStats } from "../userStatsCache";
 import { request } from "./api";
-import { listPosts } from "./communityApi";
+import { listPosts } from "./community/communityApi";
 
 /**
  * 1. 마이페이지 내 정보 조회 (GET /api/users/me)
@@ -130,11 +130,11 @@ export async function getMyPointTransactions({ page = 0, size = 20 } = {}, token
         balance: item.balance ?? undefined,
         date: item.createdAt
           ? new Date(item.createdAt).toLocaleString("ko-KR", {
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-          })
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+            })
           : "2026.11.03",
         createdAt: item.createdAt,
       }));
