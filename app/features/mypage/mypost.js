@@ -1,4 +1,10 @@
+import SubPageHeader from "@components/mypage/SubPageHeader";
+import { PALETTE } from "@constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
+import { ROUTES } from "@routes/routes";
+import { deletePost } from "@services/api/community/communityApi";
+import { getMyPosts } from "@services/api/mypageApi";
+import { getAccessToken } from "@services/session";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import {
@@ -13,12 +19,6 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import SubPageHeader from "@components/mypage/SubPageHeader";
-import { PALETTE } from "@constants/theme/color";
-import { ROUTES } from "@routes/routes";
-import { deletePost } from "@services/api/communityApi";
-import { getMyPosts } from "@services/api/mypageApi";
-import { getAccessToken } from "@services/session";
 
 const CATEGORIES = ["전체", "정보", "일상", "질문"];
 

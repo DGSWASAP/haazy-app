@@ -1,3 +1,0 @@
-function MyCard() {
-  return null;
-}
