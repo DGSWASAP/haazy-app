@@ -1,0 +1,303 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { getErrand } from "../../../src/services/api/errand/errandApi";
+import { getAccessToken } from "../../../src/services/session";
+
+function getImage(item) {
+  const image =
+    item?.thumbnailUrl ??
+    item?.imageUrl ??
+    (Array.isArray(item?.images) ? (item.images[0]?.url ?? item.images[0]) : null);
+  return typeof image === "string" && image.length > 0 ? image : null;
+}
+
+function formatDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
+}
+
+export default function ErrandDetail() {
+  const router = useRouter();
+  const { id } = useLocalSearchParams();
+  const { height } = useWindowDimensions();
+  const [item, setItem] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    if (!id) {
+      setError("게시물 정보를 찾을 수 없어요.");
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const result = await getErrand(id, await getAccessToken());
+      setItem(result);
+    } catch (loadError) {
+      setError(loadError?.message || "게시물을 불러오지 못했어요.");
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  const image = getImage(item);
+  const closed = ["DONE", "COMPLETED", "CLOSED", "완료"].includes(item?.status);
+
+  return (
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <View style={[styles.hero, { height: Math.min(390, Math.max(250, height * 0.43)) }]}>
+          {image ? (
+            <Image source={{ uri: image }} resizeMode="cover" style={StyleSheet.absoluteFill} />
+          ) : (
+            <View style={styles.heroFallback}>
+              <Ionicons name="camera-outline" size={42} color="#BBC2CA" />
+              <Text style={styles.heroFallbackText}>등록된 사진이 없어요</Text>
+            </View>
+          )}
+          <Pressable
+            accessibilityLabel="뒤로 가기"
+            accessibilityRole="button"
+            onPress={() => router.back()}
+            style={styles.backButton}
+          >
+            <Ionicons name="chevron-back" size={25} color="#45484D" />
+          </Pressable>
+          {item?.status ? (
+            <View style={styles.statusBadge}>
+              <Text style={styles.statusBadgeText}>{closed ? "완료" : "도움 기다리는 중"}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.body}>
+          {loading ? (
+            <View style={styles.centerState}>
+              <ActivityIndicator color="#6395F8" />
+              <Text style={styles.stateText}>게시물을 불러오는 중이에요</Text>
+            </View>
+          ) : error ? (
+            <View style={styles.centerState}>
+              <Text style={styles.stateTitle}>게시물을 불러오지 못했어요</Text>
+              <Text style={styles.stateText}>{error}</Text>
+              <Pressable onPress={load} style={styles.retryButton}>
+                <Text style={styles.retryText}>다시 시도</Text>
+              </Pressable>
+            </View>
+          ) : item ? (
+            <>
+              <View style={styles.authorRow}>
+                <View style={styles.avatar}>
+                  <Ionicons name="person" size={22} color="#777F8C" />
+                </View>
+                <View style={styles.authorInfo}>
+                  <Text style={styles.authorName}>심부름 작성자</Text>
+                  <Text style={styles.authorSub}>작성자 번호 {item.requesterId ?? "-"}</Text>
+                </View>
+                <View style={styles.pointBadge}>
+                  <Text style={styles.pointBadgeText}>
+                    {Number(item.price || 0).toLocaleString("ko-KR")}P
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.rule} />
+              <View style={styles.titleRow}>
+                <Text style={styles.title}>{item.title || "제목 없는 심부름"}</Text>
+                {formatDate(item.createdAt) ? (
+                  <Text style={styles.date}>{formatDate(item.createdAt)}</Text>
+                ) : null}
+              </View>
+              <Text style={styles.description}>{item.content || "등록된 상세 내용이 없어요."}</Text>
+              <View style={styles.rewardLine}>
+                <Ionicons name="sparkles-outline" size={18} color="#6D92DB" />
+                <Text style={styles.rewardText}>
+                  {Number(item.price || 0).toLocaleString("ko-KR")}포인트를 드려요
+                </Text>
+              </View>
+
+              <View style={styles.locationHeader}>
+                <Text style={styles.locationTitle}>심부름 위치</Text>
+                <Text style={styles.locationUnavailable}>위치 정보 없음</Text>
+              </View>
+              <View style={styles.mapPlaceholder}>
+                <View style={styles.mapGrid} />
+                <View style={styles.mapPin}>
+                  <Ionicons name="location" size={28} color="#6596F4" />
+                </View>
+                <Text style={styles.mapCaption}>작성자가 위치를 등록하지 않았어요</Text>
+              </View>
+            </>
+          ) : null}
+        </View>
+      </ScrollView>
+
+      <View style={styles.bottomAction}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={loading || !item || closed}
+          onPress={() => Alert.alert("도움 신청", "도움 신청 기능은 아직 연결되지 않았어요.")}
+          style={({ pressed }) => [
+            styles.helpButton,
+            (loading || !item || closed) && styles.helpButtonDisabled,
+            pressed && styles.helpButtonPressed,
+          ]}
+        >
+          <Text style={styles.helpButtonText}>
+            {closed ? "완료된 심부름이에요" : "내가 도와주기"}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: "#F2F2F2" },
+  scrollContent: { flexGrow: 1, paddingBottom: 12 },
+  hero: {
+    width: "100%",
+    backgroundColor: "#E8E9E8",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  heroFallback: { alignItems: "center", gap: 9 },
+  heroFallbackText: { color: "#858B93", fontSize: 14 },
+  backButton: {
+    position: "absolute",
+    top: 16,
+    left: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.94)",
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 2,
+  },
+  statusBadge: {
+    position: "absolute",
+    right: 16,
+    bottom: 16,
+    backgroundColor: "rgba(255,255,255,0.94)",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 18,
+  },
+  statusBadgeText: { color: "#42464C", fontSize: 12, fontWeight: "600" },
+  body: { flex: 1, paddingHorizontal: 30, paddingTop: 14, paddingBottom: 18 },
+  authorRow: { minHeight: 48, flexDirection: "row", alignItems: "center" },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 1,
+  },
+  authorInfo: { flex: 1, marginLeft: 11 },
+  authorName: { color: "#202124", fontSize: 14, fontWeight: "700" },
+  authorSub: { color: "#8A8D92", fontSize: 12, marginTop: 3 },
+  pointBadge: {
+    minWidth: 88,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 18,
+    backgroundColor: "#6B9BFA",
+    alignItems: "center",
+  },
+  pointBadgeText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
+  rule: { height: 1, backgroundColor: "#D8D8D8", marginTop: 12, marginBottom: 15 },
+  titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  title: { flex: 1, color: "#17191C", fontSize: 21, fontWeight: "800", lineHeight: 29 },
+  date: { color: "#92969C", fontSize: 11 },
+  description: { color: "#777B81", fontSize: 14, lineHeight: 22, marginTop: 5 },
+  rewardLine: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 15 },
+  rewardText: { color: "#777B81", fontSize: 14 },
+  locationHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 28,
+    marginBottom: 8,
+  },
+  locationTitle: { color: "#25272A", fontSize: 14, fontWeight: "700" },
+  locationUnavailable: { color: "#93979E", fontSize: 12 },
+  mapPlaceholder: {
+    minHeight: 112,
+    borderRadius: 24,
+    backgroundColor: "#E9ECEE",
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mapGrid: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.45,
+    backgroundColor: "#E9ECEE",
+    borderColor: "#D6DADD",
+    borderWidth: 1,
+  },
+  mapPin: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 2,
+  },
+  mapCaption: { color: "#8A9098", fontSize: 12, marginTop: 5 },
+  centerState: { flex: 1, minHeight: 260, justifyContent: "center", alignItems: "center", gap: 10 },
+  stateTitle: { color: "#292D33", fontSize: 17, fontWeight: "700" },
+  stateText: { color: "#858B94", fontSize: 14, textAlign: "center" },
+  retryButton: {
+    marginTop: 7,
+    borderRadius: 20,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    backgroundColor: "#FFFFFF",
+  },
+  retryText: { color: "#4D79C8", fontWeight: "700" },
+  bottomAction: {
+    paddingHorizontal: 44,
+    paddingTop: 8,
+    paddingBottom: 14,
+    backgroundColor: "#F2F2F2",
+  },
+  helpButton: {
+    minHeight: 58,
+    borderRadius: 32,
+    backgroundColor: "#6B9BFA",
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 3,
+  },
+  helpButtonDisabled: { backgroundColor: "#AEBED9" },
+  helpButtonPressed: { opacity: 0.86 },
+  helpButtonText: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
+});

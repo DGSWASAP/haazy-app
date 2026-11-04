@@ -10,7 +10,7 @@ import {
   listErrands,
   listMyErrands,
   updateErrand,
-} from "../services/api/errandApi";
+} from "../services/api/errand/errandApi";
 export default function Errands() {
   const [items, setItems] = useState([]);
   const [page, setPage] = useState(0);

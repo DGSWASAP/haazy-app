@@ -11,7 +11,7 @@ for (const editingReply of [false, true]) {
     const load = createLoader({
       "react-native": { ScrollView: "ScrollView", Text: "Text", TextInput: "Input", View: "View" },
       "./CommunityUI": { Avatar: "Avatar", Action: "Action", styles: {} },
-      "../services/api/communityApi": {
+      "../../services/api/community/communityApi": {
         listComments: async () => {
           if (deleted) throw new Error("refresh failed");
           return [{ id: "parent", content: "parent" }];
@@ -32,7 +32,7 @@ for (const editingReply of [false, true]) {
         },
       },
     });
-    const Component = load("src/components/PostDetail.js").default;
+    const Component = load("src/components/community/PostDetail.js").default;
     let tree;
     await act(async () => {
       tree = create(React.createElement(Component, { post: { id: "post" }, token: "token" }));

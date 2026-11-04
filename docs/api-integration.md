@@ -10,6 +10,7 @@
 - `communityApi.js`: 게시글 CRUD·댓글 CRUD·대댓글 조회/작성/삭제·좋아요 추가/취소/개수.
 - `errandApi.js`: 심부름 목록/내 목록/상세/작성/수정/삭제. 목록은 페이지 응답을 그대로 반환합니다.
 - `adminApi.js`: 사용자 생성/이메일 조회/부분 수정/삭제. 권한은 서버가 검사하며 일반 사용자에게는 403이 반환됩니다.
+- `chatApi.js`: 서버 요청은 공통 요청 함수를 통해 저장된 Bearer 토큰을 사용합니다. 사진은 multipart로 전송합니다. 채팅 API는 아직 구현되지 않았으며 `/conversations`와 메시지 경로는 서버 명세 확정 후 연결해야 합니다.
 
 `login(email,password)`, `googleLogin(googleIdToken)`, `naverLogin(naverAccessToken)`은 accessToken을 반환하고 TokenResponse의 expiresIn을 반영하여 세션을 저장합니다. `clearSession()`은 로컬 로그아웃입니다. 서버에는 토큰 갱신/로그아웃 endpoint가 없습니다.
 

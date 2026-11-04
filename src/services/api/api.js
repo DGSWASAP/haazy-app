@@ -29,6 +29,7 @@ export async function request(
   const accessToken = authenticated ? await getAccessToken() : null;
   if (authenticated && (!accessToken || (token !== undefined && token !== accessToken)))
     throw new ApiError("로그인이 필요합니다. 다시 로그인해주세요.", 401);
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const url = apiUrl(path, query);
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -45,9 +46,9 @@ export async function request(
       signal: controller.signal,
       headers: {
         ...(authenticated ? { Authorization: `Bearer ${accessToken}` } : {}),
-        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(body !== undefined && !isFormData ? { "Content-Type": "application/json" } : {}),
       },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: isFormData ? body : JSON.stringify(body) } : {}),
     });
     const text = await response.text();
     let payload = null;

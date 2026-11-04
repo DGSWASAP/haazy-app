@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 400,
     height: LAYOUT.buttonHeight,
-    backgroundColor: SEMANTIC.primary,
+    backgroundColor: SEMANTIC.secondary,
     borderRadius: 50,
     alignItems: "center",
     justifyContent: "center",
