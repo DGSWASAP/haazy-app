@@ -65,6 +65,5 @@ CLAUDE.md
 .postman/
 postman/
 
-# assets
-assets/
+# local artifacts
 artifacts/
