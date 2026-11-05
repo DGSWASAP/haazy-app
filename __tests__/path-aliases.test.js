@@ -6,7 +6,7 @@ describe("Path Aliases Support", () => {
   test("resolves @routes/* alias", () => {
     const { ROUTES } = load("@routes/routes");
     expect(ROUTES).toBeDefined();
-    expect(ROUTES.HOME).toBe("/features/home/Home");
+    expect(ROUTES.HOME).toBe("/features/(tabs)/home/Home");
   });
 
   test("resolves @constants/* alias", () => {

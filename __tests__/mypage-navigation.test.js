@@ -12,7 +12,7 @@ describe("MyPage Navigation and Subscreens", () => {
   const { ROUTES } = helperLoad("src/routes/routes.js");
 
   test("ROUTES includes correct targets for all mypage subscreens", () => {
-    expect(ROUTES.MY_PAGE).toBe("/features/mypage");
+    expect(ROUTES.MY_PAGE).toBe("/features/(tabs)/mypage");
     expect(ROUTES.MYCONFIG).toBe("/features/mypage/myconfig");
     expect(ROUTES.MYPOINT).toBe("/features/mypage/mypoint");
     expect(ROUTES.MYERRAND).toBe("/features/mypage/myerrand");
@@ -126,7 +126,11 @@ describe("MyPage Navigation and Subscreens", () => {
     await act(async () => tree.unmount());
   });
 
-  test("MyPage loads and renders points, errandsCount, and postsCount from cache and API", async () => {
+  test("MyPage renders cached stats and refreshes the nickname and stats from the API", async () => {
+    let resolveProfile;
+    const profile = new Promise(resolve => {
+      resolveProfile = resolve;
+    });
     const load = createLoader({
       "react-native": {
         Text: "Text",
@@ -156,6 +160,7 @@ describe("MyPage Navigation and Subscreens", () => {
       "@services/userStatsCache": {
         getCachedUserStats: async () => ({
           name: "캐시유저",
+          nickname: "캐시별명",
           points: 12500,
           errandsCount: 8,
           postsCount: 4,
@@ -163,13 +168,7 @@ describe("MyPage Navigation and Subscreens", () => {
         setCachedUserStats: async () => {},
       },
       "@services/api/mypageApi": {
-        getMyProfile: async () => ({
-          name: "실서버유저",
-          tier: "골드",
-          points: 15000,
-          errandsCount: 9,
-          postsCount: 5,
-        }),
+        getMyProfile: () => profile,
       },
     });
 
@@ -179,10 +178,29 @@ describe("MyPage Navigation and Subscreens", () => {
       tree = create(React.createElement(MyPage));
     });
 
+    const cachedText = tree.root.findAllByType("Text").map(t => t.props.children);
+    expect(cachedText).toContain("캐시별명");
+    expect(cachedText).toContain("12,500");
+    expect(cachedText).toContain(8);
+    expect(cachedText).toContain(4);
+
+    await act(async () => {
+      resolveProfile({
+        name: "실서버유저",
+        nickname: "최신별명",
+        tier: "골드",
+        points: 15000,
+        errandsCount: 9,
+        postsCount: 5,
+      });
+    });
+
     const textNodes = tree.root.findAllByType("Text").map(t => t.props.children);
     expect(textNodes).toContain("15,000"); // formatted points
     expect(textNodes).toContain(9); // errandsCount
     expect(textNodes).toContain(5); // postsCount
-    expect(textNodes).toContain("실서버유저");
+    expect(textNodes).toContain("최신별명");
+    expect(textNodes).not.toContain("실서버유저");
+    await act(async () => tree.unmount());
   });
 });
