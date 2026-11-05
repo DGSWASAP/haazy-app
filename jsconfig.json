@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*", "./*"],
+      "@components/*": ["./src/components/*"],
+      "@constants/*": ["./src/constants/*"],
+      "@services/*": ["./src/services/*"],
+      "@routes/*": ["./src/routes/*"],
+      "@screens/*": ["./src/screens/*"],
+      "@app/*": ["./app/*"],
+      "@assets/*": ["./assets/*"],
+      "~/*": ["./src/*", "./*"]
+    }
+  },
+  "exclude": ["node_modules", "dist", ".expo"]
+}

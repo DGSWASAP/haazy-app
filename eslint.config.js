@@ -10,6 +10,16 @@ module.exports = [
   ...(Array.isArray(expoConfig) ? expoConfig : [expoConfig]),
   // Prettier integration (must be last)
   eslintPluginPrettierRecommended,
+  // Configure import resolver for path aliases
+  {
+    settings: {
+      "import/resolver": {
+        typescript: {
+          project: "./jsconfig.json",
+        },
+      },
+    },
+  },
   // Additional file-specific rules
   {
     files: ["babel.config.js", "eslint.config.js"],
