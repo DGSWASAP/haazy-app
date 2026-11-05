@@ -84,7 +84,7 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
     "src/services/userStatsCache.js": {
       setCachedUserStats: async () => {},
     },
-    "./communityApi": {
+    "./community/communityApi": {
       listPosts: async () => [],
     },
   });
@@ -122,7 +122,7 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
           return null;
         },
       },
-      "./communityApi": {
+      "./community/communityApi": {
         listPosts: async () => [{ authorId: 7 }, { authorId: 7 }, { authorId: 99 }],
       },
       "src/services/userStatsCache.js": { setCachedUserStats: async () => {} },

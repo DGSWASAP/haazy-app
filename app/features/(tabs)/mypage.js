@@ -27,6 +27,7 @@ export default function MyPage({
 
   const [stats, setStats] = useState({
     name: propName,
+    nickname: "사용자 이름",
     tier: propTier,
     points: propPoints,
     errandsCount: propErrandsCount,
@@ -55,6 +56,7 @@ export default function MyPage({
             setStats(prev => ({
               ...prev,
               name: fresh.name ?? prev.name,
+              nickname: fresh.nickname ?? prev.nickname,
               tier: fresh.tier ?? prev.tier,
               points: fresh.points ?? prev.points,
               errandsCount: fresh.errandsCount ?? prev.errandsCount,
