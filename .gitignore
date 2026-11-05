@@ -52,6 +52,7 @@ credentials/
 .mcp.json
 .idea/
 .vscode/
+.ai/mcp/
 
 # agent environment config
 CLAUDE.md
@@ -63,3 +64,6 @@ CLAUDE.md
 # Postman
 .postman/
 postman/
+
+# local artifacts
+artifacts/

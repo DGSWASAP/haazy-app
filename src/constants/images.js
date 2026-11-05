@@ -7,4 +7,5 @@ export const IMAGES = {
   },
   WORDMARK: require("../../assets/images/wordmark.svg"),
   WORDMARK_D: require("../../assets/images/wordmark-deco.svg"),
+  PROFILE_DEFAULT: require("../../assets/images/logo.png"),
 };
