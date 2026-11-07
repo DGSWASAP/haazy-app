@@ -21,7 +21,8 @@ const deferred = () => {
 
 async function screen(check) {
   const requests = [];
-  let owner = 1;
+  let owner = 1,
+    focused = true;
   const load = createLoader({
     "react-native": {
       ...Object.fromEntries(
@@ -48,7 +49,8 @@ async function screen(check) {
     },
     "expo-router": {
       useRouter: () => ({}),
-      useFocusEffect: callback => React.useEffect(callback, [callback]),
+      useFocusEffect: callback =>
+        React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
     },
     "@/providers/CurrentUserProvider": {
       useCurrentUser: () => ({
@@ -76,6 +78,10 @@ async function screen(check) {
       requests,
       root: () => tree.root,
       list: () => tree.root.findByType("FlatList"),
+      setFocused: async value => {
+        focused = value;
+        await act(async () => tree.update(React.createElement(MyPoint)));
+      },
       switchOwner: async () => {
         owner = 2;
         await act(async () => tree.update(React.createElement(MyPoint)));
@@ -122,4 +128,36 @@ test("old_accounts_pending_history_is_aborted_and_cannot_appear_for_new_owner", 
     await act(async () => requests[1].resolve({ content: [tx(2)], number: 0, totalPages: 1 }));
     await act(async () => requests[0].resolve({ content: [tx(1)], number: 0, totalPages: 1 }));
     expect(list().props.data.map(x => x.id)).toEqual(["2"]);
+  }));
+
+test("blur_aborts_pending_point_history_and_refocus_starts_a_fresh_request", () =>
+  screen(async ({ requests, list, root, setFocused }) => {
+    await setFocused(false);
+    expect(requests[0].signal.aborted).toBe(true);
+    await act(async () => requests[0].reject(new Error("late offline")));
+    expect(
+      root()
+        .findAllByType("Text")
+        .some(node => node.props.accessibilityRole === "alert")
+    ).toBe(false);
+    await setFocused(true);
+    expect(requests).toHaveLength(2);
+    expect(requests[1].options.page).toBe(0);
+    await act(async () => requests[1].resolve({ content: [tx(2)], number: 0, totalPages: 1 }));
+    expect(list().props.data.map(x => x.id)).toEqual(["2"]);
+  }));
+test("refocus_replaces_previous_pages_and_ignores_late_blurred_response", () =>
+  screen(async ({ requests, root, list, setFocused }) => {
+    await act(async () => requests[0].resolve({ content: [tx(1)], number: 0, totalPages: 2 }));
+    await act(async () => {
+      root().findByProps({ accessibilityLabel: "포인트 내역 더 보기" }).props.onPress();
+    });
+    await setFocused(false);
+    expect(requests[1].signal.aborted).toBe(true);
+    await setFocused(true);
+    expect(requests[2].options.page).toBe(0);
+    expect(list().props.data).toEqual([]);
+    await act(async () => requests[2].resolve({ content: [tx(3)], number: 0, totalPages: 1 }));
+    await act(async () => requests[1].resolve({ content: [tx(2)], number: 1, totalPages: 2 }));
+    expect(list().props.data.map(x => x.id)).toEqual(["3"]);
   }));
