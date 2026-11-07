@@ -11,6 +11,7 @@ function harness() {
   const asyncStore = new Map();
   const cache = new Map();
   const calls = [];
+  const platform = { OS: "web" };
   let reply = { status: 200, body: {} };
   const context = {
     console,
@@ -56,17 +57,20 @@ function harness() {
       plugins: ["@babel/plugin-transform-modules-commonjs"],
     }).code;
     const requireFile = name => {
-      if (name === "react-native") return { Platform: { OS: "web" } };
+      if (name === "react-native") return { Platform: platform };
       if (name === "expo-secure-store")
         return {
-          getItemAsync: () => {
-            throw new Error("Web must not use SecureStore");
+          getItemAsync: async key => {
+            assert.notEqual(platform.OS, "web", "Web must not use SecureStore");
+            return storage.get(key) || null;
           },
-          setItemAsync: () => {
-            throw new Error("Web must not use SecureStore");
+          setItemAsync: async (key, value) => {
+            assert.notEqual(platform.OS, "web", "Web must not use SecureStore");
+            storage.set(key, value);
           },
-          deleteItemAsync: () => {
-            throw new Error("Web must not use SecureStore");
+          deleteItemAsync: async key => {
+            assert.notEqual(platform.OS, "web", "Web must not use SecureStore");
+            storage.delete(key);
           },
         };
       if (name === "@react-native-async-storage/async-storage") {
@@ -110,6 +114,7 @@ function harness() {
     load,
     calls,
     storage,
+    platform,
     setReply: (status, body) => {
       reply = { status, body };
     },
@@ -119,7 +124,10 @@ const h = harness();
 const auth = h.load("src/services/api/auth/auth.js"),
   community = h.load("src/services/api/community/communityApi.js"),
   errands = h.load("src/services/api/errand/errandApi.js"),
-  admin = h.load("src/services/api/admin/adminApi.js");
+  admin = h.load("src/services/api/admin/adminApi.js"),
+  mypage = h.load("src/services/api/mypageApi.js"),
+  lost = h.load("src/services/api/lostFound/lostFoundApi.js"),
+  chat = h.load("src/services/api/chat/chatApi.js");
 const post = {
   id: 1,
   authorId: 2,
@@ -144,6 +152,18 @@ const user = {
   nickname: "Nick",
   grade: "BRONZE",
 };
+const profile = { id: 1, ...user };
+const lostFields = {
+  type: "LOST",
+  categoryId: 1,
+  title: "분실물",
+  content: "설명",
+  location: "교실",
+  occurredDate: "2026-11-07",
+  occurredTime: "09:00",
+};
+const lostItem = { id: 1, authorId: 1, ...lostFields, status: "SEARCHING" };
+const room = { id: 1, name: "문의", participants: ["opaque-id"], createdAt: null };
 const cases = [
   [
     "POST",
@@ -260,8 +280,91 @@ const cases = [
     { id: 1 },
   ],
   ["DELETE", "/auth/admin/users/{email}", () => admin.deleteUser("user@example.com"), null, 204],
+  ["GET", "/api/users/me", () => mypage.getMyProfile(), profile],
+  [
+    "PATCH",
+    "/api/users/me",
+    () => mypage.updateProfile({ nickname: "New" }),
+    { ...profile, nickname: "New" },
+  ],
+  [
+    "PATCH",
+    "/api/users/me/password",
+    () => mypage.changePassword({ currentPassword: "Password1!", newPassword: "Password2!" }),
+    null,
+    204,
+  ],
+  [
+    "POST",
+    "/auth/user/logout",
+    () => mypage.logoutUser({ refreshToken: "a".repeat(43) }),
+    null,
+    204,
+  ],
+  [
+    "GET",
+    "/api/points/me/transactions",
+    () => mypage.getMyPointTransactions(),
+    { content: [{ id: 1, amount: 100, description: "가입 포인트" }], totalPages: 1 },
+  ],
+  [
+    "GET",
+    "/api/errands/me/history",
+    () => errands.listMyErrandsHistory(),
+    { content: [], totalPages: 0 },
+  ],
+  ["GET", "/lost/items", () => lost.listLostItems(), [lostItem]],
+  ["POST", "/lost/items", () => lost.createLostItem(lostFields), lostItem, 201],
+  ["GET", "/lost/items/{id}", () => lost.getLostItem(1), lostItem],
+  ["PATCH", "/lost/items/{id}", () => lost.updateLostItem(1, lostFields), lostItem],
+  ["DELETE", "/lost/items/{id}", () => lost.deleteLostItem(1), null, 204],
+  ["GET", "/lost/items/categories", () => lost.getLostCategories(), [{ id: 1, name: "전자기기" }]],
+  [
+    "POST",
+    "/api/chat/rooms",
+    () => chat.createChatRoom({ name: "문의", participants: ["opaque-id"] }),
+    room,
+    201,
+  ],
+  [
+    "POST",
+    "/api/chat/rooms/{chatRoomId}/participants",
+    () => chat.addChatParticipant(1, { username: "opaque-id" }),
+    room,
+  ],
+  ["GET", "/api/chat/rooms/{chatRoomId}", () => chat.getChatRoom(1), room],
+  [
+    "GET",
+    "/api/chat/rooms/{chatRoomId}/messages",
+    () => chat.fetchChatMessages({ conversationId: 1 }),
+    [{ id: 1, chatRoomId: 1, username: "opaque-id", content: "안녕하세요", createdAt: null }],
+  ],
+  ["GET", "/api/chat/rooms/my", () => chat.fetchConversations(), [room]],
+  [
+    "POST",
+    "/auth/user/refresh",
+    async () => {
+      const session = h.load("src/services/session.js");
+      h.platform.OS = "ios";
+      try {
+        await session.saveSession({
+          accessToken: "expired",
+          refreshToken: "a".repeat(43),
+          expiresIn: 0.001,
+        });
+        await new Promise(resolve => setTimeout(resolve, 5));
+        assert.equal(await h.load("src/services/api/api.js").getValidAccessToken(), "token");
+        assert.equal((await session.getSession()).refreshToken, "b".repeat(43));
+      } finally {
+        await session.clearSession();
+        h.platform.OS = "web";
+        await session.saveSession({ accessToken: "token", expiresIn: 3600 });
+      }
+    },
+    { accessToken: "token", refreshToken: "b".repeat(43), expiresIn: 3600 },
+  ],
 ];
-test("all 36 Swagger operations are covered by service contracts or browser URLs", async () => {
+test("published_operations_equal_exercised_operations with schema_required_and_extra_fields", async () => {
   const covered = new Set();
   h.storage.set("userToken", "token");
   for (const [method, template, call, response, status = 200] of cases) {
@@ -286,7 +389,7 @@ test("all 36 Swagger operations are covered by service contracts or browser URLs
       for (const key of schema.required || [])
         assert.ok(body[key] !== undefined, `${template} missing ${key}`);
       for (const key of Object.keys(body))
-        assert.ok(key in schema.properties, `${template} extra ${key}`);
+        assert.ok(Object.hasOwn(schema.properties, key), `${template} extra ${key}`);
     } else assert.equal(options.body, undefined);
     for (const param of operation.parameters || []) {
       if (param.in === "query" && param.required) assert.ok(parsed.searchParams.has(param.name));
@@ -303,7 +406,7 @@ test("all 36 Swagger operations are covered by service contracts or browser URLs
   const expected = Object.entries(spec.paths).flatMap(([p, ops]) =>
     Object.keys(ops).map(m => `${m.toUpperCase()} ${p}`)
   );
-  assert.equal(covered.size, 36);
+  assert.equal(covered.size, expected.length);
   assert.deepEqual([...covered].sort(), expected.sort());
   const query = new URL(h.calls.find(c => c.url.includes("keyword=")).url);
   assert.equal(query.searchParams.get("keyword"), "학교 & coffee");

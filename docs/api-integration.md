@@ -1,85 +1,63 @@
 # Swagger API 연동
 
-기준: 2026-10-13에 받은 `/v3/api-docs/haazy` (총 36개 operation).
+2026-11-07에 확인한 [AWS OpenAPI](https://haazy-aws.duckdns.org/v3/api-docs/haazy)의 54개 operation을 기준으로 한다. 원본 JSON의 SHA256은 `ffacc8bb1b60828ae59dbce33fc010fd942d9188663373ef7e27e2e8a76a6fb9`이며, 포맷한 snapshot은 `tests/fixtures/openapi.json`에 보관한다. 기존 2026-10-13 snapshot 대비 18개 operation이 추가됐다. [계약 대조](superpowers/specs/2026-11-07-api-contract-review.md)와 [서버 전달 사항](backend-handoff.md)을 함께 확인한다.
 
-## 호출 방법
+## 공통 요청과 인증
 
-인증이 필요한 서비스 함수의 `token` 인수를 생략하면 저장된 세션을 사용합니다. 명시한 토큰도 저장된 유효 세션과 일치해야 합니다. 401 응답은 요청에 사용한 세션만 정리하며, 요청은 10초 후 취소됩니다. 커뮤니티 조회 함수의 마지막 `signal`은 요청 취소용입니다. 공개 인증 API는 Bearer 토큰을 전송하지 않습니다. 빈 201/202/204 응답은 null을 반환합니다. `ApiError`의 `status`, `message`, `data`로 오류를 처리합니다.
+`src/services/api/api.js`의 `request`가 기본 주소·JSON·Bearer·10초 제한·취소·`ApiError`를 처리한다. 인증 함수의 token 인수를 생략하면 저장된 세션을 사용한다. 명시한 토큰도 현재 로그인과 일치해야 하며 같은 로그인에서 회전한 토큰만 새 토큰으로 이어진다. 이전 계정의 요청이 새 계정의 자격 증명을 사용하지 않는다. 빈 201/202/204 본문은 null이다. 오류는 `status`, `message`, `data`를 사용하고, 성공한 것처럼 임의 데이터를 반환하지 않는다.
 
-- `auth.js`: 이메일 로그인·회원가입·중복 확인·인증번호 발송/확인·Google/Naver 토큰 로그인·공개 설정 조회.
-- `communityApi.js`: 게시글 CRUD·댓글 CRUD·대댓글 조회/작성/삭제·좋아요 추가/취소/개수.
-- `errandApi.js`: 심부름 목록/내 목록/상세/작성/수정/삭제. 목록은 페이지 응답을 그대로 반환합니다.
-- `adminApi.js`: 사용자 생성/이메일 조회/부분 수정/삭제. 권한은 서버가 검사하며 일반 사용자에게는 403이 반환됩니다.
-- `chatApi.js`: 서버 요청은 공통 요청 함수를 통해 저장된 Bearer 토큰을 사용합니다. 사진은 multipart로 전송합니다. 채팅 API는 아직 구현되지 않았으며 `/conversations`와 메시지 경로는 서버 명세 확정 후 연결해야 합니다.
+네이티브는 SecureStore의 단일 세션 레코드에 accessToken·refreshToken·만료 시각을 저장하고 기존 accessToken 키를 이전한다. 만료 직전/401에서 `/auth/user/refresh` 호출을 공유하며 토큰 쌍을 교체하고 원 요청을 한 번만 재시도한다. 무효 refreshToken의 401은 해당 세션을 정리하며 403·네트워크 실패는 세션을 보존한다. `/auth/user/logout`은 최신 refreshToken으로 현재 기기를 종료하며 원격 실패와 로컬 종료를 구분한다. 두 endpoint에는 Bearer를 보내지 않는다.
 
-`login(email,password)`, `googleLogin(googleIdToken)`, `naverLogin(naverAccessToken)`은 accessToken을 반환하고 TokenResponse의 expiresIn을 반영하여 세션을 저장합니다. `clearSession()`은 로컬 로그아웃입니다. 서버에는 토큰 갱신/로그아웃 endpoint가 없습니다.
+Web은 기존 localStorage accessToken을 유지한다. refreshToken은 현재 탭 메모리에만 두고 자동 갱신하지 않는다. 제품 지원 범위는 Android/iOS이며 Web export는 회귀 검사다. HttpOnly 쿠키 인증은 별도 서버 계약이 필요하다.
 
-## 화면
+## 모듈과 실제 연결 범위
 
-- `/features/auth/Login`: 이메일 로그인.
-- `/features/auth/EmailVerification` → `/features/auth/Signup`: 인증번호 발송 → 6자리 확인 → 일회용 인증 토큰을 이용한 가입. 인증번호 1분/재발송 60초/가입 토큰 유효기간을 처리합니다. 이메일이 바뀌면 인증 상태를 폐기합니다.
-- `/features/home/Home`: 게시글 CRUD, 댓글·대댓글, 좋아요/취소/개수. 작성 categoryId는 사용자 입력을 받아 전송하고 PATCH에는 넣지 않습니다. 실제 카테고리 메타데이터 API가 없으므로 이름을 추측하지 않습니다.
-- `/features/errands`, `/features/chat`, `/features/lost-found`: 준비 중 가상 페이지. 심부름 화면 구현은 `src/screens/ErrandsScreen.js`에 보관합니다.
-- 하단 메뉴: 대신해요·커뮤니티·채팅·분실물·마이페이지. `/features/my-page`에서 로그인·회원가입으로 이동합니다.
-- 관리자 화면과 진입 메뉴는 현재 앱에서 제거했습니다. 관리자 API 어댑터는 남아 있습니다.
+경로는 `src/services/api/` 아래를 기준으로 한다. 아래 operation 수의 합은 54다. 어댑터가 있다는 사실은 해당 제품 흐름 전체의 완성을 뜻하지 않는다.
 
-`/`은 저장된 세션의 만료를 확인하여 홈 또는 로그인으로 이동합니다. Web은 기존 localStorage, 네이티브는 SecureStore를 사용합니다. 서버에서 철회한 토큰은 첫 401 응답에서 정리됩니다. HttpOnly 쿠키 인증은 백엔드 후속 작업입니다.
+| 모듈                                     | operation 수 | 연결 범위                                                                                    |
+| ---------------------------------------- | -----------: | -------------------------------------------------------------------------------------------- |
+| `auth/auth.js`, `api.js`, `mypageApi.js` |           13 | 로그인·가입·이메일 확인/인증·Google/Naver 토큰 로그인·공개 설정·Naver 이동 URL·갱신·로그아웃 |
+| `community/communityApi.js`              |           15 | 게시글·댓글·답글 CRUD, 좋아요 추가/취소/개수                                                 |
+| `admin/adminApi.js`                      |            4 | 사용자 생성·이메일 조회·수정·삭제. 앱 운영자 화면은 권한 계약 대기                           |
+| `errand/errandApi.js`                    |            7 | 목록·내 요청·요청/수행 이력·상세·작성·수정·삭제                                              |
+| `mypageApi.js`                           |            4 | `/api/users/me` GET/PATCH, 비밀번호 변경, 포인트 거래 내역                                   |
+| `chat/chatApi.js`                        |            5 | 방 생성·참가자 추가·방 조회·내 방 목록·메시지 조회                                           |
+| `lostFound/lostFoundApi.js`              |            6 | 분실물/습득물 목록·상세·등록·수정·삭제·분류 조회                                             |
 
-회원가입 인증 토큰은 메모리에만 보관하며 URL·영구 저장소로 전달하지 않습니다. 새로고침하면 이메일 인증부터 다시 시작합니다. 서버 `expiresIn` 만료 시 다시 인증해야 합니다. 이름은 공백이 아닌 최대 30자, 비밀번호는 서버와 동일한 8~72자 및 문자 조합 조건을 검사합니다.
+### 본인 정보·포인트
 
-## 소셜 로그인 연결
+`CurrentUserProvider`가 검증된 `/api/users/me` 기본 정보를 공유한다. 닉네임 PATCH 응답을 공유 상태에 반영하며 저장 후 GET 실패를 저장 실패로 바꾸지 않는다. 캐시는 사용자 ID와 로그인 identity에 귀속한다. 프로필 전체를 route로 전달하지 않는다.
 
-Google/Naver 로그인 API 어댑터는 구현되어 있으나 로그인 화면의 공급자 SDK 버튼 및 앱별 공급자 설정은 포함하지 않습니다. Google Identity Services/SDK에서 얻은 **ID 토큰**을 `googleLogin`에, Naver Android/iOS SDK 액세스 토큰을 `naverLogin`에 전달합니다. 자체 이메일 가입 계정이 있어야 하며 서버는 미가입 계정에 404를 반환할 수 있습니다.
+현재 프로필 저장 계약은 name/nickname뿐이다. 아바타 식별값·자기소개·공개 프로필·정확한 잔액/통계는 추가 계약 대기다. 화면의 이름은 nickname이다. 거래 내역 일부를 더해 잔액을 만들거나 혼합 이력을 완료 수행 건수로 간주하지 않는다. 미확인 수치는 ‘—’다. 충전 체험 값은 계정별 시제품으로 실제 잔액과 분리한다.
 
-Naver 웹 전용 두 endpoint는 JSON 요청이 아니라 브라우저 이동입니다. `getNaverStartUrl()`로 `/auth/user/naver/start`에 이동하면 서버가 302와 상태 쿠키를 설정합니다. 공급자는 `/auth/user/naver/callback`에 code/state를 전달하며, 서버는 부모 창으로 결과를 전달하는 HTML을 반환합니다. `getNaverCallbackUrl({code,state,error})`는 이 URL을 구성합니다. 이 helper로 임의 state를 만들어 인증을 우회하지 않습니다. 실제 팝업 메시지 형식은 Swagger에 정의되지 않아 추측한 메시지 핸들러를 넣지 않았습니다.
+### 심부름
 
-## CSV와의 차이
+목록은 배열/페이지를 검증하고 `content`, `number`, `totalPages`를 보존한다. 작성·수정은 categoryId/title/content/price만 전송하며 requesterId를 보내지 않는다. JWT 사용자와 requesterId/performerId를 비교해 본인 역할을 표시한다. 상태를 모르면 모집 중으로 바꾸지 않는다.
 
-첨부 CSV의 `/auth/user/test`, `/auth/admin/add`, `/search/{userId}`, `PUT /update/{userId}`, `/delete/{userId}`는 현재 Swagger에 없습니다. 대신 `/auth/user/check-email`, `/auth/admin/users`, `/auth/admin/users/{email}`과 PATCH를 사용합니다.
+신청·선정·보상 확보·완료 요청/확정·48시간 운영자 이관·취소/정산·사진·장소는 추가 계약 대기다. 기존 작성 categoryId 1은 메타데이터 확인이 필요하다. 앱의 P 표시와 서버 문서의 원 단위도 일치시켜야 한다. [정산 정책](superpowers/specs/2026-11-07-errand-points-design.md)을 참고한다.
 
-## 검증
+### 채팅
 
-`npm run test:api`는 Swagger snapshot의 36개 operation 전체가 서비스 함수 또는 웹 이동 URL에 연결되는지 검증합니다. HTTP 메서드, 경로, query 인코딩, 인증 헤더, 필수·추가 요청 필드, 빈 응답, 오류 상태, 세션 만료를 확인합니다. `npm run lint` 및 `npx expo export --platform all`로 정적 분석/Android·iOS·웹 번들을 확인합니다.
+실제 경로는 `/api/chat/rooms`, `/api/chat/rooms/{chatRoomId}`, `/participants`, `/messages`, `/api/chat/rooms/my`다. 목록·방·메시지를 서버에서 읽고 화면 활성/전경에서만 새로고침한다. 이동 인자는 방 ID만 사용한다. 방 이름을 상대 닉네임으로 해석하거나 participants/username을 본인 ID로 추정하지 않는다. 최근 메시지·안 읽음·읽음 시각도 합성하지 않는다.
 
-계약 테스트는 mock HTTP 응답을 사용합니다. 실제 계정의 인증/CRUD 및 공급자 SDK/메일 수신/관리자 권한은 실서버에서 별도로 검증해야 합니다.
+송신·실시간·ACK·본인 식별·선정 전 1:1 방 재사용·사진 계약은 미확인이다. `/conversations`나 추정 POST 메시지 경로를 호출하지 않으며 송신 UI는 준비 중으로 표시한다. 방 생성/참가자 추가 어댑터는 계약 테스트되지만 일반 사용자 직접 매칭 UI는 아직 연결하지 않았다.
 
-## API 목록
+### 분실물
 
-| 메서드 | 경로                                                               | 모듈/처리                                                     |
-| ------ | ------------------------------------------------------------------ | ------------------------------------------------------------- |
-| GET    | `/community/posts`                                                 | `src/services/api/communityApi.js`                            |
-| POST   | `/community/posts`                                                 | `src/services/api/communityApi.js`                            |
-| POST   | `/community/posts/{postId}/likes`                                  | `src/services/api/communityApi.js`                            |
-| DELETE | `/community/posts/{postId}/likes`                                  | `src/services/api/communityApi.js`                            |
-| GET    | `/community/posts/{postId}/comments`                               | `src/services/api/communityApi.js`                            |
-| POST   | `/community/posts/{postId}/comments`                               | `src/services/api/communityApi.js`                            |
-| GET    | `/community/posts/{postId}/comments/{commentId}/replies`           | `src/services/api/communityApi.js`                            |
-| POST   | `/community/posts/{postId}/comments/{commentId}/replies`           | `src/services/api/communityApi.js`                            |
-| POST   | `/auth/user/signup`                                                | `src/services/api/auth.js`                                    |
-| POST   | `/auth/user/naver-login`                                           | `src/services/api/auth.js`                                    |
-| POST   | `/auth/user/login`                                                 | `src/services/api/auth.js`                                    |
-| POST   | `/auth/user/google-login`                                          | `src/services/api/auth.js`                                    |
-| POST   | `/auth/user/email-verification/send`                               | `src/services/api/auth.js`                                    |
-| POST   | `/auth/user/email-verification/confirm`                            | `src/services/api/auth.js`                                    |
-| POST   | `/auth/admin/users`                                                | `src/services/api/adminApi.js`                                |
-| GET    | `/api/errands`                                                     | `src/services/api/errandApi.js`                               |
-| POST   | `/api/errands`                                                     | `src/services/api/errandApi.js`                               |
-| DELETE | `/community/posts/{postId}/comments/{commentId}`                   | `src/services/api/communityApi.js`                            |
-| PATCH  | `/community/posts/{postId}/comments/{commentId}`                   | `src/services/api/communityApi.js`                            |
-| GET    | `/community/posts/{id}`                                            | `src/services/api/communityApi.js`                            |
-| DELETE | `/community/posts/{id}`                                            | `src/services/api/communityApi.js`                            |
-| PATCH  | `/community/posts/{id}`                                            | `src/services/api/communityApi.js`                            |
-| GET    | `/auth/admin/users/{email}`                                        | `src/services/api/adminApi.js`                                |
-| DELETE | `/auth/admin/users/{email}`                                        | `src/services/api/adminApi.js`                                |
-| PATCH  | `/auth/admin/users/{email}`                                        | `src/services/api/adminApi.js`                                |
-| GET    | `/api/errands/{errandId}`                                          | `src/services/api/errandApi.js`                               |
-| DELETE | `/api/errands/{errandId}`                                          | `src/services/api/errandApi.js`                               |
-| PATCH  | `/api/errands/{errandId}`                                          | `src/services/api/errandApi.js`                               |
-| GET    | `/community/posts/{postId}/likes/count`                            | `src/services/api/communityApi.js`                            |
-| GET    | `/auth/user/naver/start`                                           | `src/services/api/auth.js · getNaverStartUrl (브라우저 이동)` |
-| GET    | `/auth/user/naver/config`                                          | `src/services/api/auth.js`                                    |
-| GET    | `/auth/user/naver/callback`                                        | `src/services/api/auth.js · getNaverCallbackUrl (HTML 콜백)`  |
-| GET    | `/auth/user/google-config`                                         | `src/services/api/auth.js`                                    |
-| GET    | `/auth/user/check-email`                                           | `src/services/api/auth.js`                                    |
-| GET    | `/api/errands/me`                                                  | `src/services/api/errandApi.js`                               |
-| DELETE | `/community/posts/{postId}/comments/{commentId}/replies/{replyId}` | `src/services/api/communityApi.js`                            |
+`/lost/items` 계열의 실제 분류 조회와 텍스트 CRUD를 연결한다. 필수 type/categoryId/title/content/location/occurredDate를 보내고 실제 달력 날짜·시간·길이를 검사한다. PATCH도 문서의 필수 필드를 모두 보낸다. 본인 작성 여부와 서버 권한 오류를 구분하고 삭제 성공 후에만 화면을 이동한다. 실패한 입력과 같은 편집 화면의 미저장 입력을 보존한다.
+
+사진·직접 문의 방·완료 상태 변경은 계약 대기다. LOST/FOUND와 서버 상태를 표시하되 임의 완료 요청을 보내지 않는다. 포인트를 사용하거나 지급하지 않는다. 선택 시간 비우기의 서버 의미는 확인이 필요하다.
+
+## 화면과 소셜 로그인
+
+실제 라우트는 `src/routes/routes.js`를 기준으로 한다. 인증 화면은 `/features/auth/Login`, `/features/auth/EmailVerification`, `/features/auth/Signup`이다. 이메일이 바뀌거나 화면을 떠나면 늦은 인증 응답을 무시한다. 가입 인증 토큰은 메모리에만 보관하며 URL·영구 저장소에 넣지 않는다.
+
+기능 탭은 `/features/(tabs)/home/Home`, `/features/(tabs)/errands`, `/features/(tabs)/chat`, `/features/(tabs)/lost-found`, `/features/(tabs)/mypage`다. 심부름 상세는 ID로 열고, 채팅방은 `/chat`, 분실물 상세/작성은 `/features/lost-found/detail`, `/features/lost-found/write`다. 보호 화면은 본인 정보 복원·오류·재시도를 구분한다.
+
+소셜 공급자 SDK 버튼은 연결하지 않았다. `googleLogin`에는 공급자의 ID 토큰을, `naverLogin`에는 공급자의 access token을 전달한다. Naver `/start`와 `/callback`은 JSON API가 아니라 브라우저 이동/HTML 콜백이며 URL helper로 검사한다. 미확인 팝업 메시지 형식이나 state를 추측해 인증하지 않는다. 모바일 공급자 연결은 별도 검증이 필요하다.
+
+## 검증의 범위
+
+`npm run test:api`는 전체 snapshot의 메서드·경로 집합과 실제 호출한 서비스/이동 URL 집합을 비교한다. 고정 operation 수나 건너뛰는 allowlist가 없으며, 현재 54개 전체를 검사한다. 요청 인증·필수/추가 JSON 필드·query 인코딩·빈 응답·오류와 세션 호환 회귀도 검사한다. 기능별 fragment는 별도 상세 테스트에서 사용한다.
+
+이 검사는 mock HTTP 응답을 사용한다. 모든 응답 스키마나 실서버 권한·원자성까지 검증한 것은 아니다. `npm run lint -- --no-cache`, Jest, Expo SDK 호환성, 전체 export는 [현재 검사 기록](development-progress.md)을 확인한다. 실계정·메일·네이티브 바이너리·푸시·서버 정산은 별도 통합 검증이 필요하다.
