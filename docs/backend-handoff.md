@@ -2,6 +2,8 @@
 
 2026-11-07 기준. 앱 저장소에서 서버 코드를 수정하지 않는다. 아래 내용은 구현·계약 확인 요청이며, Swagger에 없는 기능을 서버에 없다고 단정하지 않는다.
 
+2026-11-08 재조회에서도 전체 명세가 같은 54개 operation으로 유지됐다.
+
 현재 확인한 문서: https://haazy-aws.duckdns.org/swagger-ui/index.html 및 `/v3/api-docs/haazy`의 54개 operation. 추가되는 API는 경로·요청·응답·권한·실패 코드·페이지 규칙을 OpenAPI에 함께 반영해 주세요.
 
 ## 우선 연결할 계약
