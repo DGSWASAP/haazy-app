@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { getMyProfile, updateProfile } from "../services/api/mypageApi";
+import { changePassword, getMyProfile, updateProfile } from "../services/api/mypageApi";
 import { getSession, subscribeSession } from "../services/session";
 import {
   clearCachedUserStats,
@@ -99,6 +99,22 @@ export function CurrentUserProvider({ children }) {
     setState(previous => ({ ...previous, previewPointsDelta: delta }));
   }, []);
 
+  const changeCurrentPassword = useCallback(async changes => {
+    const owner = verified.current;
+    const snapshot = await getSession();
+    if (
+      !active.current ||
+      !owner ||
+      verified.current?.identityRevision !== owner.identityRevision ||
+      snapshot?.identityRevision !== owner.identityRevision
+    )
+      throw new Error("로그인 정보를 다시 확인해주세요.");
+    await changePassword(changes, snapshot.accessToken);
+    const latest = await getSession();
+    if (!active.current || latest?.identityRevision !== owner.identityRevision)
+      throw new Error("로그인 세션이 변경되었습니다. 다시 확인해주세요.");
+  }, []);
+
   // shortcut: 잔액·완료 건수 API 계약 확정 전에는 캐시나 거래 합계로 실제 수치를 추정하지 않는다.
   const refreshStats = useCallback(async () => unavailableStats, []);
   return (
@@ -110,6 +126,7 @@ export function CurrentUserProvider({ children }) {
         refreshStats,
         updatePreviewPoints,
         saveProfile,
+        changeCurrentPassword,
       }}
     >
       {children}

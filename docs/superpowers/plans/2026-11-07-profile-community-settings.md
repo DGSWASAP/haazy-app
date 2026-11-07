@@ -97,6 +97,7 @@ expect(displayedVersion).toBe(expoConfig.version);
 expect(restoredSettings).toEqual(serverSettings);
 ```
 
+- [x] 기존 비밀번호 변경 계약은 서버 추가 없이 보완한다. `changeCurrentPassword`가 검증된 로그인 identity에 요청을 고정하며 토큰 회전은 허용한다. UI는 동시 제출·미확정 닫기/입력 교체·화면 종료 후 알림을 차단한다. API가 기존 공통 정규식과 길이·UTF-8 72바이트를 검증한다. 비밀번호 재설정은 추가하지 않는다. `settings-password`, `current-user`, `mypage-api`의 실패 재현 후 통과로 증명한다.
 - [ ] 실제 약관·개인정보·공지 URL을 제공받아 기존 WebBrowser/Linking으로 연다. 네트워크 실패·미등록 경로는 안내하고 실제 문서가 있는 것처럼 문구만 표시하지 않는다.
 - [ ] 문의 API 접수 ID 확인 후 성공을 표시한다. N1 수신 설정과 W2 탈퇴를 연결하고 관리자 진입은 A3 권한을 사용한다. G6 콘텐츠·접수 계약 없이는 접수 성공을 합성하지 않는다.
 - [ ] 전체 검사 후 `feat: 설정과 서비스 안내 실기능 연결`로 커밋한다.

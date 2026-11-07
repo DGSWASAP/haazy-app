@@ -228,3 +228,36 @@ test("point_history_page_preserves_server_pagination_and_never_sums_balance", as
     totalPages: 1,
   });
 });
+
+test("password_change_validates_published_policy_and_utf8_bytes_before_http", async () => {
+  const request = jest.fn(async () => null);
+  const api = createLoader({ "./api": { request } })("src/services/api/mypageApi.js");
+  const invalid = [
+    null,
+    undefined,
+    "short1!",
+    "a".repeat(73) + "1!",
+    "NoDigits!!",
+    "NoSymbols12",
+    "Ab1!" + "한".repeat(23),
+    "Ab1!\ud800abcd",
+  ];
+  for (const newPassword of invalid) {
+    await expect(async () =>
+      api.changePassword({ currentPassword: "OldPass1!", newPassword }, "token")
+    ).rejects.toThrow();
+  }
+  for (const currentPassword of [undefined, "", "a".repeat(73)]) {
+    await expect(async () =>
+      api.changePassword({ currentPassword, newPassword: "NewPass2!" }, "token")
+    ).rejects.toThrow();
+  }
+  expect(request).not.toHaveBeenCalled();
+  const fields = { currentPassword: " Current1! ", newPassword: "Ab1!" + "한".repeat(22) + "aa" };
+  await api.changePassword(fields, "token");
+  expect(request.mock.calls[0]).toEqual([
+    "/api/users/me/password",
+    "token",
+    { method: "PATCH", body: fields },
+  ]);
+});
