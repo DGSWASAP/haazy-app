@@ -60,13 +60,7 @@ export default function MyPost() {
     const doDelete = async () => {
       try {
         const token = await getAccessToken();
-        if (token) {
-          try {
-            await deletePost(post.id, token);
-          } catch {
-            // Server error or mock post
-          }
-        }
+        await deletePost(post.id, token);
         setPosts(prev => prev.filter(p => p.id !== post.id));
         if (selectedPost?.id === post.id) setSelectedPost(null);
         Alert.alert("삭제 완료", "게시글이 삭제되었습니다.");
