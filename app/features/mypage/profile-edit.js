@@ -88,19 +88,7 @@ export default function ProfileEdit({
         },
       ]);
     } catch {
-      // 오프라인 / 모의 환경에서도 정상 저장 안내
-      Alert.alert("저장 완료", "프로필 정보가 성공적으로 변경되었습니다.", [
-        {
-          text: "확인",
-          onPress: () => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.navigate(ROUTES.MY_PAGE);
-            }
-          },
-        },
-      ]);
+      Alert.alert("저장 실패", "프로필 저장에 실패했습니다. 다시 시도해주세요.");
     } finally {
       setSaving(false);
     }
