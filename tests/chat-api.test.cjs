@@ -1,15 +1,9 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
+const contract = require("./fixtures/contracts/chat.openapi.json");
 
-class MockFormData {
-  parts = [];
-  append(name, value) {
-    this.parts.push([name, value]);
-  }
-}
-
-function harness(token = "signed-in-token", status = 200) {
+function harness(token = "signed-in-token", status = 200, env = {}) {
   const calls = [];
   const clearedSessions = [];
   let payload = [];
@@ -17,15 +11,22 @@ function harness(token = "signed-in-token", status = 200) {
     {
       "../session": {
         getSession: async () =>
-          token ? { accessToken: token, refreshToken: null, expiresAt: null, revision: 1 } : null,
+          token
+            ? {
+                accessToken: token,
+                refreshToken: null,
+                expiresAt: null,
+                revision: 1,
+                identityRevision: 1,
+              }
+            : null,
         clearSessionIfCurrent: async revision => {
           if (revision === 1) clearedSessions.push(token);
         },
       },
     },
     {
-      process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://backend.example.com" } },
-      FormData: MockFormData,
+      process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://backend.example.com", ...env } },
       fetch: async (url, options) => {
         calls.push({ url, options });
         return {
@@ -47,46 +48,95 @@ function harness(token = "signed-in-token", status = 200) {
   };
 }
 
-test("chat list, message loading and text sending use the saved Bearer token", async () => {
+const room = {
+  id: 15,
+  name: "문의방",
+  participants: ["opaque-a", "opaque-b"],
+  createdAt: "2026-11-07T00:00:00Z",
+};
+const message = {
+  id: 42,
+  chatRoomId: 15,
+  username: "opaque-a",
+  content: "안녕하세요",
+  createdAt: "2026-11-07T00:01:00Z",
+};
+
+test("all_five_published_chat_REST_operations_use_actual_paths_and_fields", async () => {
   const h = harness();
-  await h.api.fetchConversations();
-  await h.api.fetchChatMessages({ conversationId: "room/1" });
-  h.reply({ id: "message-1", text: "hello", from: "user" });
-  await h.api.createChatMessage({
-    conversationId: "room/1",
-    message: { text: "hello", createdAt: "2026-10-27T00:00:00Z" },
-  });
-  assert.equal(h.calls.length, 3);
+  h.reply([room]);
+  const rooms = await h.api.fetchConversations();
+  assert.equal(rooms[0].id, "15");
+  assert.equal(rooms[0].name, "문의방");
+  assert.equal(rooms[0].avatar, null);
+  assert.equal(rooms[0].unread, null);
+  h.reply(room);
+  await h.api.getChatRoom(15);
+  await h.api.createChatRoom({ name: "문의방", participants: ["opaque-a", "opaque-b"] });
+  await h.api.addChatParticipant(15, { username: "opaque-c" });
+  h.reply([message]);
+  const messages = await h.api.fetchChatMessages({ conversationId: "15" });
+  assert.equal(messages[0].text, "안녕하세요");
+  assert.equal(messages[0].id, "42");
+  assert.equal(messages[0].senderUsername, "opaque-a");
+  assert.equal(messages[0].from, "unknown");
+  assert.equal(messages[0].readAt, null);
+  const operations = h.calls.map(
+    ({ url, options }) => `${options.method} ${new URL(url).pathname}`
+  );
+  assert.deepEqual(operations, [
+    "GET /api/chat/rooms/my",
+    "GET /api/chat/rooms/15",
+    "POST /api/chat/rooms",
+    "POST /api/chat/rooms/15/participants",
+    "GET /api/chat/rooms/15/messages",
+  ]);
+  const expected = Object.entries(contract.paths).flatMap(([path, methods]) =>
+    Object.keys(methods).map(
+      method => `${method.toUpperCase()} ${path.replace("{chatRoomId}", "15")}`
+    )
+  );
+  assert.deepEqual([...operations].sort(), expected.sort());
   for (const call of h.calls)
     assert.equal(call.options.headers.Authorization, "Bearer signed-in-token");
-  assert.equal(h.calls[1].url, "https://backend.example.com/conversations/room%2F1/messages");
-  assert.equal(h.calls[2].options.headers["Content-Type"], "application/json");
   assert.deepEqual(JSON.parse(h.calls[2].options.body), {
-    text: "hello",
-    createdAt: "2026-10-27T00:00:00Z",
+    name: "문의방",
+    participants: ["opaque-a", "opaque-b"],
   });
+  assert.deepEqual(JSON.parse(h.calls[3].options.body), { username: "opaque-c" });
 });
 
-test("photo messages keep the multipart body and let the runtime set its boundary", async () => {
+test("unconfirmed_send_protocol_never_posts_to_guessed_message_path", async () => {
   const h = harness();
-  h.reply({ id: "photo-1", from: "user" });
-  await h.api.createChatMessage({
-    conversationId: "room-1",
-    message: {
-      text: "photo",
-      createdAt: "2026-10-27T00:00:00Z",
-      attachment: { uri: "file:///photo.jpg", name: "photo.jpg", mimeType: "image/jpeg" },
-    },
-  });
-  const { options } = h.calls[0];
-  assert.equal(options.headers.Authorization, "Bearer signed-in-token");
-  assert.equal(options.headers["Content-Type"], undefined);
-  assert.ok(options.body instanceof MockFormData);
-  assert.deepEqual(JSON.parse(JSON.stringify(options.body.parts)), [
-    ["text", "photo"],
-    ["createdAt", "2026-10-27T00:00:00Z"],
-    ["image", { uri: "file:///photo.jpg", name: "photo.jpg", type: "image/jpeg" }],
-  ]);
+  await assert.rejects(
+    () => h.api.createChatMessage({ conversationId: "15", message: { text: "hello" } }),
+    /준비 중/
+  );
+  assert.equal(h.calls.length, 0);
+});
+
+test("chat_malformed_or_cross_room_messages_are_not_silently_mapped", async () => {
+  const h = harness();
+  h.reply({});
+  await assert.rejects(() => h.api.fetchConversations());
+  h.reply([{ ...message, chatRoomId: 99 }]);
+  await assert.rejects(() => h.api.fetchChatMessages({ conversationId: "15" }));
+  h.reply([{ ...message, id: undefined }]);
+  await assert.rejects(() => h.api.fetchChatMessages({ conversationId: "15" }));
+  const before = h.calls.length;
+  await assert.rejects(() => h.api.fetchChatMessages({ conversationId: "room/1" }));
+  assert.equal(h.calls.length, before);
+});
+
+test("legacy_mock_flag_never_invents_rooms_and_invalid_members_stop_before_request", async () => {
+  const h = harness("token", 200, { EXPO_PUBLIC_USE_MOCK_API: "true" });
+  h.reply([]);
+  assert.equal((await h.api.fetchConversations()).length, 0);
+  assert.equal(h.calls.length, 1);
+  await assert.rejects(() => h.api.createChatRoom({ name: "방", participants: ["a", "a"] }));
+  await assert.rejects(() => h.api.createChatRoom({ name: "가".repeat(101) }));
+  await assert.rejects(() => h.api.getChatRoom(Number.MAX_SAFE_INTEGER + 1));
+  assert.equal(h.calls.length, 1);
 });
 
 test("chat requests without a session stop before contacting the server", async () => {
