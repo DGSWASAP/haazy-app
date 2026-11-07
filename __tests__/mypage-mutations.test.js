@@ -138,3 +138,107 @@ test.each([true, false])(
     else expect(router.navigate).toHaveBeenCalledWith(load("src/routes/routes.js").ROUTES.MY_PAGE);
   }
 );
+
+async function mountMyPosts(deletePost, options) {
+  const harness = screenLoader(
+    {
+      "@services/api/mypageApi": {
+        getMyPosts: async () => [
+          { id: "post-1", title: "첫 번째 글", body: "첫 본문", category: "일상" },
+          { id: "post-2", title: "두 번째 글", body: "둘째 본문", category: "일상" },
+        ],
+      },
+      "@services/api/community/communityApi": { deletePost },
+    },
+    options
+  );
+  const MyPost = harness.load("app/features/mypage/mypost.js").default;
+  let renderer;
+  await act(async () => {
+    renderer = create(React.createElement(MyPost));
+  });
+  mounted.push(renderer);
+  await act(async () => {
+    renderer.root
+      .findAllByType("Pressable")
+      .find(node => node.findAllByType("Text").some(text => text.props.children === "첫 번째 글"))
+      .props.onPress();
+  });
+  return { ...harness, renderer };
+}
+
+const postIds = renderer => renderer.root.findByType("FlatList").props.data.map(post => post.id);
+const deleteButton = renderer =>
+  renderer.root.findAllByProps({ accessibilityLabel: "게시글 삭제" })[0];
+const confirmDeletion = alerts =>
+  alerts.mock.calls
+    .at(-1)[2]
+    .find(button => button.text === "삭제")
+    .onPress();
+
+test.each([401, 403])("post_delete_rejection_keeps_row_and_selection (%s)", async status => {
+  const { renderer, alerts } = await mountMyPosts(async () => {
+    throw Object.assign(new Error("인증 실패"), { status });
+  });
+  await act(async () => {
+    deleteButton(renderer).props.onPress();
+    await confirmDeletion(alerts);
+  });
+  expect(postIds(renderer)).toEqual(["post-1", "post-2"]);
+  expect(renderer.root.findByType("Modal").props.visible).toBe(true);
+  expect(alerts).toHaveBeenCalledWith("오류", "게시글 삭제에 실패했습니다.");
+  expect(alerts.mock.calls.some(([title]) => title === "삭제 완료")).toBe(false);
+});
+
+test("post_delete_without_session_keeps_row", async () => {
+  const { renderer, alerts } = await mountMyPosts(
+    async () => {
+      throw new Error("로그인 필요");
+    },
+    { token: null }
+  );
+  await act(async () => {
+    deleteButton(renderer).props.onPress();
+    await confirmDeletion(alerts);
+  });
+  expect(postIds(renderer)).toEqual(["post-1", "post-2"]);
+  expect(renderer.root.findByType("Modal").props.visible).toBe(true);
+  expect(alerts.mock.calls.some(([title]) => title === "삭제 완료")).toBe(false);
+});
+
+test("post_delete_pending_then_204_removes_only_target", async () => {
+  let finish;
+  const pending = new Promise(resolve => {
+    finish = resolve;
+  });
+  const { renderer, alerts } = await mountMyPosts(() => pending);
+  let deleting;
+  await act(async () => {
+    deleteButton(renderer).props.onPress();
+    deleting = confirmDeletion(alerts);
+  });
+  expect(postIds(renderer)).toEqual(["post-1", "post-2"]);
+  expect(alerts.mock.calls.some(([title]) => title === "삭제 완료")).toBe(false);
+  await act(async () => {
+    finish();
+    await deleting;
+  });
+  expect(postIds(renderer)).toEqual(["post-2"]);
+  expect(renderer.root.findByType("Modal").props.visible).toBe(false);
+  expect(alerts).toHaveBeenCalledWith("삭제 완료", "게시글이 삭제되었습니다.");
+});
+
+test.each(["ios", "web"])("post_delete_cancelled_does_not_request (%s)", async platform => {
+  const deletePost = jest.fn();
+  const { renderer, alerts } = await mountMyPosts(deletePost, { platform, confirm: () => false });
+  await act(async () => {
+    deleteButton(renderer).props.onPress();
+    if (platform !== "web")
+      alerts.mock.calls
+        .at(-1)[2]
+        .find(button => button.text === "취소")
+        .onPress?.();
+  });
+  expect(deletePost).not.toHaveBeenCalled();
+  expect(postIds(renderer)).toEqual(["post-1", "post-2"]);
+});
