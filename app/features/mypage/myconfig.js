@@ -7,9 +7,9 @@ import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { getSession } from "@services/session";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import Constants from "expo-constants";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -37,7 +37,16 @@ export default function MyConfig() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
   const pendingPassword = useRef(false),
-    active = useRef(false);
+    active = useRef(false),
+    focusedView = useRef(null);
+  useFocusEffect(
+    useCallback(() => {
+      focusedView.current = {};
+      return () => {
+        focusedView.current = null;
+      };
+    }, [])
+  );
   useEffect(() => {
     active.current = true;
     return () => {
@@ -50,7 +59,10 @@ export default function MyConfig() {
 
   // 로그아웃 처리 (POST /auth/user/logout)
   const handleLogout = () => {
+    const view = focusedView.current;
+    if (!active.current || !view) return;
     const doLogout = async () => {
+      if (!active.current || focusedView.current !== view) return;
       try {
         const result = await logoutCurrentSession();
         if (!result.localCleared || (await getSession())) return;
@@ -80,7 +92,9 @@ export default function MyConfig() {
 
   // 비밀번호 변경 제출 (PATCH /api/users/me/password)
   const handleChangePassword = async () => {
-    if (pendingPassword.current || !active.current) return;
+    const view = focusedView.current;
+    const current = () => active.current && view !== null && focusedView.current === view;
+    if (pendingPassword.current || !current()) return;
     if (!currentPassword) {
       Alert.alert("알림", "현재 비밀번호를 입력해주세요.");
       return;
@@ -105,9 +119,9 @@ export default function MyConfig() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      Alert.alert("완료", "비밀번호가 성공적으로 변경되었습니다.");
+      if (current()) Alert.alert("완료", "비밀번호가 성공적으로 변경되었습니다.");
     } catch (err) {
-      if (!active.current) return;
+      if (!current()) return;
       const message =
         err?.status === 400
           ? "현재 비밀번호가 일치하지 않거나 새 비밀번호 정책에 맞지 않습니다."

@@ -29,7 +29,10 @@ async function screen(check) {
       Ionicons: "Ionicons",
       MaterialCommunityIcons: "MaterialCommunityIcons",
     },
-    "expo-router": { useRouter: () => ({}) },
+    "expo-router": {
+      useRouter: () => ({}),
+      useFocusEffect: callback => React.useEffect(callback, [callback]),
+    },
     "expo-constants": { expoConfig: { version: "2.3.4" } },
     "@/providers/CurrentUserProvider": {
       useCurrentUser: () => ({ profile: { id: 1, nickname: "별명", email: "me@example.com" } }),

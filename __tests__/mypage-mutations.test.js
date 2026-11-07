@@ -10,6 +10,7 @@ afterEach(async () => {
 });
 
 function screenLoader(apiMocks, { token = "token-a", platform = "ios", confirm } = {}) {
+  let focused = true;
   const alerts = jest.fn();
   const router = { back: jest.fn(), navigate: jest.fn(), canGoBack: () => true };
   const load = createLoader(
@@ -42,7 +43,8 @@ function screenLoader(apiMocks, { token = "token-a", platform = "ios", confirm }
       },
       "expo-router": {
         useRouter: () => router,
-        useFocusEffect: callback => React.useEffect(callback, [callback]),
+        useFocusEffect: callback =>
+          React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       },
       "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
@@ -51,7 +53,14 @@ function screenLoader(apiMocks, { token = "token-a", platform = "ios", confirm }
     },
     { window: { confirm } }
   );
-  return { load, alerts, router };
+  return {
+    load,
+    alerts,
+    router,
+    setFocused: value => {
+      focused = value;
+    },
+  };
 }
 
 async function mountProfileEditor(updateProfile, profileOverride = {}) {
@@ -87,7 +96,16 @@ async function mountProfileEditor(updateProfile, profileOverride = {}) {
     renderer = create(React.createElement(ProfileEdit, { initialBio: "기존 소개" }));
   });
   mounted.push(renderer);
-  return { ...harness, renderer };
+  return {
+    ...harness,
+    renderer,
+    async focus(value) {
+      harness.setFocused(value);
+      await act(async () =>
+        renderer.update(React.createElement(ProfileEdit, { initialBio: "기존 소개" }))
+      );
+    },
+  };
 }
 
 test("profile_nickname_save_uses_shared_identity_without_validating_hidden_name", async () => {
@@ -211,6 +229,43 @@ test("profile_old_success_confirmation_cannot_navigate_after_unmount", async () 
   const confirm = alerts.mock.calls.at(-1)[2].find(button => button.text === "확인");
   await act(async () => renderer.unmount());
   mounted.splice(mounted.indexOf(renderer), 1);
+  await act(async () => confirm.onPress());
+  expect(router.back).not.toHaveBeenCalled();
+  expect(router.navigate).not.toHaveBeenCalled();
+});
+
+test.each(["success", "failure"])(
+  "profile_blur_refocus_invalidates_pending_notice_but_releases_save (%s)",
+  async outcome => {
+    let resolve, reject;
+    const pending = new Promise((a, b) => {
+      resolve = a;
+      reject = b;
+    });
+    const { renderer, alerts, router, focus } = await mountProfileEditor(() => pending);
+    let saving;
+    await act(async () => {
+      saving = saveButton(renderer).props.onPress();
+    });
+    await focus(false);
+    await focus(true);
+    await act(async () => {
+      if (outcome === "success") resolve({});
+      else reject(new Error("offline"));
+      await saving;
+    });
+    expect(alerts).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+    expect(saveButton(renderer).props.disabled).toBe(false);
+    expect(renderer.root.findByProps({ placeholder: "닉네임 입력" }).props.editable).toBe(true);
+  }
+);
+test("profile_confirmation_from_previous_focus_cannot_navigate_on_refocus", async () => {
+  const { renderer, alerts, router, focus } = await mountProfileEditor(async () => ({}));
+  await act(async () => saveButton(renderer).props.onPress());
+  const confirm = alerts.mock.calls.at(-1)[2].find(button => button.text === "확인");
+  await focus(false);
+  await focus(true);
   await act(async () => confirm.onPress());
   expect(router.back).not.toHaveBeenCalled();
   expect(router.navigate).not.toHaveBeenCalled();
