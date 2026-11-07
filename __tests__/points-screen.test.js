@@ -1,0 +1,125 @@
+const React = require("react");
+const { act, create } = require("react-test-renderer");
+const createLoader = require("../tests/helpers/load-module.cjs");
+global.IS_REACT_ACT_ENVIRONMENT = true;
+const tx = id => ({
+  id: String(id),
+  title: `거래 ${id}`,
+  type: "earn",
+  amount: 100,
+  balance: null,
+  date: "서버 시각",
+});
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((a, b) => {
+    resolve = a;
+    reject = b;
+  });
+  return { promise, resolve, reject };
+};
+
+async function screen(check) {
+  const requests = [];
+  let owner = 1;
+  const load = createLoader({
+    "react-native": {
+      ...Object.fromEntries(
+        ["View", "Text", "TextInput", "Pressable", "Modal", "ActivityIndicator"].map(type => [
+          type,
+          type,
+        ])
+      ),
+      StyleSheet: { create: x => x },
+      Platform: { OS: "ios" },
+      Alert: { alert: jest.fn() },
+      FlatList: props =>
+        React.createElement(
+          "FlatList",
+          props,
+          props.ListHeaderComponent,
+          props.ListFooterComponent
+        ),
+    },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
+    "@expo/vector-icons": {
+      Ionicons: "Ionicons",
+      MaterialCommunityIcons: "MaterialCommunityIcons",
+    },
+    "expo-router": {
+      useRouter: () => ({}),
+      useFocusEffect: callback => React.useEffect(callback, [callback]),
+    },
+    "@/providers/CurrentUserProvider": {
+      useCurrentUser: () => ({
+        profile: { id: owner },
+        stats: { points: null },
+        previewPointsDelta: 0,
+        updatePreviewPoints: jest.fn(),
+      }),
+    },
+    "@services/api/mypageApi": {
+      listMyPointTransactions: (options, token, signal) => {
+        const result = deferred();
+        requests.push({ ...result, options, signal });
+        return result.promise;
+      },
+    },
+  });
+  const MyPoint = load("app/features/mypage/mypoint.js").default;
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(React.createElement(MyPoint));
+    });
+    await check({
+      requests,
+      root: () => tree.root,
+      list: () => tree.root.findByType("FlatList"),
+      switchOwner: async () => {
+        owner = 2;
+        await act(async () => tree.update(React.createElement(MyPoint)));
+      },
+    });
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+}
+
+test("page_two_appends_once_and_deduplicates_repeated_server_rows", () =>
+  screen(async ({ requests, root, list }) => {
+    await act(async () => requests[0].resolve({ content: [tx(1)], number: 0, totalPages: 2 }));
+    const more = root().findByProps({ accessibilityLabel: "포인트 내역 더 보기" });
+    await act(async () => {
+      more.props.onPress();
+      more.props.onPress();
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[1].options.page).toBe(1);
+    await act(async () =>
+      requests[1].resolve({ content: [tx(1), tx(2)], number: 1, totalPages: 2 })
+    );
+    expect(list().props.data.map(x => x.id)).toEqual(["1", "2"]);
+    expect(root().findAllByProps({ accessibilityLabel: "포인트 내역 더 보기" })).toHaveLength(0);
+  }));
+test("failed_next_page_retains_rows_and_retries_that_page", () =>
+  screen(async ({ requests, root, list }) => {
+    await act(async () => requests[0].resolve({ content: [tx(1)], number: 0, totalPages: 2 }));
+    await act(async () => {
+      root().findByProps({ accessibilityLabel: "포인트 내역 더 보기" }).props.onPress();
+    });
+    await act(async () => requests[1].reject(new Error("offline")));
+    expect(list().props.data.map(x => x.id)).toEqual(["1"]);
+    await act(async () => {
+      root().findByProps({ accessibilityLabel: "포인트 내역 다시 시도" }).props.onPress();
+    });
+    expect(requests[2].options.page).toBe(1);
+  }));
+test("old_accounts_pending_history_is_aborted_and_cannot_appear_for_new_owner", () =>
+  screen(async ({ requests, list, switchOwner }) => {
+    await switchOwner();
+    expect(requests[0].signal.aborted).toBe(true);
+    await act(async () => requests[1].resolve({ content: [tx(2)], number: 0, totalPages: 1 }));
+    await act(async () => requests[0].resolve({ content: [tx(1)], number: 0, totalPages: 1 }));
+    expect(list().props.data.map(x => x.id)).toEqual(["2"]);
+  }));

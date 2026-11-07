@@ -19,7 +19,10 @@ test("point_history_error_is_visible_and_charge_preview_never_changes_server_bal
       Alert: { alert: alerts },
       FlatList: props => React.createElement("FlatList", props, props.ListHeaderComponent),
     },
-    "expo-router": { useRouter: () => ({ back: () => {}, canGoBack: () => true }) },
+    "expo-router": {
+      useRouter: () => ({ back: () => {}, canGoBack: () => true }),
+      useFocusEffect: callback => React.useEffect(callback, [callback]),
+    },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "@expo/vector-icons": {
       Ionicons: "Ionicons",
@@ -38,7 +41,7 @@ test("point_history_error_is_visible_and_charge_preview_never_changes_server_bal
       },
     },
     "@services/api/mypageApi": {
-      getPointHistory: async () => {
+      listMyPointTransactions: async () => {
         throw new Error("offline");
       },
     },
