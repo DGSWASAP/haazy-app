@@ -1,10 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
-import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,7 +16,6 @@ import {
 import { createErrand } from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
 
-const MAX_IMAGES = 10;
 const MAX_POINT = 100000;
 
 function FormField({ label, children }) {
@@ -30,64 +27,15 @@ function FormField({ label, children }) {
   );
 }
 
-function PhotoPicker({ photos, onAddPhotos, onRemovePhoto }) {
-  return (
-    <View style={form.photoPicker}>
-      <ScrollView
-        horizontal
-        contentContainerStyle={form.photoRow}
-        removeClippedSubviews={false}
-        showsHorizontalScrollIndicator={false}
-      >
-        <Pressable onPress={onAddPhotos} style={form.addPhoto}>
-          <Ionicons color="#7a7a7a" name="camera" size={29} />
-          <Text style={form.photoCount}>
-            {photos.length}/{MAX_IMAGES}
-          </Text>
-        </Pressable>
-        {photos.map(photo => (
-          <View key={photo.uri} style={form.previewWrap}>
-            <Image source={{ uri: photo.uri }} resizeMode="cover" style={form.preview} />
-            <Pressable
-              accessibilityLabel="사진 삭제"
-              onPress={() => onRemovePhoto(photo.uri)}
-              style={form.removePhoto}
-            >
-              <Text style={form.removeText}>×</Text>
-            </Pressable>
-          </View>
-        ))}
-      </ScrollView>
-    </View>
-  );
-}
-
 export default function ErrandsWrite() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const horizontalPadding = Math.min(24, Math.max(16, width * 0.055));
-  const [photos, setPhotos] = useState([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [point, setPoint] = useState("");
   const [busy, setBusy] = useState(false);
-
-  async function addPhotos() {
-    if (photos.length >= MAX_IMAGES) return;
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      return Alert.alert("사진 권한 필요", "게시물 사진을 추가하려면 사진 접근을 허용해 주세요.");
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsMultipleSelection: true,
-      quality: 0.8,
-      selectionLimit: MAX_IMAGES - photos.length,
-    });
-    if (!result.canceled) {
-      setPhotos(current => [...current, ...result.assets].slice(0, MAX_IMAGES));
-    }
-  }
+  const pending = useRef(false);
 
   function updatePoint(value) {
     const digits = value.replace(/[^0-9]/g, "");
@@ -95,14 +43,15 @@ export default function ErrandsWrite() {
   }
 
   async function submit() {
+    if (pending.current) return;
     if (!title.trim()) return Alert.alert("제목을 입력해 주세요.");
     if (!description.trim()) return Alert.alert("자세한 설명을 입력해 주세요.");
     if (!point.trim()) return Alert.alert("포인트를 입력해 주세요.");
+    pending.current = true;
     setBusy(true);
     try {
       await createErrand(
         {
-          requesterId: 18,
           categoryId: 1,
           title: title.trim(),
           content: description.trim(),
@@ -116,6 +65,7 @@ export default function ErrandsWrite() {
     } catch {
       Alert.alert("등록 실패", "서버 연결 또는 게시물 등록에 실패했습니다.");
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }
@@ -145,16 +95,19 @@ export default function ErrandsWrite() {
           removeClippedSubviews={false}
           showsVerticalScrollIndicator={false}
         >
-          <PhotoPicker
-            photos={photos}
-            onAddPhotos={addPhotos}
-            onRemovePhoto={uri => setPhotos(current => current.filter(photo => photo.uri !== uri))}
-          />
+          <View style={form.photoPicker}>
+            <View style={form.photoRow}>
+              <View style={form.addPhoto}>
+                <Ionicons color="#7a7a7a" name="camera" size={29} />
+              </View>
+              <Text style={form.photoCount}>사진 첨부 준비 중</Text>
+            </View>
+          </View>
           <FormField label="제목">
             <TextInput
               allowFontScaling={false}
               autoCorrect
-              maxLength={50}
+              maxLength={100}
               onChangeText={setTitle}
               placeholder="제목을 입력해주세요."
               placeholderTextColor="#7a7a7a"

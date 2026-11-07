@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { getErrandStatusLabel } from "../../../src/constants/errands";
 import { ROUTES } from "../../../src/routes/routes";
 import { listErrands } from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
@@ -37,7 +38,7 @@ function getImage(item) {
 }
 
 function getTimeLabel(value) {
-  if (!value) return "방금 전";
+  if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
@@ -52,7 +53,7 @@ function getTimeLabel(value) {
 function ErrandCard({ item, onPress }) {
   const image = getImage(item);
   const status = item.status;
-  const isClosed = ["DONE", "COMPLETED", "CLOSED", "완료"].includes(status);
+  const isClosed = status === "COMPLETED";
   return (
     <Pressable
       accessibilityRole="button"
@@ -73,7 +74,7 @@ function ErrandCard({ item, onPress }) {
         <View style={styles.priceRow}>
           <Text style={styles.price}>{Number(item.price || 0).toLocaleString("ko-KR")}P</Text>
           <Text style={[styles.status, isClosed && styles.closedStatus]}>
-            {isClosed ? "완료" : "모집중"}
+            {getErrandStatusLabel(status)}
           </Text>
         </View>
       </View>
@@ -92,30 +93,57 @@ export default function Errands() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [needsLogin, setNeedsLogin] = useState(false);
+  const [retryPage, setRetryPage] = useState(null);
+  const pending = useRef(null);
 
   const loadItems = useCallback(
     async (nextPage = 0, append = false) => {
+      if (append && pending.current) return;
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
       if (append) setLoadingMore(true);
-      else setLoading(true);
+      else {
+        setLoading(true);
+        setLoadingMore(false);
+        setPage(0);
+        setHasMore(false);
+      }
       setError("");
+      setRetryPage(null);
       setNeedsLogin(false);
       try {
         const token = await getAccessToken();
         const response = await listErrands(
           { keyword: query.trim() || undefined, page: nextPage, size: PAGE_SIZE },
-          token
+          token,
+          controller.signal
         );
+        if (controller.signal.aborted) return;
         const result = unpackPage(response);
-        setItems(current => (append ? [...current, ...result.items] : result.items));
+        setItems(current =>
+          append
+            ? [
+                ...new Map(
+                  [...current, ...result.items].map(item => [String(item.id), item])
+                ).values(),
+              ]
+            : result.items
+        );
         setHasMore(result.hasMore);
         setPage(nextPage);
       } catch (loadError) {
+        if (controller.signal.aborted) return;
+        setRetryPage({ page: nextPage, append });
         setError(loadError?.message || "심부름 목록을 불러오지 못했어요.");
         setNeedsLogin(loadError?.status === 401);
         if (!append) setItems([]);
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (pending.current === controller && !controller.signal.aborted) {
+          pending.current = null;
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [query]
@@ -124,6 +152,10 @@ export default function Errands() {
   useFocusEffect(
     useCallback(() => {
       loadItems(0, false);
+      return () => {
+        pending.current?.abort();
+        pending.current = null;
+      };
     }, [loadItems])
   );
 
@@ -183,12 +215,14 @@ export default function Errands() {
         <Text style={styles.stateText}>심부름을 불러오는 중이에요</Text>
       </View>
     );
-  } else if (error) {
+  } else if (error && items.length === 0) {
     listContent = (
       <View style={styles.stateBox}>
         <Text style={styles.stateTitle}>목록을 불러오지 못했어요</Text>
         <Text style={styles.stateText}>{error}</Text>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="심부름 목록 다시 불러오기"
           onPress={() => (needsLogin ? router.push(ROUTES.LOGIN) : loadItems(0, false))}
           style={styles.retryButton}
         >
@@ -218,10 +252,19 @@ export default function Errands() {
         ListHeaderComponent={header}
         ListEmptyComponent={listContent}
         ListFooterComponent={
-          loadingMore ? <ActivityIndicator style={styles.footerLoader} color="#608EFF" /> : null
+          loadingMore ? (
+            <ActivityIndicator style={styles.footerLoader} color="#608EFF" />
+          ) : error && retryPage && items.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => loadItems(retryPage.page, retryPage.append)}
+            >
+              <Text accessibilityRole="alert">목록을 더 불러오지 못했습니다. 다시 시도</Text>
+            </Pressable>
+          ) : null
         }
         onEndReached={() => {
-          if (!loading && !loadingMore && hasMore) loadItems(page + 1, true);
+          if (!loading && !loadingMore && !error && hasMore) loadItems(page + 1, true);
         }}
         onEndReachedThreshold={0.35}
         refreshControl={
