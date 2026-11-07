@@ -1,9 +1,10 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { getPointHistory } from "@services/api/mypageApi";
+import { listMyPointTransactions } from "@services/api/mypageApi";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
-import { useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useFocusEffect } from "expo-router";
 import {
   ActivityIndicator,
   Alert,
@@ -24,39 +25,75 @@ const FILTERS = [
 ];
 
 export default function MyPoint() {
-  const { stats, previewPointsDelta, updatePreviewPoints } = useCurrentUser();
+  const { profile, stats, previewPointsDelta, updatePreviewPoints } = useCurrentUser();
   const points = stats.points;
   const [historyError, setHistoryError] = useState(null);
-  const [reload, setReload] = useState(0);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const pending = useRef(null);
   const [savingPreview, setSavingPreview] = useState(false);
   const [filter, setFilter] = useState("all");
-  const [transactions, setTransactions] = useState([]);
+  const [history, setHistory] = useState({ ownerId: profile.id, items: [] });
+  const transactions = history.ownerId === profile.id ? history.items : [];
   const [loading, setLoading] = useState(true);
 
   // 충전 / 출금 모달 상태
   const [actionModalVisible, setActionModalVisible] = useState(false);
   const [inputAmount, setInputAmount] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setHistoryError(null);
-    getPointHistory()
-      .then(history => {
-        if (!Array.isArray(history)) throw new Error("포인트 내역을 확인하지 못했습니다.");
-        if (active) setTransactions(history);
-      })
-      .catch(error => {
-        if (active) setHistoryError(error);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [reload]);
+  const loadHistory = useCallback(
+    async (nextPage = 0, append = false) => {
+      if (append && pending.current) return;
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
+      setLoading(true);
+      setHistoryError(null);
+      if (!append) {
+        setHistory({ ownerId: profile.id, items: [] });
+        setPage(0);
+        setHasMore(false);
+      }
+      try {
+        const response = await listMyPointTransactions(
+          { page: nextPage, size: 20 },
+          undefined,
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+        setHistory(previous => ({
+          ownerId: profile.id,
+          items:
+            append && previous.ownerId === profile.id
+              ? [
+                  ...new Map(
+                    [...previous.items, ...response.content].map(item => [item.id, item])
+                  ).values(),
+                ]
+              : response.content,
+        }));
+        setPage(response.number);
+        setHasMore(response.totalPages > response.number + 1);
+      } catch (error) {
+        if (!controller.signal.aborted) setHistoryError({ error, page: nextPage, append });
+      } finally {
+        if (pending.current === controller && !controller.signal.aborted) {
+          pending.current = null;
+          setLoading(false);
+        }
+      }
+    },
+    [profile.id]
+  );
+  useFocusEffect(
+    useCallback(() => {
+      loadHistory();
+      return () => {
+        pending.current?.abort();
+        pending.current = null;
+      };
+    }, [loadHistory])
+  );
 
   const openActionModal = type => {
     if (type === "withdraw") {
@@ -81,17 +118,20 @@ export default function MyPoint() {
     setSavingPreview(true);
     try {
       await updatePreviewPoints(previewPointsDelta + amount);
-      setTransactions(previous => [
-        {
-          id: `preview-${Date.now()}`,
-          title: "포인트 충전 체험",
-          type: "earn",
-          amount,
-          balance: null,
-          date: "방금 전",
-        },
-        ...previous,
-      ]);
+      setHistory(previous => ({
+        ownerId: profile.id,
+        items: [
+          {
+            id: `preview-${Date.now()}`,
+            title: "포인트 충전 체험",
+            type: "earn",
+            amount,
+            balance: null,
+            date: "방금 전",
+          },
+          ...(previous.ownerId === profile.id ? previous.items : []),
+        ],
+      }));
       setActionModalVisible(false);
       Alert.alert(
         "충전 체험 완료",
@@ -141,7 +181,12 @@ export default function MyPoint() {
 
               <Text>충전 체험 포인트: {previewPointsDelta.toLocaleString()} P</Text>
               {historyError ? (
-                <Pressable accessibilityRole="button" onPress={() => setReload(value => value + 1)}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="포인트 내역 다시 시도"
+                  disabled={loading}
+                  onPress={() => loadHistory(historyError.page, historyError.append)}
+                >
                   <Text accessibilityRole="alert">
                     포인트 내역을 불러오지 못했습니다. 다시 시도
                   </Text>
@@ -241,7 +286,7 @@ export default function MyPoint() {
               <ActivityIndicator size="small" color={PALETTE.green} />
               <Text style={styles.emptyText}>포인트 내역을 불러오는 중...</Text>
             </View>
-          ) : (
+          ) : historyError ? null : (
             <View style={styles.emptyContainer}>
               <Ionicons name="receipt-outline" size={44} color="#CBD5E1" />
               <Text style={styles.emptyText}>해당하는 포인트 내역이 없습니다.</Text>
@@ -249,17 +294,31 @@ export default function MyPoint() {
           )
         }
         ListFooterComponent={
-          <View style={styles.guideCard}>
-            <View style={styles.guideHeader}>
-              <Ionicons name="information-circle-outline" size={18} color="#64748B" />
-              <Text style={styles.guideTitle}>포인트 이용 안내</Text>
+          <>
+            {loading && transactions.length ? <ActivityIndicator /> : null}
+            {hasMore && !historyError ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="포인트 내역 더 보기"
+                disabled={loading}
+                onPress={() => loadHistory(page + 1, true)}
+                style={styles.guideCard}
+              >
+                <Text>{loading ? "불러오는 중..." : "내역 더 보기"}</Text>
+              </Pressable>
+            ) : null}
+            <View style={styles.guideCard}>
+              <View style={styles.guideHeader}>
+                <Ionicons name="information-circle-outline" size={18} color="#64748B" />
+                <Text style={styles.guideTitle}>포인트 이용 안내</Text>
+              </View>
+              <Text style={styles.guideText}>
+                심부름 보상은 요청자가 완료를 확인한 뒤 지급됩니다.{"\n"}
+                물건 구매 비용은 참여자끼리 별도로 정산합니다.{"\n"}
+                충전은 체험 기능이며 현금 결제·출금은 준비 중입니다.
+              </Text>
             </View>
-            <Text style={styles.guideText}>
-              심부름 보상은 요청자가 완료를 확인한 뒤 지급됩니다.{"\n"}
-              물건 구매 비용은 참여자끼리 별도로 정산합니다.{"\n"}
-              충전은 체험 기능이며 현금 결제·출금은 준비 중입니다.
-            </Text>
-          </View>
+          </>
         }
       />
 
