@@ -19,7 +19,7 @@ const pending = () => {
   return { promise, resolve };
 };
 
-async function mount({ getProfile, updateProfile, cacheValue = null } = {}) {
+async function mount({ getProfile, updateProfile, changePassword, cacheValue = null } = {}) {
   let snapshot = { accessToken: "a", revision: 1, identityRevision: 1 };
   let listener;
   const readCache = jest.fn(async () => cacheValue);
@@ -36,6 +36,7 @@ async function mount({ getProfile, updateProfile, cacheValue = null } = {}) {
     "../services/api/mypageApi": {
       getMyProfile: getProfile || (async () => profile(1)),
       updateProfile,
+      changePassword,
     },
     "../services/userStatsCache": {
       getCachedUserStats: readCache,
@@ -177,6 +178,65 @@ test("initial_preview_restoration_finishes_before_charge_controls_can_mount", as
     expect(h.value.previewPointsDelta).toBe(500);
   } finally {
     cached.resolve(null);
+    await h.dispose();
+  }
+});
+
+test("password_change_is_bound_to_verified_login_before_async_session_read", async () => {
+  const changePassword = jest.fn(async () => null);
+  const h = await mount({
+    getProfile: async token => profile(token === "a" ? 1 : 2),
+    changePassword,
+  });
+  try {
+    const result = h.value.changeCurrentPassword({
+      currentPassword: "Current1!",
+      newPassword: "NewPass2!",
+    });
+    const rejection = expect(result).rejects.toThrow(/로그인/);
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    await rejection;
+    expect(changePassword).not.toHaveBeenCalled();
+    expect(h.value.profile.id).toBe(2);
+  } finally {
+    await h.dispose();
+  }
+});
+test("password_change_allows_same_login_rotation_and_propagates_server_failure", async () => {
+  const failure = Object.assign(new Error("current password rejected"), { status: 400 });
+  const changePassword = jest.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce(null);
+  const h = await mount({ changePassword });
+  try {
+    await h.change({ accessToken: "rotated", revision: 2, identityRevision: 1 }, "refresh");
+    const fields = { currentPassword: " Current1! ", newPassword: " NewPass2! " };
+    await expect(h.value.changeCurrentPassword(fields)).rejects.toBe(failure);
+    await h.value.changeCurrentPassword(fields);
+    expect(changePassword).toHaveBeenCalledWith(fields, "rotated");
+    expect(h.value.profile.id).toBe(1);
+  } finally {
+    await h.dispose();
+  }
+});
+test("late_password_completion_cannot_confirm_for_another_login", async () => {
+  const response = pending(),
+    changePassword = jest.fn(() => response.promise);
+  const h = await mount({
+    getProfile: async token => profile(token === "a" ? 1 : 2),
+    changePassword,
+  });
+  try {
+    const result = h.value.changeCurrentPassword({
+      currentPassword: "Current1!",
+      newPassword: "NewPass2!",
+    });
+    const rejection = expect(result).rejects.toThrow(/로그인/);
+    await act(async () => Promise.resolve());
+    expect(changePassword).toHaveBeenCalledTimes(1);
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    await act(async () => response.resolve(null));
+    await rejection;
+    expect(h.value.profile.id).toBe(2);
+  } finally {
     await h.dispose();
   }
 });

@@ -5,12 +5,11 @@ import { PALETTE } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
-import { changePassword } from "@services/api/mypageApi";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
-import { getAccessToken, getSession } from "@services/session";
+import { getSession } from "@services/session";
 import { useRouter } from "expo-router";
 import Constants from "expo-constants";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -29,7 +28,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 export default function MyConfig() {
   const router = useRouter();
 
-  const { profile } = useCurrentUser();
+  const { profile, changeCurrentPassword } = useCurrentUser();
 
   // 비밀번호 변경 모달 상태
   const [passwordModalVisible, setPasswordModalVisible] = useState(false);
@@ -37,6 +36,17 @@ export default function MyConfig() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
+  const pendingPassword = useRef(false),
+    active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const closePassword = () => {
+    if (!pendingPassword.current) setPasswordModalVisible(false);
+  };
 
   // 로그아웃 처리 (POST /auth/user/logout)
   const handleLogout = () => {
@@ -70,6 +80,7 @@ export default function MyConfig() {
 
   // 비밀번호 변경 제출 (PATCH /api/users/me/password)
   const handleChangePassword = async () => {
+    if (pendingPassword.current || !active.current) return;
     if (!currentPassword) {
       Alert.alert("알림", "현재 비밀번호를 입력해주세요.");
       return;
@@ -80,39 +91,31 @@ export default function MyConfig() {
       return;
     }
 
-    // 비밀번호 정책: 8~72자, 영문, 숫자, 특수문자 조합
-    const passwordRegex =
-      /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>_+\-=/;'[\]\\`~]).{8,72}$/;
-    if (!passwordRegex.test(newPassword)) {
-      Alert.alert(
-        "비밀번호 정책 위반",
-        "새 비밀번호는 8~72자이며, 영문·숫자·특수문자를 각각 최소 1개 이상 포함해야 합니다."
-      );
-      return;
-    }
-
     if (newPassword !== confirmPassword) {
       Alert.alert("비밀번호 불일치", "새 비밀번호와 비밀번호 확인이 일치하지 않습니다.");
       return;
     }
 
+    pendingPassword.current = true;
     setChangingPassword(true);
     try {
-      const token = await getAccessToken();
-      await changePassword({ currentPassword, newPassword }, token);
+      await changeCurrentPassword({ currentPassword, newPassword });
+      if (!active.current) return;
       setPasswordModalVisible(false);
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       Alert.alert("완료", "비밀번호가 성공적으로 변경되었습니다.");
     } catch (err) {
+      if (!active.current) return;
       const message =
         err?.status === 400
           ? "현재 비밀번호가 일치하지 않거나 새 비밀번호 정책에 맞지 않습니다."
           : err?.message || "비밀번호 변경에 실패했습니다. 다시 시도해주세요.";
       Alert.alert("오류", message);
     } finally {
-      setChangingPassword(false);
+      pendingPassword.current = false;
+      if (active.current) setChangingPassword(false);
     }
   };
 
@@ -201,6 +204,7 @@ export default function MyConfig() {
             title="비밀번호 변경"
             subtitle="현재 비밀번호 확인 후 새 비밀번호로 변경"
             onPress={() => {
+              if (pendingPassword.current) return;
               setCurrentPassword("");
               setNewPassword("");
               setConfirmPassword("");
@@ -262,14 +266,14 @@ export default function MyConfig() {
         visible={passwordModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setPasswordModalVisible(false)}
+        onRequestClose={closePassword}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setPasswordModalVisible(false)}>
+        <Pressable style={styles.modalOverlay} onPress={closePassword}>
           <Pressable style={styles.modalCard} onPress={e => e.stopPropagation()}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>비밀번호 변경</Text>
               <Pressable
-                onPress={() => setPasswordModalVisible(false)}
+                onPress={closePassword}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Ionicons name="close" size={24} color="#64748B" />
@@ -277,7 +281,7 @@ export default function MyConfig() {
             </View>
 
             <Text style={styles.modalDesc}>
-              영문, 숫자, 특수문자를 포함하여 8~72자로 입력해주세요.
+              영문, 숫자, 특수문자를 포함하여 8~72자, UTF-8 72바이트 이하로 입력해주세요.
             </Text>
 
             <View style={styles.inputGroup}>
@@ -288,6 +292,7 @@ export default function MyConfig() {
                 placeholderTextColor="#94A3B8"
                 secureTextEntry
                 value={currentPassword}
+                editable={!changingPassword}
                 onChangeText={setCurrentPassword}
                 autoCapitalize="none"
               />
@@ -301,6 +306,7 @@ export default function MyConfig() {
                 placeholderTextColor="#94A3B8"
                 secureTextEntry
                 value={newPassword}
+                editable={!changingPassword}
                 onChangeText={setNewPassword}
                 autoCapitalize="none"
               />
@@ -314,16 +320,14 @@ export default function MyConfig() {
                 placeholderTextColor="#94A3B8"
                 secureTextEntry
                 value={confirmPassword}
+                editable={!changingPassword}
                 onChangeText={setConfirmPassword}
                 autoCapitalize="none"
               />
             </View>
 
             <View style={styles.modalButtons}>
-              <Pressable
-                style={[styles.modalBtn, styles.cancelBtn]}
-                onPress={() => setPasswordModalVisible(false)}
-              >
+              <Pressable style={[styles.modalBtn, styles.cancelBtn]} onPress={closePassword}>
                 <Text style={styles.cancelBtnText}>취소</Text>
               </Pressable>
               <Pressable
