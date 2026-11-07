@@ -88,6 +88,9 @@ export function likePost(postId, token) {
 export function unlikePost(postId, token) {
   return request(`/community/posts/${id(postId)}/likes`, token, { method: "DELETE" });
 }
-export function getLikeCount(postId, token, signal) {
-  return request(`/community/posts/${id(postId)}/likes/count`, token, { signal });
+export async function getLikeCount(postId, token, signal) {
+  const result = await request(`/community/posts/${id(postId)}/likes/count`, token, { signal });
+  if (!Number.isSafeInteger(result?.count) || result.count < 0)
+    throw new Error("좋아요 수를 확인하지 못했습니다.");
+  return { count: result.count };
 }

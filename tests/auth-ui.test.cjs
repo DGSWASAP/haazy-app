@@ -161,6 +161,9 @@ function screen(file, options = {}) {
         tree = create(React.createElement(Component));
       });
     },
+    async update() {
+      await act(async () => tree.update(React.createElement(Component)));
+    },
     async focus(value) {
       focused = value;
       await act(async () => tree.update(React.createElement(Component)));
@@ -281,8 +284,10 @@ for (const canDismiss of [false, true]) {
 
 test("community login opens, session refreshes on focus, and Android back handler is scoped to focus", async () => {
   let token = null;
+  const currentUser = { status: "anonymous", profile: null };
   const loaded = [];
   const ui = screen("features/(tabs)/home/Home.js", {
+    currentUser,
     session: {
       getAccessToken: async () => token,
       clearSession: async () => {
@@ -306,6 +311,8 @@ test("community login opens, session refreshes on focus, and Android back handle
   await ui.focus(false);
   assert.equal(ui.backHandlers.size, 0);
   token = "new-session";
+  currentUser.status = "authenticated";
+  currentUser.profile = { id: 1 };
   await ui.focus(true);
   assert.deepEqual(loaded, ["new-session"]);
   assert.equal(ui.backHandlers.size, 1);
@@ -371,36 +378,29 @@ for (const token of [null, "valid-session"]) {
   });
 }
 
-test("session invalidation clears the mounted community screen", async () => {
-  let notify;
+test("verified_account_invalidation_clears_the_mounted_community_screen", async () => {
+  const currentUser = { status: "authenticated", profile: { id: 1 } };
   const ui = screen("features/(tabs)/home/Home.js", {
-    session: {
-      getAccessToken: async () => "token",
-      subscribeSession: listener => {
-        notify = listener;
-        return () => {};
-      },
-    },
+    currentUser,
+    session: { getAccessToken: async () => "token" },
     community: { listPosts: async () => [{ id: "1", title: "private" }] },
   });
   await ui.mount();
   assert.equal(ui.tree.root.findByType("FlatList").props.data.length, 1);
-  await act(async () => notify(null));
+  currentUser.status = "anonymous";
+  currentUser.profile = null;
+  await ui.update();
   assert.equal(ui.tree.root.findByType("FlatList").props.data.length, 0);
   assert.equal(ui.tree.root.findByProps({ label: "새 게시글 쓰기" }).props.disabled, true);
   await ui.unmount();
 });
 
 test("same_login_token_rotation_preserves_the_community_editor_and_draft", async () => {
-  let notify;
+  let token = "original";
+  const currentUser = { status: "authenticated", profile: { id: 1 } };
   const ui = screen("features/(tabs)/home/Home.js", {
-    session: {
-      getAccessToken: async () => "original",
-      subscribeSession: listener => {
-        notify = listener;
-        return () => {};
-      },
-    },
+    currentUser,
+    session: { getAccessToken: async () => token },
     community: { listPosts: async () => [] },
   });
   await ui.mount();
@@ -408,9 +408,12 @@ test("same_login_token_rotation_preserves_the_community_editor_and_draft", async
   await act(async () =>
     ui.tree.root.findByType("PostEditor").props.onTitleChange("작성 중인 제목")
   );
-  await act(async () => notify("rotated", { reason: "refresh" }));
+  token = "rotated";
+  await ui.update();
   assert.equal(ui.tree.root.findByType("PostEditor").props.title, "작성 중인 제목");
-  await act(async () => notify("account-b", { reason: "login" }));
+  currentUser.profile = { id: 2 };
+  token = "account-b";
+  await ui.update();
   assert.equal(ui.tree.root.findAllByType("PostEditor").length, 0);
   await ui.unmount();
 });

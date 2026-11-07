@@ -22,10 +22,12 @@ import {
   listPosts,
   updatePost,
 } from "../../services/api/community/communityApi";
-import { getAccessToken, subscribeSession } from "../../services/session";
+import { getAccessToken } from "../../services/session";
+import { useCurrentUser } from "../../providers/CurrentUserProvider";
 
 export default function CommunityScreen() {
   const router = useRouter();
+  const { profile } = useCurrentUser();
   const [token, setToken] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [posts, setPosts] = useState([]);
@@ -43,55 +45,46 @@ export default function CommunityScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const activeRequest = useRef(null);
   const mutation = useRef(false);
+  const canManageSelected = Boolean(profile && selected && selected.authorId === profile.id);
 
-  async function load(currentToken = token) {
+  const load = useCallback(async currentToken => {
     activeRequest.current?.abort();
     const controller = new AbortController();
     activeRequest.current = controller;
     setLoading(true);
     setError("");
     try {
-      const data = await listPosts(currentToken, controller.signal);
+      const accessToken = currentToken ?? (await getAccessToken());
+      if (controller.signal.aborted) return;
+      if (!accessToken) throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
+      setToken(accessToken);
+      const data = await listPosts(accessToken, controller.signal);
       if (!controller.signal.aborted) setPosts(data);
     } catch (e) {
       if (!controller.signal.aborted) setError(e.message);
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }
+  }, []);
   useFocusEffect(
     useCallback(() => {
-      let active = true;
-      const unsubscribe = subscribeSession((value, event) => {
-        if (event?.reason !== "refresh") setToken(value || "");
-      });
-      getAccessToken()
-        .then(value => {
-          if (active) setToken(value || "");
-        })
-        .catch(() => {
-          if (active) setError("로그인 정보를 불러오지 못했습니다. 다시 로그인해주세요.");
-        });
-      return () => {
-        active = false;
-        unsubscribe();
-      };
-    }, [])
+      if (!profile?.id) return;
+      load();
+      return () => activeRequest.current?.abort();
+    }, [load, profile?.id])
   );
 
   useEffect(() => {
+    setToken("");
     setPosts([]);
     setSelected(null);
     setScreen("feed");
-    setLoading(false);
     setError("");
     setNotice("");
     setConfirmDelete(false);
-    if (token) load(token);
+    if (!profile?.id) setLoading(false);
     return () => activeRequest.current?.abort();
-    // Token changes start a new authenticated session.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [profile?.id]);
 
   const back = useCallback(() => {
     if (mutation.current) return;
@@ -140,6 +133,10 @@ export default function CommunityScreen() {
       (!editingId && !/^\d+$/.test(categoryId))
     )
       return;
+    if (editingId && !canManageSelected) {
+      setError("작성자만 게시글을 수정할 수 있습니다.");
+      return;
+    }
     mutation.current = true;
     setBusy(true);
     setError("");
@@ -164,7 +161,7 @@ export default function CommunityScreen() {
     }
   }
   async function remove() {
-    if (mutation.current || !selected) return;
+    if (mutation.current || !selected || !canManageSelected) return;
     mutation.current = true;
     setBusy(true);
     setError("");
@@ -344,48 +341,59 @@ export default function CommunityScreen() {
       ) : (
         selected && (
           <>
-            <PostDetail post={selected} token={token} />
-            <View style={{ padding: 16, gap: 8 }}>
-              {confirmDelete ? (
-                <>
-                  <Text>이 게시글을 삭제할까요?</Text>
-                  <Action label="삭제 확인" disabled={busy} onPress={remove}>
-                    <Text style={{ color: "#B43C3C" }}>삭제</Text>
-                  </Action>
-                  <Action label="삭제 취소" disabled={busy} onPress={() => setConfirmDelete(false)}>
-                    <Text>취소</Text>
-                  </Action>
-                </>
-              ) : (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "flex-end",
-                    gap: 16,
-                  }}
-                >
-                  <Action
-                    label="게시글 수정"
-                    disabled={busy}
-                    onPress={() => {
-                      setEditingId(selected.id);
-                      setTitle(selected.title);
-                      setBody(selected.body);
-                      setScreen("compose");
+            <PostDetail
+              key={selected.id}
+              post={selected}
+              token={token}
+              currentUserId={profile?.id}
+            />
+            {canManageSelected && (
+              <View style={{ padding: 16, gap: 8 }}>
+                {confirmDelete ? (
+                  <>
+                    <Text>이 게시글을 삭제할까요?</Text>
+                    <Action label="삭제 확인" disabled={busy} onPress={remove}>
+                      <Text style={{ color: "#B43C3C" }}>삭제</Text>
+                    </Action>
+                    <Action
+                      label="삭제 취소"
+                      disabled={busy}
+                      onPress={() => setConfirmDelete(false)}
+                    >
+                      <Text>취소</Text>
+                    </Action>
+                  </>
+                ) : (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "flex-end",
+                      gap: 16,
                     }}
                   >
-                    <Text style={styles.link}>수정</Text>
-                  </Action>
-                  <Action
-                    label="게시글 삭제"
-                    disabled={busy}
-                    onPress={() => setConfirmDelete(true)}
-                  >
-                    <Text style={{ color: "#B43C3C" }}>삭제</Text>
-                  </Action>
-                </View>
-              )}
-            </View>
+                    <Action
+                      label="게시글 수정"
+                      disabled={busy}
+                      onPress={() => {
+                        setEditingId(selected.id);
+                        setTitle(selected.title);
+                        setBody(selected.body);
+                        setScreen("compose");
+                      }}
+                    >
+                      <Text style={styles.link}>수정</Text>
+                    </Action>
+                    <Action
+                      label="게시글 삭제"
+                      disabled={busy}
+                      onPress={() => setConfirmDelete(true)}
+                    >
+                      <Text style={{ color: "#B43C3C" }}>삭제</Text>
+                    </Action>
+                  </View>
+                )}
+              </View>
+            )}
           </>
         )
       )}

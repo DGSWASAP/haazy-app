@@ -13,10 +13,12 @@ import {
   updateComment,
 } from "../../services/api/community/communityApi";
 import { Action, Avatar, styles } from "./CommunityUI";
-export default function PostDetail({ post, token }) {
+export default function PostDetail({ post, token, currentUserId }) {
+  const isAuthor = item =>
+    Number.isSafeInteger(currentUserId) && currentUserId > 0 && item?.authorId === currentUserId;
   const [comments, setComments] = useState([]);
   const [replies, setReplies] = useState({});
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useState(null);
   const [content, setContent] = useState("");
   const [target, setTarget] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -69,6 +71,7 @@ export default function PostDetail({ post, token }) {
   }
   function publish() {
     if (!content.trim() || content.length > 1000) return;
+    if (editing && !isAuthor(editing)) return;
     return run(async () => {
       if (editing) await updateComment(post.id, editing.id, content.trim(), token);
       else if (target) await createReply(post.id, target, content.trim(), token);
@@ -88,6 +91,7 @@ export default function PostDetail({ post, token }) {
     });
   }
   function remove() {
+    if (!isAuthor(confirm?.comment)) return;
     return run(async () => {
       const { comment, parent } = confirm;
       if (parent) await deleteReply(post.id, parent, comment.id, token);
@@ -149,20 +153,28 @@ export default function PostDetail({ post, token }) {
               <Text>답글</Text>
             </Action>
           )}
-          <Action
-            label="댓글 수정"
-            disabled={busy}
-            onPress={() => {
-              setEditing(comment);
-              setTarget(parent || null);
-              setContent(comment.content);
-            }}
-          >
-            <Text>수정</Text>
-          </Action>
-          <Action label="댓글 삭제" disabled={busy} onPress={() => setConfirm({ comment, parent })}>
-            <Text>삭제</Text>
-          </Action>
+          {isAuthor(comment) && (
+            <Action
+              label="댓글 수정"
+              disabled={busy}
+              onPress={() => {
+                setEditing(comment);
+                setTarget(parent || null);
+                setContent(comment.content);
+              }}
+            >
+              <Text>수정</Text>
+            </Action>
+          )}
+          {isAuthor(comment) && (
+            <Action
+              label="댓글 삭제"
+              disabled={busy}
+              onPress={() => setConfirm({ comment, parent })}
+            >
+              <Text>삭제</Text>
+            </Action>
+          )}
         </View>
         {!parent && replies[comment.id]?.map(item => row(item, comment.id))}
       </View>
@@ -181,7 +193,7 @@ export default function PostDetail({ post, token }) {
       <Text style={styles.detailTitle}>{post.title}</Text>
       <Text style={styles.detailBody}>{post.body}</Text>
       <View style={{ flexDirection: "row", gap: 16, marginVertical: 20 }}>
-        <Text>좋아요 {count}</Text>
+        <Text>좋아요 {count ?? "—"}</Text>
         <Action
           label="좋아요 추가"
           disabled={busy}
