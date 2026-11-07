@@ -4,8 +4,9 @@ import { IMAGES } from "@constants/images";
 import { PALETTE } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
-import { changePassword, getMyProfile, logoutUser } from "@services/api/mypageApi";
-import { clearSession, getAccessToken } from "@services/session";
+import { logoutCurrentSession } from "@services/api/auth/auth";
+import { changePassword, getMyProfile } from "@services/api/mypageApi";
+import { getAccessToken, getSession } from "@services/session";
 import { clearCachedUserStats } from "@services/userStatsCache";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -72,14 +73,18 @@ export default function MyConfig() {
   const handleLogout = () => {
     const doLogout = async () => {
       try {
-        const token = await getAccessToken();
-        await logoutUser({}, token);
-      } catch {
-        // 네트워크 실패 시에도 로컬 세션은 정리
-      } finally {
+        const result = await logoutCurrentSession();
+        if (!result.localCleared || (await getSession())) return;
         await clearCachedUserStats();
-        await clearSession();
         router.replace(ROUTES.LOGIN);
+        if (!result.remoteConfirmed) {
+          Alert.alert(
+            "로그아웃",
+            "기기에서 로그아웃했습니다. 서버의 세션 종료는 확인하지 못했습니다."
+          );
+        }
+      } catch {
+        Alert.alert("로그아웃 실패", "로그인 정보 정리에 실패했습니다. 다시 시도해주세요.");
       }
     };
 

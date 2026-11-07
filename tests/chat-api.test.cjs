@@ -16,8 +16,11 @@ function harness(token = "signed-in-token", status = 200) {
   const load = createLoader(
     {
       "../session": {
-        getAccessToken: async () => token,
-        clearSession: async expectedToken => clearedSessions.push(expectedToken),
+        getSession: async () =>
+          token ? { accessToken: token, refreshToken: null, expiresAt: null, revision: 1 } : null,
+        clearSessionIfCurrent: async revision => {
+          if (revision === 1) clearedSessions.push(token);
+        },
       },
     },
     {

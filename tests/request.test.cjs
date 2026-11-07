@@ -1,6 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
+const authContract = require("./fixtures/contracts/auth.openapi.json");
 
 function harness(fetch) {
   let timeout,
@@ -9,7 +10,15 @@ function harness(fetch) {
     {
       "expo-secure-store": {},
       "react-native": { Platform: { OS: "web" } },
-      "../session": { getAccessToken: async () => "token", clearSession: async () => {} },
+      "../session": {
+        getSession: async () => ({
+          accessToken: "token",
+          refreshToken: null,
+          expiresAt: null,
+          revision: 1,
+        }),
+        clearSessionIfCurrent: async () => true,
+      },
     },
     {
       process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://api.example.com" } },
@@ -54,3 +63,269 @@ for (const timedOut of [false, true]) {
     assert.equal(h.cleared(), true);
   });
 }
+
+const refreshA = "a".repeat(43);
+const refreshB = "b".repeat(43);
+const reply = (status, body) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  text: async () => (body === undefined ? "" : JSON.stringify(body)),
+});
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+async function mobileHarness(fetch, platform = "ios") {
+  const calls = [];
+  const load = createLoader(
+    { "react-native": { Platform: { OS: platform } } },
+    {
+      process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://api.example.com" } },
+      fetch: async (url, options) => {
+        calls.push({ url, ...options });
+        if (/\/auth\/user\/(refresh|logout)$/.test(url)) {
+          const operation = authContract.paths[new URL(url).pathname].post;
+          assert.deepEqual(operation.security, []);
+          assert.equal(options.headers.Authorization, undefined);
+          assert.match(
+            JSON.parse(options.body).refreshToken,
+            new RegExp(
+              `^${authContract.components.schemas.RefreshTokenRequest.properties.refreshToken.pattern}$`
+            )
+          );
+        }
+        return fetch(url, options);
+      },
+    }
+  );
+  const session = load("src/services/session.js");
+  await session.saveSession({ accessToken: "original", refreshToken: refreshA, expiresIn: 3600 });
+  return { ...load("src/services/api/api.js"), session, calls, load };
+}
+
+test("concurrent_401_refreshes_once_and_retries_with_rotated_access", async () => {
+  const started = deferred(),
+    refreshing = deferred();
+  const h = await mobileHarness(async (url, options) => {
+    if (url.endsWith("/refresh")) {
+      started.resolve();
+      return refreshing.promise;
+    }
+    return options.headers.Authorization === "Bearer original"
+      ? reply(401, {})
+      : reply(200, { value: "ok" });
+  });
+  const pending = Promise.all([h.request("/one", "original"), h.request("/two", "original")]);
+  await started.promise;
+  refreshing.resolve(
+    reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 })
+  );
+  assert.equal((await pending).length, 2);
+  assert.equal(h.calls.filter(call => call.url.endsWith("/refresh")).length, 1);
+  assert.equal(h.calls.filter(call => call.headers.Authorization === "Bearer rotated").length, 2);
+  assert.equal((await h.session.getSession()).refreshToken, refreshB);
+  await h.session.clearSession();
+});
+
+test("expired_mobile_token_is_refreshed_before_protected_request", async () => {
+  const h = await mobileHarness(async url =>
+    url.endsWith("/refresh")
+      ? reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 })
+      : reply(200, {})
+  );
+  await h.session.saveSession({
+    accessToken: "original",
+    refreshToken: refreshA,
+    expiresIn: 0.001,
+  });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await h.request("/protected", "original");
+  assert.ok(h.calls[0].url.endsWith("/refresh"));
+  assert.equal(h.calls[1].headers.Authorization, "Bearer rotated");
+  await h.session.clearSession();
+});
+
+test("old_refresh_cannot_replace_new_login_or_send_new_accounts_token", async () => {
+  const started = deferred(),
+    refreshing = deferred();
+  const h = await mobileHarness(async url => {
+    if (url.endsWith("/refresh")) {
+      started.resolve();
+      return refreshing.promise;
+    }
+    return reply(401, {});
+  });
+  const pending = h.request("/protected", "original");
+  const rejected = assert.rejects(pending, error => error.code === "SESSION_CHANGED");
+  await started.promise;
+  await h.session.saveSession({ accessToken: "account-b", refreshToken: "c".repeat(43) });
+  refreshing.resolve(
+    reply(200, { accessToken: "late-a", refreshToken: refreshB, expiresIn: 3600 })
+  );
+  await rejected;
+  assert.equal((await h.session.getSession()).accessToken, "account-b");
+  assert.ok(h.calls.every(call => call.headers.Authorization !== "Bearer account-b"));
+  await h.session.clearSession();
+});
+
+test("retry_is_once_and_second_401_ends_only_that_session", async () => {
+  const h = await mobileHarness(async url =>
+    url.endsWith("/refresh")
+      ? reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 })
+      : reply(401, {})
+  );
+  await assert.rejects(
+    () => h.request("/protected"),
+    error => error.status === 401
+  );
+  assert.equal(h.calls.length, 3);
+  assert.equal(await h.session.getSession(), null);
+});
+
+test("offline_refresh_keeps_retriable_session_and_next_request_can_refresh", async () => {
+  let offline = true;
+  const h = await mobileHarness(async (url, options) => {
+    if (url.endsWith("/refresh")) {
+      if (offline) throw new TypeError("Network request failed");
+      return reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 });
+    }
+    return options.headers.Authorization === "Bearer original" ? reply(401, {}) : reply(200, {});
+  });
+  await assert.rejects(() => h.request("/protected"), /Network/);
+  assert.equal((await h.session.getSession()).refreshToken, refreshA);
+  offline = false;
+  await h.request("/protected");
+  assert.equal(h.calls.filter(call => call.url.endsWith("/refresh")).length, 2);
+  await h.session.clearSession();
+});
+
+for (const status of [401, 403]) {
+  test(`refresh rejection ${status} distinguishes invalid session from denied permission`, async () => {
+    const h = await mobileHarness(async url =>
+      url.endsWith("/refresh") ? reply(status, {}) : reply(401, {})
+    );
+    await assert.rejects(
+      () => h.request("/protected"),
+      error => error.status === status
+    );
+    assert.equal(Boolean(await h.session.getSession()), status !== 401);
+    await h.session.clearSession();
+  });
+}
+
+test("logout_waits_for_rotation_and_sends_real_refresh_without_bearer", async () => {
+  const started = deferred(),
+    refreshing = deferred();
+  const h = await mobileHarness(async (url, options) => {
+    if (url.endsWith("/refresh")) {
+      started.resolve();
+      return refreshing.promise;
+    }
+    if (url.endsWith("/logout")) return reply(200);
+    return options.headers.Authorization === "Bearer original" ? reply(401, {}) : reply(200, {});
+  });
+  const pending = h.request("/protected").catch(error => error);
+  await started.promise;
+  const leaving = h.logoutCurrentSession();
+  await new Promise(resolve => setImmediate(resolve));
+  await assert.rejects(
+    () => h.request("/another"),
+    error => error.code === "SESSION_CHANGED"
+  );
+  refreshing.resolve(
+    reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 })
+  );
+  const result = await leaving;
+  await pending;
+  const logout = h.calls.find(call => call.url.endsWith("/logout"));
+  assert.equal(logout.headers.Authorization, undefined);
+  assert.equal(JSON.parse(logout.body).refreshToken, refreshB);
+  assert.equal(result.remoteConfirmed, true);
+  assert.equal(await h.session.getSession(), null);
+});
+
+test("logout_failure_clears_locally_but_cannot_clear_new_login", async () => {
+  const started = deferred(),
+    ending = deferred();
+  const h = await mobileHarness(async url => {
+    assert.ok(url.endsWith("/logout"));
+    started.resolve();
+    return ending.promise;
+  });
+  const leaving = h.logoutCurrentSession();
+  await started.promise;
+  await h.session.saveSession({ accessToken: "account-b", refreshToken: refreshB });
+  ending.reject(new TypeError("Network failure"));
+  const result = await leaving;
+  assert.equal(result.remoteConfirmed, false);
+  assert.equal(result.localCleared, false);
+  assert.equal((await h.session.getSession()).accessToken, "account-b");
+  await h.session.clearSession();
+});
+
+test("web_does_not_auto_refresh_but_current_tab_can_revoke_refresh_token", async () => {
+  const h = await mobileHarness(async url => reply(url.endsWith("/logout") ? 200 : 403, {}), "web");
+  await h.logoutCurrentSession();
+  assert.equal(h.calls.length, 1);
+  assert.ok(h.calls[0].url.endsWith("/logout"));
+  assert.equal(JSON.parse(h.calls[0].body).refreshToken, refreshA);
+});
+
+test("late_401_cannot_refresh_or_clear_a_new_login", async () => {
+  const started = deferred(),
+    response = deferred();
+  const h = await mobileHarness(async () => {
+    started.resolve();
+    return response.promise;
+  });
+  const pending = h.request("/protected", "original");
+  const rejected = assert.rejects(pending, error => error.code === "SESSION_CHANGED");
+  await started.promise;
+  await h.session.saveSession({ accessToken: "account-b", refreshToken: refreshB });
+  response.resolve(reply(401, {}));
+  await rejected;
+  assert.equal(h.calls.length, 1);
+  assert.equal((await h.session.getSession()).accessToken, "account-b");
+  await h.session.clearSession();
+});
+
+test("cancelled_request_does_not_cancel_another_requests_shared_refresh", async () => {
+  const started = deferred(),
+    refreshing = deferred();
+  const h = await mobileHarness(async (url, options) => {
+    if (url.endsWith("/refresh")) {
+      started.resolve();
+      return refreshing.promise;
+    }
+    if (options.signal.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
+    return options.headers.Authorization === "Bearer original" ? reply(401, {}) : reply(200, {});
+  });
+  const controller = new AbortController();
+  const aborted = h.request("/one", undefined, { signal: controller.signal });
+  const rejected = assert.rejects(aborted, error => error.name === "AbortError");
+  const other = h.request("/two");
+  await started.promise;
+  controller.abort();
+  refreshing.resolve(
+    reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 })
+  );
+  await Promise.all([rejected, other]);
+  assert.equal(h.calls.filter(call => call.url.endsWith("/refresh")).length, 1);
+  await h.session.clearSession();
+});
+
+test("legacy_logout_reports_remote_unconfirmed_and_still_clears_local_session", async () => {
+  const h = await mobileHarness(async () => {
+    throw new Error("must not request");
+  });
+  await h.session.saveSession({ accessToken: "legacy" });
+  const result = await h.logoutCurrentSession();
+  assert.equal(result.remoteConfirmed, false);
+  assert.equal(result.localCleared, true);
+  assert.equal(h.calls.length, 0);
+  assert.equal(await h.session.getSession(), null);
+});

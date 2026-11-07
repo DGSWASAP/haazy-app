@@ -100,14 +100,11 @@ export async function changePassword({ currentPassword, newPassword }, token) {
  * 4. 로그아웃 (POST /auth/user/logout)
  */
 export async function logoutUser({ refreshToken = "" } = {}, token) {
-  try {
-    return await request("/auth/user/logout", token, {
-      method: "POST",
-      body: { refreshToken },
-    });
-  } catch {
-    return null;
-  }
+  return request("/auth/user/logout", token, {
+    authenticated: false,
+    method: "POST",
+    body: { refreshToken },
+  });
 }
 
 /**
