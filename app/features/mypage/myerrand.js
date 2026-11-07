@@ -1,12 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE } from "@constants/theme/color";
 import { ROUTES } from "@routes/routes";
-import { getMyErrands, getMyErrandsHistory } from "@services/api/mypageApi";
+import { listMyErrands, listMyErrandsHistory, getErrandRole } from "@services/api/errand/errandApi";
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
+import { getErrandStatusLabel } from "@constants/errands";
 import { getAccessToken } from "@services/session";
 
 const TABS = [
@@ -24,12 +26,18 @@ const STATUS_MAP = {
 export default function MyErrand() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const { profile } = useCurrentUser();
   const [activeTab, setActiveTab] = useState(
     params.tab === "registered" ? "registered" : "history"
   );
   const [statusFilter, setStatusFilter] = useState("ALL"); // ALL | IN_PROGRESS | COMPLETED
   const [errands, setErrands] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState(null);
+  const pending = useRef(null);
 
   useEffect(() => {
     if (params.tab === "registered") {
@@ -39,35 +47,59 @@ export default function MyErrand() {
     }
   }, [params.tab]);
 
-  const loadData = useCallback(() => {
-    let active = true;
-    setLoading(true);
-
-    getAccessToken()
-      .then(token => {
-        if (activeTab === "registered") {
-          return getMyErrands({ page: 0, size: 50 }, token);
+  const loadData = useCallback(
+    async (nextPage = 0, append = false) => {
+      if (append && pending.current) return;
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
+      if (append) setLoadingMore(true);
+      else {
+        setLoading(true);
+        setLoadingMore(false);
+        setPage(0);
+        setHasMore(false);
+      }
+      setError(null);
+      try {
+        const token = await getAccessToken();
+        const fetchPage = activeTab === "registered" ? listMyErrands : listMyErrandsHistory;
+        const response = await fetchPage({ page: nextPage, size: 20 }, token, controller.signal);
+        if (controller.signal.aborted) return;
+        const items = response.content
+          .map(item => ({ ...item, id: String(item.id), role: getErrandRole(item, profile.id) }))
+          .filter(item =>
+            activeTab === "registered" ? item.role === "requested" : item.role !== null
+          );
+        setErrands(previous =>
+          append
+            ? [...new Map([...previous, ...items].map(item => [item.id, item])).values()]
+            : items
+        );
+        setHasMore(response.totalPages > nextPage + 1);
+        setPage(nextPage);
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setError({ message: error.message, page: nextPage, append });
+      } finally {
+        if (pending.current === controller && !controller.signal.aborted) {
+          pending.current = null;
+          setLoading(false);
+          setLoadingMore(false);
         }
-        return getMyErrandsHistory({ page: 0, size: 50 }, token);
-      })
-      .then(data => {
-        if (active) setErrands(Array.isArray(data) ? data : []);
-      })
-      .catch(() => {
-        // Mock fallback handles errors
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [activeTab]);
+      }
+    },
+    [activeTab, profile.id]
+  );
 
   useFocusEffect(
     useCallback(() => {
+      setErrands([]);
       loadData();
+      return () => {
+        pending.current?.abort();
+        pending.current = null;
+      };
     }, [loadData])
   );
 
@@ -79,8 +111,8 @@ export default function MyErrand() {
   const handleAction = item => {
     // 전용 심부름 상세 라우팅 연동 (errandId 파라미터 전달)
     router.navigate({
-      pathname: ROUTES.ERRANDS,
-      params: { errandId: item.id },
+      pathname: ROUTES.ERRAND_DETAIL,
+      params: { id: item.id },
     });
   };
 
@@ -140,14 +172,43 @@ export default function MyErrand() {
           <ActivityIndicator size="large" color={PALETTE.green} />
           <Text style={styles.loadingText}>심부름 내역을 불러오는 중...</Text>
         </View>
+      ) : error && errands.length === 0 ? (
+        <View style={styles.centerContainer}>
+          <Text accessibilityRole="alert">심부름 내역을 불러오지 못했습니다.</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="심부름 내역 다시 불러오기"
+            onPress={() => loadData(error.page, error.append)}
+          >
+            <Text>다시 시도</Text>
+          </Pressable>
+        </View>
       ) : (
         <FlatList
           data={filteredErrands}
+          onEndReached={() => {
+            if (!loading && !loadingMore && !error && hasMore) loadData(page + 1, true);
+          }}
+          ListFooterComponent={
+            loadingMore ? (
+              <ActivityIndicator />
+            ) : error ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="심부름 내역 다시 불러오기"
+                onPress={() => loadData(error.page, error.append)}
+              >
+                <Text accessibilityRole="alert">내역을 더 불러오지 못했습니다. 다시 시도</Text>
+              </Pressable>
+            ) : null
+          }
           keyExtractor={item => item.id}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => {
-            const statusInfo = STATUS_MAP[item.status] || STATUS_MAP.IN_PROGRESS;
+            const statusInfo = Object.hasOwn(STATUS_MAP, item.status)
+              ? STATUS_MAP[item.status]
+              : { color: "#64748B", bg: "#F1F5F9" };
             return (
               <Pressable
                 accessibilityRole="button"
@@ -156,11 +217,13 @@ export default function MyErrand() {
               >
                 <View style={styles.cardHeader}>
                   <View style={styles.categoryBadge}>
-                    <Text style={styles.categoryBadgeText}>{item.category}</Text>
+                    <Text style={styles.categoryBadgeText}>
+                      {item.role === "requested" ? "요청" : "수행"}
+                    </Text>
                   </View>
                   <View style={[styles.statusBadge, { backgroundColor: statusInfo.bg }]}>
                     <Text style={[styles.statusBadgeText, { color: statusInfo.color }]}>
-                      {statusInfo.label}
+                      {getErrandStatusLabel(item.status)}
                     </Text>
                   </View>
                 </View>
@@ -173,11 +236,13 @@ export default function MyErrand() {
                 <View style={styles.metaRow}>
                   <View style={styles.locationWrap}>
                     <Ionicons name="location-outline" size={14} color="#64748B" />
-                    <Text style={styles.metaText}>{item.location}</Text>
+                    <Text style={styles.metaText}>{item.location || "위치 정보 준비 중"}</Text>
                   </View>
                   <View style={styles.dateWrap}>
                     <Ionicons name="calendar-outline" size={14} color="#64748B" />
-                    <Text style={styles.metaText}>{item.date}</Text>
+                    <Text style={styles.metaText}>
+                      {item.createdAt ? new Date(item.createdAt).toLocaleDateString("ko-KR") : ""}
+                    </Text>
                   </View>
                 </View>
 
@@ -188,7 +253,7 @@ export default function MyErrand() {
                     <Text style={styles.rewardLabel}>심부름 보상</Text>
                     <Text style={styles.rewardPrice}>
                       {item.price?.toLocaleString()}
-                      <Text style={styles.currencyUnit}>원</Text>
+                      <Text style={styles.currencyUnit}>P</Text>
                     </Text>
                   </View>
 
@@ -198,7 +263,7 @@ export default function MyErrand() {
                     style={styles.chatButton}
                   >
                     <Ionicons name="chatbubble-ellipses-outline" size={16} color={PALETTE.green} />
-                    <Text style={styles.chatButtonText}>채팅하기</Text>
+                    <Text style={styles.chatButtonText}>채팅 목록</Text>
                   </Pressable>
                 </View>
               </Pressable>
@@ -208,9 +273,7 @@ export default function MyErrand() {
             <View style={styles.emptyContainer}>
               <Ionicons name="bicycle-outline" size={56} color="#CBD5E1" />
               <Text style={styles.emptyTitle}>
-                {activeTab === "applied"
-                  ? "지원한 심부름 내역이 없습니다."
-                  : "요청한 심부름 내역이 없습니다."}
+                {activeTab === "history" ? "심부름 내역이 없습니다." : "등록한 심부름이 없습니다."}
               </Text>
               <Text style={styles.emptySubtitle}>캠퍼스 친구들과 작은 도움을 주고받아보세요!</Text>
               <Pressable

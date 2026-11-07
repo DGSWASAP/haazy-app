@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -12,6 +12,8 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { getErrandStatusLabel } from "../../../src/constants/errands";
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { getErrand } from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
 
@@ -33,13 +35,19 @@ function formatDate(value) {
 export default function ErrandDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams();
+  const { profile } = useCurrentUser();
+  const pending = useRef(null);
   const { height } = useWindowDimensions();
   const [item, setItem] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    if (!id) {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setItem(null);
+    if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
       setError("게시물 정보를 찾을 수 없어요.");
       setLoading(false);
       return;
@@ -47,23 +55,25 @@ export default function ErrandDetail() {
     setLoading(true);
     setError("");
     try {
-      const result = await getErrand(id, await getAccessToken());
-      setItem(result);
+      const result = await getErrand(id, await getAccessToken(), controller.signal);
+      if (!controller.signal.aborted) setItem(result);
     } catch (loadError) {
-      setError(loadError?.message || "게시물을 불러오지 못했어요.");
+      if (!controller.signal.aborted) setError(loadError?.message || "게시물을 불러오지 못했어요.");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [id]);
 
   useFocusEffect(
     useCallback(() => {
       load();
+      return () => pending.current?.abort();
     }, [load])
   );
 
   const image = getImage(item);
-  const closed = ["DONE", "COMPLETED", "CLOSED", "완료"].includes(item?.status);
+  const own = item?.requesterId === profile.id;
+  const unavailable = item?.status !== "MATCHING" || own;
 
   return (
     <View style={styles.screen}>
@@ -74,7 +84,7 @@ export default function ErrandDetail() {
           ) : (
             <View style={styles.heroFallback}>
               <Ionicons name="camera-outline" size={42} color="#BBC2CA" />
-              <Text style={styles.heroFallbackText}>등록된 사진이 없어요</Text>
+              <Text style={styles.heroFallbackText}>사진 정보 제공 준비 중</Text>
             </View>
           )}
           <Pressable
@@ -87,7 +97,7 @@ export default function ErrandDetail() {
           </Pressable>
           {item?.status ? (
             <View style={styles.statusBadge}>
-              <Text style={styles.statusBadgeText}>{closed ? "완료" : "도움 기다리는 중"}</Text>
+              <Text style={styles.statusBadgeText}>{getErrandStatusLabel(item.status)}</Text>
             </View>
           ) : null}
         </View>
@@ -114,7 +124,7 @@ export default function ErrandDetail() {
                 </View>
                 <View style={styles.authorInfo}>
                   <Text style={styles.authorName}>심부름 작성자</Text>
-                  <Text style={styles.authorSub}>작성자 번호 {item.requesterId ?? "-"}</Text>
+                  <Text style={styles.authorSub}>프로필 정보 준비 중</Text>
                 </View>
                 <View style={styles.pointBadge}>
                   <Text style={styles.pointBadgeText}>
@@ -140,14 +150,14 @@ export default function ErrandDetail() {
 
               <View style={styles.locationHeader}>
                 <Text style={styles.locationTitle}>심부름 위치</Text>
-                <Text style={styles.locationUnavailable}>위치 정보 없음</Text>
+                <Text style={styles.locationUnavailable}>위치 정보 제공 준비 중</Text>
               </View>
               <View style={styles.mapPlaceholder}>
                 <View style={styles.mapGrid} />
                 <View style={styles.mapPin}>
                   <Ionicons name="location" size={28} color="#6596F4" />
                 </View>
-                <Text style={styles.mapCaption}>작성자가 위치를 등록하지 않았어요</Text>
+                <Text style={styles.mapCaption}>위치 정보 제공 준비 중</Text>
               </View>
             </>
           ) : null}
@@ -157,16 +167,21 @@ export default function ErrandDetail() {
       <View style={styles.bottomAction}>
         <Pressable
           accessibilityRole="button"
-          disabled={loading || !item || closed}
+          accessibilityLabel="심부름 도움 신청"
+          disabled={loading || !item || unavailable}
           onPress={() => Alert.alert("도움 신청", "도움 신청 기능은 아직 연결되지 않았어요.")}
           style={({ pressed }) => [
             styles.helpButton,
-            (loading || !item || closed) && styles.helpButtonDisabled,
+            (loading || !item || unavailable) && styles.helpButtonDisabled,
             pressed && styles.helpButtonPressed,
           ]}
         >
           <Text style={styles.helpButtonText}>
-            {closed ? "완료된 심부름이에요" : "내가 도와주기"}
+            {own
+              ? "내가 요청한 심부름"
+              : unavailable
+                ? getErrandStatusLabel(item?.status)
+                : "내가 도와주기"}
           </Text>
         </Pressable>
       </View>
