@@ -9,6 +9,7 @@ import { changePassword } from "@services/api/mypageApi";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { getAccessToken, getSession } from "@services/session";
 import { useRouter } from "expo-router";
+import Constants from "expo-constants";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -29,12 +30,6 @@ export default function MyConfig() {
   const router = useRouter();
 
   const { profile } = useCurrentUser();
-
-  // 알림 설정 상태
-  const [pushEnabled, setPushEnabled] = useState(true);
-  const [errandNotification, setErrandNotification] = useState(true);
-  const [communityNotification, setCommunityNotification] = useState(true);
-  const [bedtimeMode, setBedtimeMode] = useState(false);
 
   // 비밀번호 변경 모달 상태
   const [passwordModalVisible, setPasswordModalVisible] = useState(false);
@@ -121,37 +116,12 @@ export default function MyConfig() {
     }
   };
 
-  const handleOpenNotice = () => {
-    Alert.alert("공지사항", "현재 등록된 최신 공지사항이 없습니다.");
-  };
-
-  const handleOpenTerms = () => {
-    Alert.alert("이용약관", "HAAZY 서비스 이용약관을 준수합니다.");
-  };
-
-  const handleOpenPrivacy = () => {
-    Alert.alert("개인정보 처리방침", "회원님의 개인정보는 안전하게 보호됩니다.");
-  };
-
-  const handleWithdraw = () => {
-    if (Platform.OS === "web") {
-      window.alert("회원 탈퇴 기능은 고객센터(support@haazy.ac.kr)로 문의해주세요.");
-    } else {
-      Alert.alert(
-        "회원 탈퇴",
-        "회원 탈퇴 시 모든 활동 데이터와 포인트가 삭제됩니다. 계속 진행하시겠습니까?",
-        [
-          { text: "취소", style: "cancel" },
-          {
-            text: "탈퇴 문의",
-            style: "destructive",
-            onPress: () =>
-              Alert.alert("안내", "고객센터(support@haazy.ac.kr)로 문의 접수되었습니다."),
-          },
-        ]
-      );
-    }
-  };
+  const handleOpenNotice = () => Alert.alert("공지사항", "공지사항 연결은 준비 중입니다.");
+  const handleOpenTerms = () => Alert.alert("이용약관", "이용약관 문서 연결은 준비 중입니다.");
+  const handleOpenPrivacy = () =>
+    Alert.alert("개인정보 처리방침", "개인정보 처리방침 문서 연결은 준비 중입니다.");
+  const handleWithdraw = () =>
+    Alert.alert("회원 탈퇴", "회원 탈퇴는 준비 중입니다. 현재는 탈퇴나 문의가 접수되지 않습니다.");
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
@@ -192,36 +162,32 @@ export default function MyConfig() {
             icon={<MaterialCommunityIcons name="bell-outline" size={22} color="#111111" />}
             title="푸시 알림 받기"
             subtitle="주요 혜택 및 공지 알림"
-            isSwitch
-            switchValue={pushEnabled}
-            onValueChange={setPushEnabled}
+            value="준비 중"
+            showChevron={false}
           />
           <View style={styles.divider} />
           <Shift
             icon={<Ionicons name="bicycle-outline" size={22} color="#111111" />}
             title="심부름 알림"
             subtitle="새 심부름 매칭 및 지원 현황"
-            isSwitch
-            switchValue={errandNotification}
-            onValueChange={setErrandNotification}
+            value="준비 중"
+            showChevron={false}
           />
           <View style={styles.divider} />
           <Shift
             icon={<Ionicons name="chatbubbles-outline" size={22} color="#111111" />}
             title="커뮤니티 알림"
             subtitle="내 게시글 댓글 및 반응"
-            isSwitch
-            switchValue={communityNotification}
-            onValueChange={setCommunityNotification}
+            value="준비 중"
+            showChevron={false}
           />
           <View style={styles.divider} />
           <Shift
             icon={<Ionicons name="moon-outline" size={22} color="#111111" />}
             title="취침 모드 설정"
             subtitle="밤 23:00 ~ 08:00 알림 끄기"
-            isSwitch
-            switchValue={bedtimeMode}
-            onValueChange={setBedtimeMode}
+            value="준비 중"
+            showChevron={false}
           />
         </View>
 
@@ -283,7 +249,9 @@ export default function MyConfig() {
           <Shift
             icon={<Ionicons name="information-circle-outline" size={22} color="#111111" />}
             title="앱 버전"
-            value="v1.0.0 (최신)"
+            value={
+              Constants.expoConfig?.version ? `v${Constants.expoConfig.version}` : "버전 정보 없음"
+            }
             showChevron={false}
           />
         </View>
