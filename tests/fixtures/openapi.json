@@ -1,14 +1,13 @@
 {
   "openapi": "3.1.0",
   "info": { "title": "Haazy API", "description": "Haazy 백엔드 API 문서", "version": "1.0.0" },
-  "servers": [
-    {
-      "url": "https://haazy-aws.duckdns.org",
-      "description": "Generated server url"
-    }
-  ],
+  "servers": [{ "url": "https://haazy-aws.duckdns.org", "description": "Generated server url" }],
   "security": [{ "bearerAuth": [] }],
   "tags": [
+    {
+      "name": "대신해드림",
+      "description": "대신해요 일 등록·목록·검색·카테고리 필터·상세·수정·삭제 API. 모든 요청에 Bearer JWT가 필요합니다. 로그인 후 Authorize에 accessToken을 입력하세요."
+    },
     {
       "name": "사용자 인증",
       "description": "이메일 인증, 회원가입, 가입 여부 확인 및 로그인 API. 모두 인증 없이 호출할 수 있습니다."
@@ -16,6 +15,10 @@
     {
       "name": "관리자 사용자 관리",
       "description": "관리자 등급의 JWT가 필요한 사용자 생성·조회·수정·삭제 API"
+    },
+    {
+      "name": "마이페이지",
+      "description": "본인 정보 조회·수정, 비밀번호 변경, 심부름 및 포인트 거래 내역 조회"
     },
     {
       "name": "네이버 웹 로그인",
@@ -32,15 +35,71 @@
     {
       "name": "커뮤니티 좋아요",
       "description": "게시글 좋아요 API. 모든 요청에 Bearer JWT가 필요합니다."
+    },
+    {
+      "name": "분실물 찾기",
+      "description": "분실물·습득물 게시글 CRUD. 모든 요청에 Bearer JWT가 필요합니다."
     }
   ],
   "paths": {
+    "/lost/items": {
+      "get": {
+        "tags": ["분실물 찾기"],
+        "summary": "분실물·습득물 게시글 전체 조회",
+        "description": "최신 게시글부터 반환합니다.",
+        "operationId": "findAll",
+        "responses": {
+          "200": {
+            "description": "조회 완료",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/LostItemResponse" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["분실물 찾기"],
+        "summary": "분실물·습득물 게시글 작성",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LostItemCreateRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "작성 완료",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
+          },
+          "400": {
+            "description": "입력값이 잘못됨",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
+          },
+          "404": {
+            "description": "카테고리 없음",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
+          }
+        }
+      }
+    },
     "/community/posts": {
       "get": {
         "tags": ["커뮤니티 게시글"],
         "summary": "게시글 전체 조회",
         "description": "작성 시각이 최근인 게시글부터 반환합니다.",
-        "operationId": "findAll",
+        "operationId": "findAll_1",
         "responses": {
           "200": {
             "description": "조회 완료",
@@ -59,7 +118,7 @@
         "tags": ["커뮤니티 게시글"],
         "summary": "게시글 작성",
         "description": "로그인한 사용자를 작성자로 저장합니다. categoryId에는 존재하는 카테고리 ID를 입력합니다.",
-        "operationId": "create",
+        "operationId": "create_1",
         "requestBody": {
           "content": {
             "application/json": {
@@ -85,6 +144,12 @@
           },
           "401": {
             "description": "인증 필요",
+            "content": {
+              "*/*": { "schema": { "$ref": "#/components/schemas/CommunityPostResponse" } }
+            }
+          },
+          "404": {
+            "description": "카테고리 없음",
             "content": {
               "*/*": { "schema": { "$ref": "#/components/schemas/CommunityPostResponse" } }
             }
@@ -136,7 +201,7 @@
         "tags": ["커뮤니티 댓글"],
         "summary": "게시글 댓글 전체 조회",
         "description": "댓글과 대댓글을 작성 순서로 모두 반환합니다. parentId가 null이면 최상위 댓글입니다.",
-        "operationId": "findAll_1",
+        "operationId": "findAll_2",
         "parameters": [
           {
             "name": "postId",
@@ -174,7 +239,7 @@
         "tags": ["커뮤니티 댓글"],
         "summary": "댓글 작성",
         "description": "게시글에 최상위 댓글을 작성합니다. 작성자는 JWT에서 확인합니다.",
-        "operationId": "create_1",
+        "operationId": "create_2",
         "parameters": [
           {
             "name": "postId",
@@ -340,6 +405,27 @@
         "security": []
       }
     },
+    "/auth/user/refresh": {
+      "post": {
+        "tags": ["refresh-session-controller"],
+        "summary": "액세스 토큰 갱신",
+        "description": "응답으로 받은 새 리프레시 토큰으로 기존 값을 교체합니다.",
+        "operationId": "refresh",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RefreshTokenRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/TokenResponse" } } }
+          }
+        },
+        "security": []
+      }
+    },
     "/auth/user/naver-login": {
       "post": {
         "tags": ["사용자 인증"],
@@ -378,6 +464,21 @@
             "content": { "*/*": { "schema": { "$ref": "#/components/schemas/TokenResponse" } } }
           }
         },
+        "security": []
+      }
+    },
+    "/auth/user/logout": {
+      "post": {
+        "tags": ["refresh-session-controller"],
+        "summary": "현재 기기의 갱신 세션 종료",
+        "operationId": "logout",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RefreshTokenRequest" } }
+          },
+          "required": true
+        },
+        "responses": { "200": { "description": "OK" } },
         "security": []
       }
     },
@@ -515,7 +616,7 @@
         "tags": ["관리자 사용자 관리"],
         "summary": "사용자 생성",
         "description": "**필수 값:** 요청 본문의 `email`, `password`, `name`, `nickname`, `grade`와 관리자 Bearer 토큰.\n\n관리자가 이메일, 비밀번호, 이름, 닉네임과 등급을 지정해 사용자를 만듭니다.",
-        "operationId": "create_2",
+        "operationId": "create_3",
         "requestBody": {
           "content": {
             "application/json": {
@@ -551,40 +652,127 @@
     },
     "/api/errands": {
       "get": {
-        "tags": ["errand-controller"],
+        "tags": ["대신해드림"],
+        "summary": "일 목록 조회·검색·카테고리 필터",
+        "description": "### 사용 방법\n전체 목록, 제목·내용 검색, 카테고리 필터를 같은 API로 조회합니다.\n검색어와 카테고리를 함께 입력하면 두 조건에 모두 맞는 글을 조회합니다.\n최신 작성일 순으로 정렬하며, 작성일이 같으면 글 ID가 큰 순서입니다.\n\n### 조회 예시\n- 전체 목록: /api/errands\n- 검색: /api/errands?keyword=편의점\n- 카테고리: /api/errands?categoryId=1\n- 함께 조회: /api/errands?keyword=편의점&categoryId=1&page=0&size=20\n\n### 입력 조건\n- keyword: 선택, 앞뒤 공백 제거, 공백만 입력하면 전체 조회\n- categoryId: 선택, 양수\n- page: 기본 0, 0 이상\n- size: 기본 20, 1~100\n\n### 성공\n200 OK와 페이지 정보를 반환합니다. content는 글 목록, totalElements는 전체 글 수입니다.\n검색 결과가 없거나 결과를 넘어선 페이지는 200과 빈 content를 반환합니다.\n없는 양수 카테고리 ID로 필터해도 빈 목록을 반환합니다.\n\n### 오류\n- 400 VALIDATION_FAILED: page=-1, page=abc, size=0, size=101 등 범위·타입 오류\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n",
         "operationId": "getErrands",
         "parameters": [
-          { "name": "keyword", "in": "query", "required": false, "schema": { "type": "string" } },
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "제목·내용 검색어. 공백만 입력하면 전체 조회",
+            "required": false,
+            "schema": { "type": "string" },
+            "example": "편의점"
+          },
           {
             "name": "categoryId",
             "in": "query",
+            "description": "카테고리 ID 필터. 생략하면 전체 카테고리",
             "required": false,
-            "schema": { "type": "integer", "format": "int64" }
+            "schema": { "type": "integer", "format": "int64" },
+            "example": 1
           },
           {
             "name": "page",
             "in": "query",
+            "description": "페이지 번호(0 이상)",
             "required": false,
-            "schema": { "type": "integer", "format": "int32", "default": 0 }
+            "schema": { "type": "string", "minimum": 0 },
+            "example": 0
           },
           {
             "name": "size",
             "in": "query",
+            "description": "한 페이지 크기(1~100)",
             "required": false,
-            "schema": { "type": "integer", "format": "int32", "default": 20 }
+            "schema": { "type": "string", "maximum": 100, "minimum": 1 },
+            "example": 20
           }
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "성공: 일 목록 조회·검색·카테고리 필터",
             "content": {
-              "*/*": { "schema": { "$ref": "#/components/schemas/PageErrandListResponseDto" } }
+              "application/json": {
+                "examples": {
+                  "예시": {
+                    "description": "예시",
+                    "value": {
+                      "content": [
+                        {
+                          "id": 1,
+                          "requesterId": 10,
+                          "performerId": null,
+                          "categoryId": 1,
+                          "title": "편의점에서 물 사다 주세요",
+                          "content": "기숙사 입구에서 받을게요.",
+                          "price": 2000,
+                          "status": "MATCHING",
+                          "createdAt": "2026-10-13T17:30:00"
+                        }
+                      ],
+                      "number": 0,
+                      "size": 20,
+                      "totalElements": 1,
+                      "totalPages": 1,
+                      "first": true,
+                      "last": true,
+                      "numberOfElements": 1,
+                      "empty": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "page는 0 이상, size는 1~100이어야 합니다. page=abc 같은 타입 오류도 400입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
             }
           }
-        }
+        },
+        "security": [{ "bearerAuth": [] }]
       },
       "post": {
-        "tags": ["errand-controller"],
+        "tags": ["대신해드림"],
+        "summary": "일 등록",
+        "description": "### 사용 방법\n로그인 후 Authorize에 accessToken을 입력하고 Try it out으로 요청합니다.\ncategoryId는 실제 DB에 존재하는 카테고리 ID로 바꾸세요. 작성자는 JWT에서 자동으로 결정됩니다.\n\n### 요청 예시\n```json\n{\"categoryId\":1,\"title\":\"편의점에서 물 사다 주세요\",\"content\":\"기숙사 입구에서 받을게요.\",\"price\":2000}\n```\n\n### 입력 조건\n- categoryId: 필수, 1 이상, 존재하는 카테고리\n- title: 필수, 공백만 입력 불가, 최대 100자\n- content: 선택\n- price: 필수, 정수, 0 이상\n\n### 성공\n201 Created와 생성된 글 ID를 반환합니다. 예: 1. 신규 상태는 MATCHING입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: 필수값 누락, 제목 101자 이상, 음수 보상금, JSON·타입 오류\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 404 CATEGORY_NOT_FOUND: 존재하지 않는 카테고리\n",
         "operationId": "createErrand",
         "requestBody": {
           "content": {
@@ -593,9 +781,202 @@
           "required": true
         },
         "responses": {
+          "201": {
+            "description": "성공: 일 등록",
+            "content": {
+              "application/json": { "examples": { "예시": { "description": "예시", "value": 1 } } }
+            }
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "categoryId는 양수, title은 필수이며 최대 100자, price는 0 이상이어야 합니다. 잘못된 JSON·타입도 400입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "카테고리를 찾을 수 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "CATEGORY_NOT_FOUND": {
+                    "description": "CATEGORY_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "CATEGORY_NOT_FOUND",
+                      "message": "카테고리를 찾을 수 없습니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
+    "/api/chat/rooms": {
+      "post": {
+        "tags": ["chat-room-controller"],
+        "operationId": "createRoom",
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateRequest" } }
+          },
+          "required": true
+        },
+        "responses": {
           "200": {
             "description": "OK",
-            "content": { "*/*": { "schema": { "type": "integer", "format": "int64" } } }
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/Response" } } }
+          }
+        }
+      }
+    },
+    "/api/chat/rooms/{chatRoomId}/participants": {
+      "post": {
+        "tags": ["chat-room-controller"],
+        "operationId": "addParticipant",
+        "parameters": [
+          {
+            "name": "chatRoomId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AddParticipantRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/Response" } } }
+          }
+        }
+      }
+    },
+    "/lost/items/{id}": {
+      "get": {
+        "tags": ["분실물 찾기"],
+        "summary": "분실물·습득물 게시글 상세 조회",
+        "operationId": "findById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "조회 완료",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
+          },
+          "404": {
+            "description": "게시글 없음",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["분실물 찾기"],
+        "summary": "분실물·습득물 게시글 삭제",
+        "description": "작성자만 삭제할 수 있습니다.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "삭제 완료" },
+          "403": { "description": "작성자가 아님" },
+          "404": { "description": "게시글 없음" }
+        }
+      },
+      "patch": {
+        "tags": ["분실물 찾기"],
+        "summary": "분실물·습득물 게시글 수정",
+        "description": "작성자만 수정할 수 있습니다.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LostItemUpdateRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "수정 완료",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
+          },
+          "400": {
+            "description": "입력값이 잘못됨",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
+          },
+          "403": {
+            "description": "작성자가 아님",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
+          },
+          "404": {
+            "description": "게시글 또는 카테고리 없음",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/LostItemResponse" } } }
           }
         }
       }
@@ -605,7 +986,7 @@
         "tags": ["커뮤니티 댓글"],
         "summary": "댓글 또는 대댓글 삭제",
         "description": "해당 댓글의 작성자만 삭제할 수 있습니다. 최상위 댓글 삭제 시 대댓글도 함께 삭제됩니다.",
-        "operationId": "delete",
+        "operationId": "delete_1",
         "parameters": [
           {
             "name": "postId",
@@ -630,7 +1011,7 @@
         "tags": ["커뮤니티 댓글"],
         "summary": "댓글 또는 대댓글 수정",
         "description": "해당 댓글의 작성자만 내용을 수정할 수 있습니다.",
-        "operationId": "update",
+        "operationId": "update_1",
         "parameters": [
           {
             "name": "postId",
@@ -687,7 +1068,7 @@
       "get": {
         "tags": ["커뮤니티 게시글"],
         "summary": "게시글 상세 조회",
-        "operationId": "findById",
+        "operationId": "findById_1",
         "parameters": [
           {
             "name": "id",
@@ -716,8 +1097,8 @@
       "delete": {
         "tags": ["커뮤니티 게시글"],
         "summary": "게시글 삭제",
-        "description": "작성자만 삭제할 수 있습니다.",
-        "operationId": "delete_1",
+        "description": "작성자만 삭제할 수 있습니다. 댓글·대댓글·좋아요도 함께 삭제됩니다.",
+        "operationId": "delete_2",
         "parameters": [
           {
             "name": "id",
@@ -736,7 +1117,7 @@
         "tags": ["커뮤니티 게시글"],
         "summary": "게시글 수정",
         "description": "작성자만 제목과 내용을 수정할 수 있습니다.",
-        "operationId": "update_1",
+        "operationId": "update_2",
         "parameters": [
           {
             "name": "id",
@@ -823,7 +1204,7 @@
         "tags": ["관리자 사용자 관리"],
         "summary": "사용자 삭제",
         "description": "**필수 값:** 경로 매개변수 `email`과 관리자 Bearer 토큰.\n\n관리자가 지정한 사용자를 삭제합니다. 현재 로그인한 관리자 본인은 삭제할 수 없습니다.",
-        "operationId": "delete_2",
+        "operationId": "delete_3",
         "parameters": [
           {
             "name": "email",
@@ -847,7 +1228,7 @@
         "tags": ["관리자 사용자 관리"],
         "summary": "사용자 정보 일부 수정",
         "description": "**필수 값:** 경로 매개변수 `email`, 요청 본문, 관리자 Bearer 토큰. 본문의 `name`, `nickname`, `grade`는 모두 선택 값입니다.\n\n관리자가 변경할 필드만 보냅니다. 생략한 필드는 유지됩니다. 이름과 닉네임에 빈 문자열을 보내도 기존 값이 유지됩니다.",
-        "operationId": "update_2",
+        "operationId": "update_3",
         "parameters": [
           {
             "name": "email",
@@ -893,49 +1274,317 @@
         "security": [{ "bearerAuth": [] }]
       }
     },
+    "/api/users/me": {
+      "get": {
+        "tags": ["마이페이지"],
+        "summary": "내 정보 조회",
+        "description": "JWT의 사용자 ID로 본인 정보를 조회합니다. 비밀번호와 소셜 계정 식별자는 반환하지 않습니다.",
+        "operationId": "getProfile",
+        "responses": {
+          "401": {
+            "description": "유효한 Bearer JWT가 필요합니다.",
+            "content": {
+              "*/*": { "schema": { "$ref": "#/components/schemas/UserProfileResponse" } }
+            }
+          },
+          "404": {
+            "description": "사용자를 찾을 수 없습니다.",
+            "content": {
+              "*/*": { "schema": { "$ref": "#/components/schemas/UserProfileResponse" } }
+            }
+          },
+          "200": {
+            "description": "본인의 ID·이메일·이름·닉네임·등급·가입일 반환",
+            "content": {
+              "*/*": { "schema": { "$ref": "#/components/schemas/UserProfileResponse" } }
+            }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      },
+      "patch": {
+        "tags": ["마이페이지"],
+        "summary": "내 정보 수정",
+        "description": "name·nickname 중 변경할 값만 전송합니다. 각각 최대 30자이며 앞뒤 공백을 제거합니다. 최소 한 개 값이 필요하고 이메일·등급은 변경할 수 없습니다.",
+        "operationId": "updateProfile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UserProfileUpdateRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "수정된 본인 정보 반환",
+            "content": {
+              "*/*": { "schema": { "$ref": "#/components/schemas/UserProfileResponse" } }
+            }
+          },
+          "400": {
+            "description": "수정값 없음, 공백 또는 길이 제한 위반",
+            "content": {
+              "*/*": { "schema": { "$ref": "#/components/schemas/UserProfileResponse" } }
+            }
+          },
+          "401": {
+            "description": "유효한 Bearer JWT가 필요합니다.",
+            "content": {
+              "*/*": { "schema": { "$ref": "#/components/schemas/UserProfileResponse" } }
+            }
+          },
+          "404": {
+            "description": "사용자를 찾을 수 없습니다.",
+            "content": {
+              "*/*": { "schema": { "$ref": "#/components/schemas/UserProfileResponse" } }
+            }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
+    "/api/users/me/password": {
+      "patch": {
+        "tags": ["마이페이지"],
+        "summary": "내 비밀번호 변경",
+        "description": "필수 값은 currentPassword와 newPassword입니다. 현재 비밀번호가 일치할 때만 새 비밀번호를 BCrypt로 암호화해 저장합니다.",
+        "operationId": "changePassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UserPasswordChangeRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "비밀번호 변경 완료. 응답 본문 없음" },
+          "400": {
+            "description": "현재 비밀번호 불일치(INVALID_CURRENT_PASSWORD) 또는 새 비밀번호 정책 위반"
+          },
+          "401": { "description": "유효한 Bearer JWT가 필요합니다." },
+          "404": { "description": "사용자를 찾을 수 없습니다." }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
     "/api/errands/{errandId}": {
       "get": {
-        "tags": ["errand-controller"],
+        "tags": ["대신해드림"],
+        "summary": "일 상세 조회",
+        "description": "### 사용 방법\n등록 응답으로 받은 글 ID를 errandId에 입력합니다. 예: /api/errands/1\n\n### 성공\n200 OK와 글 정보를 반환합니다.\nrequesterId는 작성자, performerId는 수행자, price는 보상금(원), createdAt은 작성 일시입니다.\n신규 글의 performerId는 null이고 status는 MATCHING입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: errandId에 abc처럼 숫자가 아닌 값 입력\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 404 ERRAND_NOT_FOUND: 존재하지 않는 글\n",
         "operationId": "getErrand",
         "parameters": [
           {
             "name": "errandId",
             "in": "path",
+            "description": "등록된 글 ID",
             "required": true,
-            "schema": { "type": "integer", "format": "int64" }
+            "schema": { "type": "integer", "format": "int64" },
+            "example": 1
           }
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "성공: 일 상세 조회",
             "content": {
-              "*/*": { "schema": { "$ref": "#/components/schemas/ErrandListResponseDto" } }
+              "application/json": {
+                "examples": {
+                  "예시": {
+                    "description": "예시",
+                    "value": {
+                      "id": 1,
+                      "requesterId": 10,
+                      "performerId": null,
+                      "categoryId": 1,
+                      "title": "편의점에서 물 사다 주세요",
+                      "content": "기숙사 입구에서 받을게요.",
+                      "price": 2000,
+                      "status": "MATCHING",
+                      "createdAt": "2026-10-13T17:30:00"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "errandId가 숫자가 아닌 경우 400입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "심부름을 찾을 수 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "ERRAND_NOT_FOUND": {
+                    "description": "ERRAND_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "ERRAND_NOT_FOUND",
+                      "message": "심부름을 찾을 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
             }
           }
-        }
+        },
+        "security": [{ "bearerAuth": [] }]
       },
       "delete": {
-        "tags": ["errand-controller"],
+        "tags": ["대신해드림"],
+        "summary": "일 삭제",
+        "description": "### 사용 방법\n본인이 작성한 MATCHING 상태의 글 ID를 입력합니다. 요청 본문은 필요하지 않습니다.\n예: DELETE /api/errands/1\n\n### 성공\n204 No Content. 삭제가 완료되었으며 응답 본문이 없는 것이 정상입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: 숫자가 아닌 errandId\n- 400 ERRAND_NOT_EDITABLE: MATCHING이 아닌 글\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 403 ERRAND_ACCESS_DENIED: 다른 사람이 작성한 글\n- 404 ERRAND_NOT_FOUND: 존재하지 않거나 이미 삭제된 글\n",
         "operationId": "deleteErrand",
         "parameters": [
           {
             "name": "errandId",
             "in": "path",
+            "description": "등록된 글 ID",
             "required": true,
-            "schema": { "type": "integer", "format": "int64" }
+            "schema": { "type": "integer", "format": "int64" },
+            "example": 1
           }
         ],
-        "responses": { "200": { "description": "OK" } }
+        "responses": {
+          "204": { "description": "성공: 일 삭제" },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "심부름을 찾을 수 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "ERRAND_NOT_FOUND": {
+                    "description": "ERRAND_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "ERRAND_NOT_FOUND",
+                      "message": "심부름을 찾을 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "해당 심부름에 접근할 권한이 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "ERRAND_ACCESS_DENIED": {
+                    "description": "ERRAND_ACCESS_DENIED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 403,
+                      "code": "ERRAND_ACCESS_DENIED",
+                      "message": "해당 심부름에 접근할 권한이 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "현재 상태에서는 심부름을 수정하거나 삭제할 수 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "ERRAND_NOT_EDITABLE": {
+                    "description": "ERRAND_NOT_EDITABLE",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "ERRAND_NOT_EDITABLE",
+                      "message": "현재 상태에서는 심부름을 수정하거나 삭제할 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
       },
       "patch": {
-        "tags": ["errand-controller"],
+        "tags": ["대신해드림"],
+        "summary": "일 수정",
+        "description": "### 사용 방법\n본인이 작성한 MATCHING 상태의 글만 수정할 수 있습니다.\nPATCH이지만 categoryId·title·price를 모두 보내야 합니다.\ncontent를 생략하면 기존 내용이 유지되지 않고 null로 변경됩니다.\n\n### 요청 예시\n```json\n{\"categoryId\":1,\"title\":\"편의점에서 생수 두 병 사다 주세요\",\"content\":\"기숙사 입구에서 받을게요.\",\"price\":3000}\n```\n\n### 입력 조건\n등록과 동일합니다. 제목은 최대 100자이며 보상금은 0 이상입니다.\n\n### 성공\n204 No Content. 수정이 완료되었으며 응답 본문이 없는 것이 정상입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: 필수값 누락, 제목 101자 이상, 잘못된 JSON·타입\n- 400 ERRAND_NOT_EDITABLE: MATCHING이 아닌 글\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 403 ERRAND_ACCESS_DENIED: 다른 사람이 작성한 글\n- 404 ERRAND_NOT_FOUND: 존재하지 않는 글\n- 404 CATEGORY_NOT_FOUND: 존재하지 않는 카테고리\n",
         "operationId": "updateErrand",
         "parameters": [
           {
             "name": "errandId",
             "in": "path",
+            "description": "등록된 글 ID",
             "required": true,
-            "schema": { "type": "integer", "format": "int64" }
+            "schema": { "type": "integer", "format": "int64" },
+            "example": 1
           }
         ],
         "requestBody": {
@@ -944,7 +1593,131 @@
           },
           "required": true
         },
-        "responses": { "200": { "description": "OK" } }
+        "responses": {
+          "204": { "description": "성공: 일 수정" },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검증 실패(VALIDATION_FAILED) 또는 MATCHING이 아닌 글(ERRAND_NOT_EDITABLE)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  },
+                  "ERRAND_NOT_EDITABLE": {
+                    "description": "ERRAND_NOT_EDITABLE",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "ERRAND_NOT_EDITABLE",
+                      "message": "현재 상태에서는 심부름을 수정하거나 삭제할 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글(ERRAND_NOT_FOUND) 또는 카테고리(CATEGORY_NOT_FOUND)가 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "ERRAND_NOT_FOUND": {
+                    "description": "ERRAND_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "ERRAND_NOT_FOUND",
+                      "message": "심부름을 찾을 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  },
+                  "CATEGORY_NOT_FOUND": {
+                    "description": "CATEGORY_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "CATEGORY_NOT_FOUND",
+                      "message": "카테고리를 찾을 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "해당 심부름에 접근할 권한이 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "ERRAND_ACCESS_DENIED": {
+                    "description": "ERRAND_ACCESS_DENIED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 403,
+                      "code": "ERRAND_ACCESS_DENIED",
+                      "message": "해당 심부름에 접근할 권한이 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
+    "/lost/items/categories": {
+      "get": {
+        "tags": ["분실물 찾기"],
+        "summary": "분실물 카테고리 조회",
+        "description": "게시글 작성·수정에 사용할 categoryId와 이름을 반환합니다.",
+        "operationId": "findCategories",
+        "responses": {
+          "200": {
+            "description": "조회 완료",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/LostCategoryResponse" }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/community/posts/{postId}/likes/count": {
@@ -1089,29 +1862,319 @@
         "security": []
       }
     },
+    "/api/points/me/transactions": {
+      "get": {
+        "tags": ["마이페이지"],
+        "summary": "내 포인트 거래 내역",
+        "description": "### 사용 방법\n로그인 후 **Authorize**에 `accessToken`을 입력하고 실행합니다. 사용자 ID는 토큰에서 확인합니다.\n\n### 응답\n내 포인트 거래를 최신순으로 반환합니다. `amount`가 양수면 적립, 음수면 차감입니다.\n`description`은 거래 사유이고 `createdAt`은 거래 시각입니다. 내역이 없으면 `content`는 빈 배열입니다.\n",
+        "operationId": "getMyTransactions",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "페이지 번호. 첫 페이지는 0입니다.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int32", "default": 0, "minimum": 0 },
+            "example": 0
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "페이지당 항목 수. 1~100개까지 조회할 수 있습니다.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "내 포인트 거래 내역과 페이지 정보 반환",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "포인트 거래 내역": {
+                    "description": "포인트 거래 내역",
+                    "value": {
+                      "content": [
+                        {
+                          "id": 2,
+                          "amount": -200,
+                          "description": "포인트 사용",
+                          "createdAt": "2026-11-03T17:30:00"
+                        },
+                        {
+                          "id": 1,
+                          "amount": 500,
+                          "description": "심부름 완료 보상",
+                          "createdAt": "2026-11-03T16:00:00"
+                        }
+                      ],
+                      "number": 0,
+                      "size": 20,
+                      "totalElements": 2,
+                      "totalPages": 1,
+                      "first": true,
+                      "last": true,
+                      "numberOfElements": 2,
+                      "empty": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "페이지 번호 또는 크기의 범위·형식 오류",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "401": {
+            "description": "액세스 토큰이 없거나 만료되었거나 유효하지 않음",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
     "/api/errands/me": {
       "get": {
-        "tags": ["errand-controller"],
+        "tags": ["마이페이지"],
+        "summary": "내가 등록한 일 조회",
+        "description": "### 사용 방법\nJWT 사용자가 작성한 글만 최신순으로 조회합니다. 사용자 ID를 따로 입력하지 않습니다.\n예: /api/errands/me?page=0&size=20\n\n### 입력 조건\n- page: 기본 0, 0 이상\n- size: 기본 20, 1~100\n\n### 성공\n200 OK와 페이지 정보를 반환합니다. 등록한 글이 없으면 content는 빈 배열입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: page=-1, page=abc, size=0 등 범위·타입 오류\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n",
         "operationId": "getMyErrands",
         "parameters": [
           {
             "name": "page",
             "in": "query",
+            "description": "페이지 번호(0 이상)",
             "required": false,
-            "schema": { "type": "integer", "format": "int32", "default": 0 }
+            "schema": { "type": "string", "minimum": 0 },
+            "example": 0
           },
           {
             "name": "size",
             "in": "query",
+            "description": "한 페이지 크기(1~100)",
             "required": false,
-            "schema": { "type": "integer", "format": "int32", "default": 20 }
+            "schema": { "type": "string", "maximum": 100, "minimum": 1 },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공: 내가 등록한 일 조회",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "예시": {
+                    "description": "예시",
+                    "value": {
+                      "content": [
+                        {
+                          "id": 1,
+                          "requesterId": 10,
+                          "performerId": null,
+                          "categoryId": 1,
+                          "title": "편의점에서 물 사다 주세요",
+                          "content": "기숙사 입구에서 받을게요.",
+                          "price": 2000,
+                          "status": "MATCHING",
+                          "createdAt": "2026-10-13T17:30:00"
+                        }
+                      ],
+                      "number": 0,
+                      "size": 20,
+                      "totalElements": 1,
+                      "totalPages": 1,
+                      "first": true,
+                      "last": true,
+                      "numberOfElements": 1,
+                      "empty": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands/me"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "page는 0 이상, size는 1~100이어야 합니다. page=abc 같은 타입 오류도 400입니다.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands/me"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
+    "/api/errands/me/history": {
+      "get": {
+        "tags": ["마이페이지"],
+        "summary": "내 심부름 내역",
+        "description": "### 사용 방법\n로그인 후 **Authorize**에 `accessToken`을 입력하고 실행합니다. 사용자 ID는 토큰에서 확인합니다.\n\n### 응답\n내가 요청했거나 수행자로 지정된 심부름을 등록 최신순으로 반환합니다.\n`requesterId`는 요청자, `performerId`는 수행자입니다. 수행자가 정해지기 전에는 `performerId`가 `null`입니다.\n`price`는 보상금(원)이고 `createdAt`은 글 등록 시각입니다. 내역이 없으면 `content`는 빈 배열입니다.\n",
+        "operationId": "getMyHistory",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "페이지 번호. 첫 페이지는 0입니다.",
+            "required": false,
+            "schema": { "type": "string", "minimum": 0 },
+            "example": 0
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "페이지당 항목 수. 1~100개까지 조회할 수 있습니다.",
+            "required": false,
+            "schema": { "type": "string", "maximum": 100, "minimum": 1 },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "내 심부름 내역과 페이지 정보 반환",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "심부름 내역": {
+                    "description": "심부름 내역",
+                    "value": {
+                      "content": [
+                        {
+                          "id": 15,
+                          "requesterId": 10,
+                          "performerId": null,
+                          "categoryId": 1,
+                          "title": "편의점에서 물 사다 주세요",
+                          "content": "기숙사 입구에서 받을게요.",
+                          "price": 2000,
+                          "status": "MATCHING",
+                          "createdAt": "2026-11-03T17:00:00"
+                        }
+                      ],
+                      "number": 0,
+                      "size": 20,
+                      "totalElements": 1,
+                      "totalPages": 1,
+                      "first": true,
+                      "last": true,
+                      "numberOfElements": 1,
+                      "empty": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "페이지 번호 또는 크기의 범위·형식 오류",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "401": {
+            "description": "액세스 토큰이 없거나 만료되었거나 유효하지 않음",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        },
+        "security": [{ "bearerAuth": [] }]
+      }
+    },
+    "/api/chat/rooms/{chatRoomId}": {
+      "get": {
+        "tags": ["chat-room-controller"],
+        "operationId": "getRoom",
+        "parameters": [
+          {
+            "name": "chatRoomId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "*/*": { "schema": { "$ref": "#/components/schemas/Response" } } }
+          }
+        }
+      }
+    },
+    "/api/chat/rooms/{chatRoomId}/messages": {
+      "get": {
+        "tags": ["chat-message-controller"],
+        "operationId": "getMessages",
+        "parameters": [
+          {
+            "name": "chatRoomId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64" }
           }
         ],
         "responses": {
           "200": {
             "description": "OK",
             "content": {
-              "*/*": { "schema": { "$ref": "#/components/schemas/PageErrandListResponseDto" } }
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/ChatMessageResponseDto" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/rooms/my": {
+      "get": {
+        "tags": ["chat-room-controller"],
+        "operationId": "getMyRooms",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Response" } }
+              }
             }
           }
         }
@@ -1153,6 +2216,80 @@
   },
   "components": {
     "schemas": {
+      "LostItemCreateRequest": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "게시글 유형",
+            "enum": ["LOST", "FOUND"],
+            "example": "LOST"
+          },
+          "categoryId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "분실물 카테고리 조회 API에서 받은 ID",
+            "example": 9,
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "제목",
+            "example": "검은색 지갑을 잃어버렸어요",
+            "maxLength": 100,
+            "minLength": 0
+          },
+          "content": {
+            "type": "string",
+            "description": "상세 내용",
+            "example": "학생증이 들어 있는 검은색 지갑입니다.",
+            "minLength": 1
+          },
+          "location": {
+            "type": "string",
+            "description": "발생 장소",
+            "example": "본관 1층",
+            "maxLength": 255,
+            "minLength": 0
+          },
+          "occurredDate": {
+            "type": "string",
+            "format": "date",
+            "description": "발생 날짜",
+            "example": "2026-10-13"
+          },
+          "occurredTime": { "type": "string", "description": "발생 시간", "example": "15:30:00" },
+          "characteristics": {
+            "type": "string",
+            "description": "물건의 특징",
+            "example": "모서리에 작은 흠집이 있습니다.",
+            "maxLength": 1000,
+            "minLength": 0
+          }
+        },
+        "required": ["categoryId", "content", "location", "occurredDate", "title", "type"]
+      },
+      "LostItemResponse": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "authorId": { "type": "integer", "format": "int64" },
+          "categoryId": { "type": "integer", "format": "int64" },
+          "type": { "type": "string", "enum": ["LOST", "FOUND"] },
+          "status": {
+            "type": "string",
+            "enum": ["SEARCHING", "KEEPING", "MATCHED", "COMPLETED", "CLOSED"]
+          },
+          "title": { "type": "string" },
+          "content": { "type": "string" },
+          "location": { "type": "string" },
+          "occurredDate": { "type": "string", "format": "date" },
+          "occurredTime": { "type": "string" },
+          "characteristics": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
       "CommunityPostCreateRequest": {
         "type": "object",
         "properties": {
@@ -1227,7 +2364,8 @@
             "description": "가입할 이메일. 인증을 완료한 이메일과 같아야 합니다.",
             "example": "user@example.com",
             "maxLength": 254,
-            "minLength": 0
+            "minLength": 0,
+            "pattern": "^[^@\\s]+@dgsw\\.hs\\.kr$"
           },
           "emailVerificationToken": {
             "type": "string",
@@ -1271,17 +2409,12 @@
           "createdAt": { "type": "string", "format": "date-time", "description": "가입 시각" }
         }
       },
-      "NaverLoginRequest": {
+      "RefreshTokenRequest": {
         "type": "object",
         "properties": {
-          "naverAccessToken": {
-            "type": "string",
-            "description": "네이버 Android/iOS SDK에서 받은 액세스 토큰. 최대 8192자입니다.",
-            "maxLength": 8192,
-            "minLength": 0
-          }
+          "refreshToken": { "type": "string", "minLength": 1, "pattern": "[A-Za-z0-9_-]{43}" }
         },
-        "required": ["naverAccessToken"]
+        "required": ["refreshToken"]
       },
       "TokenResponse": {
         "type": "object",
@@ -1296,8 +2429,24 @@
             "format": "int64",
             "description": "토큰 유효 시간(초)",
             "example": 3600
+          },
+          "refreshToken": {
+            "type": "string",
+            "description": "액세스 토큰 갱신에 사용할 리프레시 토큰"
           }
         }
+      },
+      "NaverLoginRequest": {
+        "type": "object",
+        "properties": {
+          "naverAccessToken": {
+            "type": "string",
+            "description": "네이버 Android/iOS SDK에서 받은 액세스 토큰. 최대 8192자입니다.",
+            "maxLength": 8192,
+            "minLength": 0
+          }
+        },
+        "required": ["naverAccessToken"]
       },
       "LoginRequest": {
         "type": "object",
@@ -1340,7 +2489,8 @@
             "description": "인증번호를 받을 미가입 이메일. 최대 254자입니다.",
             "example": "user@example.com",
             "maxLength": 254,
-            "minLength": 0
+            "minLength": 0,
+            "pattern": "^[^@\\s]+@dgsw\\.hs\\.kr$"
           }
         },
         "required": ["email"]
@@ -1354,7 +2504,8 @@
             "description": "인증번호를 받은 이메일. 최대 254자입니다.",
             "example": "user@example.com",
             "maxLength": 254,
-            "minLength": 0
+            "minLength": 0,
+            "pattern": "^[^@\\s]+@dgsw\\.hs\\.kr$"
           },
           "code": {
             "type": "string",
@@ -1439,13 +2590,118 @@
       "ErrandDto": {
         "type": "object",
         "properties": {
-          "requesterId": { "type": "integer", "format": "int64" },
-          "categoryId": { "type": "integer", "format": "int64" },
-          "title": { "type": "string", "minLength": 1 },
-          "content": { "type": "string" },
-          "price": { "type": "integer", "format": "int32", "minimum": 0 }
+          "categoryId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "DB에 존재하는 카테고리 ID(소수 불가)",
+            "example": 1,
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "일 제목(1~100자)",
+            "example": "편의점에서 물 사다 주세요",
+            "maxLength": 100,
+            "minLength": 0
+          },
+          "content": {
+            "type": "string",
+            "description": "일 상세 내용(선택)",
+            "example": "기숙사 입구에서 받을게요."
+          },
+          "price": {
+            "type": "integer",
+            "format": "int32",
+            "description": "보상금(원, 0 이상 정수, 소수 불가)",
+            "example": 2000,
+            "minimum": 0
+          }
         },
         "required": ["categoryId", "price", "title"]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "timestamp": { "type": "string", "format": "date-time" },
+          "status": { "type": "integer", "format": "int32" },
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "path": { "type": "string" }
+        }
+      },
+      "CreateRequest": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "maxLength": 100, "minLength": 0 },
+          "participants": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+        },
+        "required": ["name"]
+      },
+      "Response": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "name": { "type": "string" },
+          "participants": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AddParticipantRequest": {
+        "type": "object",
+        "properties": { "username": { "type": "string" } }
+      },
+      "LostItemUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "게시글 유형",
+            "enum": ["LOST", "FOUND"],
+            "example": "LOST"
+          },
+          "categoryId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "분실물 카테고리 조회 API에서 받은 ID",
+            "example": 9,
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "제목",
+            "example": "검은색 지갑을 찾습니다",
+            "maxLength": 100,
+            "minLength": 0
+          },
+          "content": {
+            "type": "string",
+            "description": "상세 내용",
+            "example": "본관에서 분실했습니다.",
+            "minLength": 1
+          },
+          "location": {
+            "type": "string",
+            "description": "발생 장소",
+            "example": "본관 1층",
+            "maxLength": 255,
+            "minLength": 0
+          },
+          "occurredDate": {
+            "type": "string",
+            "format": "date",
+            "description": "발생 날짜",
+            "example": "2026-10-13"
+          },
+          "occurredTime": { "type": "string", "description": "발생 시간", "example": "15:30:00" },
+          "characteristics": {
+            "type": "string",
+            "description": "물건의 특징",
+            "example": "모서리에 작은 흠집이 있습니다.",
+            "maxLength": 1000,
+            "minLength": 0
+          }
+        },
+        "required": ["categoryId", "content", "location", "occurredDate", "title", "type"]
       },
       "CommunityPostUpdateRequest": {
         "type": "object",
@@ -1492,6 +2748,72 @@
           }
         }
       },
+      "UserProfileUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "변경할 이름. 생략하면 유지하며 공백만 입력할 수 없습니다.",
+            "example": "홍길동",
+            "maxLength": 30,
+            "minLength": 0,
+            "pattern": "(?s).*\\S.*"
+          },
+          "nickname": {
+            "type": "string",
+            "description": "변경할 닉네임. 생략하면 유지하며 공백만 입력할 수 없습니다.",
+            "example": "새별명",
+            "maxLength": 30,
+            "minLength": 0,
+            "pattern": "(?s).*\\S.*"
+          }
+        }
+      },
+      "UserProfileResponse": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "email": { "type": "string" },
+          "name": { "type": "string" },
+          "nickname": { "type": "string" },
+          "grade": {
+            "type": "string",
+            "description": "회원 등급. 일반 회원은 변경할 수 없습니다."
+          },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "UserPasswordChangeRequest": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "description": "현재 계정 비밀번호. JWT 인증과 별도로 확인합니다.",
+            "maxLength": 72,
+            "minLength": 0
+          },
+          "newPassword": {
+            "type": "string",
+            "description": "새 비밀번호. 8~72자, UTF-8 72바이트 이하이며 영문·숫자·특수문자를 각각 포함해야 합니다.",
+            "maxLength": 72,
+            "minLength": 8,
+            "pattern": "^(?=.*[A-Za-z])(?=.*\\d)(?=.*[!@#$%^&*(),.?\":{}|<>_+\\-=/;'\\[\\]\\\\`~]).+$"
+          }
+        },
+        "required": ["currentPassword", "newPassword"]
+      },
+      "LostCategoryResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "게시글 작성 시 사용하는 카테고리 ID",
+            "example": 9
+          },
+          "name": { "type": "string", "description": "카테고리 이름", "example": "전자기기" }
+        }
+      },
       "LikeCountResponse": {
         "type": "object",
         "properties": {
@@ -1524,56 +2846,14 @@
           "registered": { "type": "boolean", "description": "해당 이메일의 가입 여부" }
         }
       },
-      "ErrandListResponseDto": {
+      "ChatMessageResponseDto": {
         "type": "object",
         "properties": {
           "id": { "type": "integer", "format": "int64" },
-          "requesterId": { "type": "integer", "format": "int64" },
-          "performerId": { "type": "integer", "format": "int64" },
-          "categoryId": { "type": "integer", "format": "int64" },
-          "title": { "type": "string" },
+          "chatRoomId": { "type": "integer", "format": "int64" },
+          "username": { "type": "string" },
           "content": { "type": "string" },
-          "price": { "type": "integer", "format": "int32" },
-          "status": { "type": "string" },
           "createdAt": { "type": "string", "format": "date-time" }
-        }
-      },
-      "PageErrandListResponseDto": {
-        "type": "object",
-        "properties": {
-          "totalPages": { "type": "integer", "format": "int32" },
-          "totalElements": { "type": "integer", "format": "int64" },
-          "size": { "type": "integer", "format": "int32" },
-          "content": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/ErrandListResponseDto" }
-          },
-          "number": { "type": "integer", "format": "int32" },
-          "sort": { "$ref": "#/components/schemas/SortObject" },
-          "pageable": { "$ref": "#/components/schemas/PageableObject" },
-          "numberOfElements": { "type": "integer", "format": "int32" },
-          "first": { "type": "boolean" },
-          "last": { "type": "boolean" },
-          "empty": { "type": "boolean" }
-        }
-      },
-      "PageableObject": {
-        "type": "object",
-        "properties": {
-          "offset": { "type": "integer", "format": "int64" },
-          "sort": { "$ref": "#/components/schemas/SortObject" },
-          "paged": { "type": "boolean" },
-          "pageNumber": { "type": "integer", "format": "int32" },
-          "pageSize": { "type": "integer", "format": "int32" },
-          "unpaged": { "type": "boolean" }
-        }
-      },
-      "SortObject": {
-        "type": "object",
-        "properties": {
-          "empty": { "type": "boolean" },
-          "sorted": { "type": "boolean" },
-          "unsorted": { "type": "boolean" }
         }
       }
     },

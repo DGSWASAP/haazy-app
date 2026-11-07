@@ -1,6 +1,6 @@
 # haazy-app
 
-React Native (Expo) 기반의 cross-platform 애플리케이션 프로젝트입니다. GitHub Actions와 EAS Build를 연동하여 자동화된 CI/CD 파이프라인이 구축되어 있습니다.
+React Native (Expo) 기반의 Android/iOS 모바일 애플리케이션 프로젝트입니다. GitHub Actions와 EAS Build를 연동하여 자동화된 CI/CD 파이프라인이 구축되어 있습니다.
 
 ---
 
@@ -19,7 +19,7 @@ React Native (Expo) 기반의 cross-platform 애플리케이션 프로젝트입�
 ### 1. Repository Clone & Dependency Install
 
 ```bash
-git clone https://github.com/your-org/haazy-app.git
+git clone https://github.com/DGSWASAP/haazy-app.git
 cd haazy-app
 npm install
 
@@ -146,7 +146,7 @@ src/
   services/
     api/
       api.js          # 공통 HTTP 요청
-      communityApi.js # 커뮤니티 API
+      community/communityApi.js # 커뮤니티 API
     session.js        # 세션 저장·만료
     signupVerification.js # 임시 회원가입 인증
 ```
@@ -157,7 +157,7 @@ Expo Router가 경로로 인식하는 파일과 레이아웃은 `app/`에 둡니
 
 ## API 연동
 
-현재 Swagger의 36개 API와 화면 연결, 소셜 로그인 SDK 연결 방법, 검증 범위는 [API 연동 문서](docs/api-integration.md)를 참고하세요.
+2026-11-07에 확인한 Swagger의 54개 operation와 화면 연결, 소셜 로그인 SDK 연결 방법, 검증 범위는 [API 연동 문서](docs/api-integration.md)를 참고하세요.
 
 ```bash
 npm run test:api
