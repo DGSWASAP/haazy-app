@@ -178,5 +178,6 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
     expect(req).toBeDefined();
     expect(req.method).toBe("POST");
     expect(req.body.refreshToken).toBe("refresh-token-abc");
+    expect(req.authenticated).toBe(false);
   });
 });

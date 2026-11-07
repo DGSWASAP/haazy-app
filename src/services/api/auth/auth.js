@@ -1,6 +1,7 @@
 import { API_ENDPOINTS } from "../../../constants/api";
 import { saveSession } from "../../session";
 import { apiUrl, request } from "../api";
+export { logoutCurrentSession } from "../api";
 
 const publicRequest = (path, options) => request(path, null, { ...options, authenticated: false });
 

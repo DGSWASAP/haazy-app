@@ -5,6 +5,9 @@ const EXPIRY_KEY = "haazyTokenExpiresAt";
 const listeners = new Set();
 let storageTask = Promise.resolve();
 let expiryTimer;
+let revision = 0;
+let webRefreshToken = null;
+let webAccessToken = null;
 
 function scheduleExpiry(expiry) {
   clearTimeout(expiryTimer);
@@ -45,41 +48,128 @@ async function remove(key) {
 async function removeSession() {
   clearTimeout(expiryTimer);
   await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]);
+  if (Platform.OS !== "web") await remove(STORAGE_KEYS.SESSION);
+  webRefreshToken = webAccessToken = null;
+  revision += 1;
   notify(null);
 }
-export function clearSession(expectedToken) {
-  return serialized(async () => {
-    if (expectedToken !== undefined && (await read(STORAGE_KEYS.ACCESS_TOKEN)) !== expectedToken)
-      return;
-    await removeSession();
-  });
+
+function validateTokens({ accessToken, refreshToken = null }) {
+  if (typeof accessToken !== "string" || !accessToken.trim() || /\s/.test(accessToken))
+    throw new Error("로그인 응답에 유효한 토큰이 없습니다.");
+  if (
+    refreshToken !== null &&
+    (typeof refreshToken !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(refreshToken))
+  )
+    throw new Error("로그인 응답의 리프레시 토큰이 올바르지 않습니다.");
 }
-export function saveSession({ accessToken, expiresIn }) {
-  return serialized(async () => {
-    if (typeof accessToken !== "string" || !accessToken.trim())
-      throw new Error("로그인 응답에 토큰이 없습니다.");
+async function loadSession() {
+  let record;
+  if (Platform.OS !== "web") {
+    const raw = await read(STORAGE_KEYS.SESSION);
+    if (raw) {
+      try {
+        record = JSON.parse(raw);
+        if (record.version !== 1) throw new Error("Unsupported session");
+        validateTokens(record);
+        if (record.expiresAt !== null && !Number.isFinite(record.expiresAt))
+          throw new Error("Invalid expiry");
+      } catch {
+        await removeSession();
+        return null;
+      }
+    }
+  }
+  if (!record) {
+    const accessToken = await read(STORAGE_KEYS.ACCESS_TOKEN);
+    if (!accessToken) return null;
+    const expiry = Number(await read(EXPIRY_KEY));
+    record = {
+      version: 1,
+      accessToken,
+      refreshToken:
+        Platform.OS === "web" && accessToken === webAccessToken ? webRefreshToken : null,
+      expiresAt: Number.isFinite(expiry) && expiry > 0 ? expiry : null,
+    };
+    if (Platform.OS !== "web") {
+      await write(STORAGE_KEYS.SESSION, JSON.stringify(record));
+      await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]);
+    }
+  }
+  const refreshable = Platform.OS !== "web" && record.refreshToken;
+  if (!refreshable && record.expiresAt && Date.now() >= record.expiresAt) {
+    await removeSession();
+    return null;
+  }
+  scheduleExpiry(refreshable ? null : record.expiresAt);
+  return { ...record, revision };
+}
+async function storeSession(tokens) {
+  validateTokens(tokens);
+  const { accessToken, refreshToken = null, expiresIn } = tokens;
+  const expiresAt =
+    Number.isFinite(expiresIn) && expiresIn > 0 ? Date.now() + expiresIn * 1000 : null;
+  if (Platform.OS === "web") {
     try {
       await write(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
-      if (Number.isFinite(expiresIn) && expiresIn > 0)
-        await write(EXPIRY_KEY, String(Date.now() + expiresIn * 1000));
+      if (expiresAt) await write(EXPIRY_KEY, String(expiresAt));
       else await remove(EXPIRY_KEY);
     } catch (error) {
       await removeSession();
       throw error;
     }
-    scheduleExpiry(Number(await read(EXPIRY_KEY)));
-    notify(accessToken);
-    return accessToken;
+    webRefreshToken = refreshToken;
+    webAccessToken = accessToken;
+  } else {
+    await write(
+      STORAGE_KEYS.SESSION,
+      JSON.stringify({ version: 1, accessToken, refreshToken, expiresAt })
+    );
+    // 새 레코드가 있으면 legacy 키는 더 이상 읽지 않는다.
+    await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]).catch(() => {});
+  }
+  revision += 1;
+  scheduleExpiry(Platform.OS !== "web" && refreshToken ? null : expiresAt);
+  notify(accessToken);
+  return accessToken;
+}
+export function getSession() {
+  return serialized(loadSession);
+}
+export function saveSession(tokens) {
+  return serialized(() => storeSession(tokens));
+}
+export function replaceSession(expectedRevision, tokens) {
+  return serialized(async () => {
+    const current = await loadSession();
+    if (!current || current.revision !== expectedRevision) return false;
+    await storeSession(tokens);
+    return true;
   });
 }
-export function getAccessToken() {
+export function clearSession(expectedToken) {
   return serialized(async () => {
-    const expiry = Number(await read(EXPIRY_KEY));
-    if (expiry && Date.now() >= expiry) {
-      await removeSession();
-      return null;
-    }
-    scheduleExpiry(expiry);
-    return (await read(STORAGE_KEYS.ACCESS_TOKEN)) || null;
+    const current = await loadSession();
+    if (expectedToken !== undefined && current?.accessToken !== expectedToken) return;
+    await removeSession();
   });
+}
+export function clearSessionIfCurrent(expectedRevision) {
+  return serialized(async () => {
+    const current = await loadSession();
+    if (!current || current.revision !== expectedRevision) return false;
+    await removeSession();
+    return true;
+  });
+}
+export function withCurrentSession(expectedRevision, task) {
+  return serialized(async () => {
+    const current = await loadSession();
+    if (!current || current.revision !== expectedRevision)
+      throw Object.assign(new Error("로그인 세션이 변경되었습니다."), { code: "SESSION_CHANGED" });
+    return task();
+  });
+}
+export async function getAccessToken() {
+  return (await getSession())?.accessToken || null;
 }
