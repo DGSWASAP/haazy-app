@@ -1,55 +1,51 @@
 # 개발 점검 및 수정 기록
 
-점검일: 2026-10-20. 범위: Expo SDK 54의 기존 기능 오류 수정. 사용자 결정에 따라 SDK 업그레이드, HttpOnly 쿠키 인증, 준비 중 기능 및 소셜 로그인 UI는 후속 작업으로 남깁니다.
+2026-11-07 갱신. Expo SDK 54를 유지한다. 이전 점검 이후 추가된 인증·프로필·심부름·채팅·분실물 변경과 검증 범위는 [현재 개발 현황](development-progress.md), 제품 정책·작업 순서는 [구현 로드맵](superpowers/plans/2026-11-07-implementation-roadmap.md)을 따른다.
 
-## 수정한 문제
+## 현재 CI와 검사 범위
 
-- 오래되거나 자체 구현을 검증하던 테스트를 실제 모듈·화면 회귀 테스트로 교체했습니다.
-- 로고 에셋 교체를 별도 커밋으로 보존하고 SVG는 `expo-image`로 표시합니다.
-- 로그인 검증의 `test@a` 예외를 제거하고 비밀번호 공백을 변경하지 않습니다. 이름은 언어 제한 없이 공백이 아닌 최대 30자, 비밀번호는 서버 명세의 길이·문자 조건에 맞춥니다.
-- 시작 시 저장된 세션 만료를 확인하여 홈 또는 로그인으로 이동합니다. 세션 저장/삭제를 직렬화하고 변경을 화면에 알립니다. 오래된 요청의 401이 새 로그인 세션을 지우지 않습니다.
-- 모든 API 요청을 `request`로 통합했습니다. 명시적 토큰도 유효한 저장 세션과 대조하고, 공개 인증 요청에는 토큰을 보내지 않습니다. 요청 취소 및 10초 제한을 적용했습니다.
-- 이메일 변경·화면 이탈 이후 늦게 도착하는 인증 응답을 무시합니다. 60초 재발송 제한과 실제 시각 기준 만료를 적용했습니다. 서버의 가입 토큰 유효기간을 검사하고, 가입 토큰은 URL 대신 메모리에만 보관합니다.
-- 부모 댓글 삭제 시 답글 작성·수정 대상과 캐시를 정리합니다. 삭제 후 목록 재조회가 실패해도 삭제된 댓글에 다시 요청하지 않습니다.
-- 개발 환경의 공개 API 주소를 EAS의 모든 프로필에 지정하고 미구현 Mock 전환 설정과 오해를 부르는 환경 변수 예시를 제거했습니다.
-- 사용하지 않는 axios를 제거하고 SDK 범위 내 의존성을 갱신했습니다. React 19.1과 Jest 29에 맞는 테스트 도구 버전을 사용합니다.
-- PR 및 main/develop push에 lint·테스트·Expo 호환성·전체 플랫폼 번들·치명적 취약점 검사를 추가했습니다. 기존 EAS Preview 빌드는 main push에서 품질 검사 후 실행합니다.
+PR과 main/develop push에서 Node 22·npm ci·lint·Jest·Node API 테스트·Expo 호환성·Android/iOS/Web export·critical audit를 실행한다. main push에서만 이후 EAS Android preview APK를 빌드한다. quality 통과와 네이티브 바이너리/스토어 배포를 구분한다.
 
-## 검증
+계약 테스트는 2026-11-07 AWS Swagger snapshot의 54개 operation 전체를 실제 서비스/이동 URL과 비교한다. HTTP 응답은 mock이며 실제 권한·메일·정산·푸시 검증이 아니다. 자세한 범위와 원본 근거는 [API 연동](api-integration.md)을 확인한다. 사용자 데이터 변경·원격 배포는 실행하지 않았다.
 
-```bash
+```sh
 npm ci
 npm run lint -- --no-cache
 npm test -- --runInBand
 npm run test:api
-npx expo install --check
-npx expo export --platform all --max-workers 2
+CI=1 EXPO_OFFLINE=0 npx expo install --check
+EXPO_PUBLIC_API_BASE_URL=https://haazy-aws.duckdns.org npx expo export --platform all --max-workers 2
 npm audit --json
+npm audit --audit-level=critical
 ```
 
-자동 검증은 Jest 12개와 Node 테스트 26개입니다. API 계약 테스트는 제공된 Swagger snapshot의 36개 operation을 검증합니다. UI 회귀 테스트는 React renderer에서 인증 경쟁 상태, 세션 변경, 가입 만료 및 댓글 삭제 등을 실행합니다. 번들 생성은 네이티브 바이너리 빌드나 실기기 E2E를 대신하지 않습니다.
+## SDK 54 호환 보안 패치
 
-실제 계정/메일, 서버 데이터 변경을 사용하는 로그인·인증메일·게시글 CRUD 검증과 원격 EAS 빌드는 실행하지 않았습니다. 실제 서비스 토큰 철회는 첫 401 응답에서 감지하며, 서버에 세션 조회/갱신 API가 없어 앱 시작 시에는 로컬 만료 정보를 확인합니다.
+실행 시점의 npm audit 결과를 기준으로 상위 패키지가 이미 허용한 범위 안에서 lockfile만 갱신했다. package.json·Expo/React/React Native 버전 범위는 바꾸지 않았고 새 override나 SDK 강제 변경도 없다. npm ci로 실제 설치를 재구성하고 Expo 온라인 호환성 검사를 통과했다.
 
-## 남은 의존성 취약점
+| 패키지          | 이전 → 적용 버전 | 소비 경로                       |
+| --------------- | ---------------- | ------------------------------- |
+| body-parser     | 2.3.0 → 2.4.0    | RN CLI 개발 서버 요청 처리      |
+| launch-editor   | 2.14.1 → 2.14.2  | RN CLI 개발 도구의 편집기 실행  |
+| node-forge      | 1.4.0 → 1.4.3    | Expo CLI 인증서·코드 서명       |
+| qs              | 6.16.0 → 6.17.1  | body-parser query 처리          |
+| undici          | 6.28.1 → 6.29.1  | Expo CLI HTTP/TLS/WebSocket     |
+| brace-expansion | 2.1.4 → 2.1.7    | Expo CLI minimatch              |
+| brace-expansion | 5.0.9 → 5.0.12   | fingerprint 및 lint의 minimatch |
 
-`npm audit` 기준 72개(critical 1, high 49, moderate 22)에서 65개(critical 0, high 45, moderate 20)로 감소했습니다. 숫자는 상위 의존성으로 전파된 항목을 포함하며 독립적인 앱 취약점 65개를 뜻하지 않습니다. 남은 직접 권고 대상은 아래 6개 패키지입니다. 사용자 선택에 따라 SDK 54를 유지하며 호환되지 않는 강제 업그레이드를 적용하지 않았습니다.
+재감사 결과는 **47건 → 41건: critical 0, high 5, moderate 26, low 10**이다. 상위 의존성에 전파된 패키지 수를 포함하므로 독립 취약점 41개를 뜻하지 않는다. 남은 직접 advisory 출처와 영향은 다음과 같다.
 
-| 패키지                 | 경로·영향                                                        | 후속 조치                                                                                                                                                                                                 |
-| ---------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `braces`               | Metro/Jest 등 패턴 처리 도구, 깊게 중첩된 입력의 서비스 거부     | 현재 최신 3.0.3도 영향 범위. 상위 도구의 패치 추적. [권고](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)                                                                                             |
-| `decode-uri-component` | Expo Router → query-string의 잘못된 URL 디코딩, 런타임 영향 가능 | 수정된 0.5는 ESM으로 바뀌어 기존 CommonJS 호출에 단순 강제 교체하지 않음. Router/SDK 업그레이드에서 확인. [권고](https://github.com/advisories/GHSA-vcc3-ghjq-m6fr)                                       |
-| `image-size`           | Metro가 읽는 이미지의 파서 서비스 거부                           | 1.x 호환 패치 없음. 수정된 2.x와 호환되는 Metro/SDK 필요. [권고 1](https://github.com/advisories/GHSA-5p2g-fcmc-qvqq), [권고 2](https://github.com/advisories/GHSA-w3rx-r6r6-pgpr)                        |
-| `node-forge`           | Expo 개발 도구의 인증서·서명 라이브러리                          | 현재 최신 1.4.0도 영향 범위. 인증서 검증 패치 추적. [권고](https://github.com/advisories/GHSA-86w9-cpqp-85rv)                                                                                             |
-| `sprintf-js`           | Jest 등 개발 도구의 형식 문자열 처리                             | 현재 최신 1.1.3도 영향 범위. 상위 도구 교체/패치 추적. [권고](https://github.com/advisories/GHSA-hp3w-g68c-fv3c)                                                                                          |
-| `uuid`                 | Expo config-plugins → xcode                                      | 권고는 v3/v5/v6의 버퍼 경계 검사 문제. 설치된 xcode 호출은 v4이며 해당 경로에서 취약 함수 사용은 확인하지 못함. 상위 의존성 업그레이드 시 해소. [권고](https://github.com/advisories/GHSA-w5hq-g745-h8pq) |
+| 패키지               | 영향·후속 작업                                                                                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| decode-uri-component | Router → query-string의 잘못된 URL 디코딩에 따른 서비스 거부, 런타임 영향 가능. 현재 0.2.x 소비는 CommonJS이며 패치 계열은 ESM이다. 상위 Router의 호환 변경 없이 강제 교체하지 않는다. [권고](https://github.com/advisories/GHSA-qr28-fpjm-wq7f) |
+| image-size           | Metro 이미지 파서의 무한 루프. 수정 버전은 2.x이며 현재 Metro의 1.x API 소비와 호환 검증이 필요하다. 빌드 입력에 신뢰할 수 없는 이미지를 추가하지 않는다. [권고](https://github.com/advisories/GHSA-w3rx-r6r6-pgpr)                              |
+| deepmerge            | Expo 설정 도구의 객체 병합 시 prototype 오염. 현재 상위 버전 및 호환 패치 범위를 추적한다. [권고](https://github.com/advisories/GHSA-gcqx-w48m-w2h4)                                                                                             |
+| glob                 | 빌드 도구 파일 탐색에서 취소 후 추가 탐색 가능. 현재 13.x의 호환 패치 범위를 추적한다. [권고](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)                                                                                                 |
+| minimatch            | Expo/lint 파일 패턴 처리에서 서비스 거부. 현재 9.x/10.x와 수정된 11.x 사이의 호환 변경이 필요하다. [권고](https://github.com/advisories/GHSA-g3hv-75wg-m249)                                                                                     |
+| uuid                 | xcode 도구 등의 v3/v5/v6 버퍼 경계 검사. 기존 xcode 호출은 v4이며 취약 함수 사용을 확인하지 못했다. 상위 패키지 갱신으로 해소한다. [권고](https://github.com/advisories/GHSA-w5hq-g745-h8pq)                                                     |
 
-`postcss`와 `brace-expansion`의 동일 메이저 보안 패치는 `package.json` overrides에 명시했습니다. 상위 의존성이 수정된 버전을 채택하면 overrides를 제거하고 lint·테스트·번들을 재검증합니다.
+기존 `postcss`·1.x `brace-expansion` override는 유지한다. 상위 의존성이 패치를 포함하면 제거한 뒤 설치·lint·테스트·번들을 검증한다. 현재 CI 차단 기준은 critical이며 high/moderate 해결을 뜻하지 않는다. `npm audit fix --force`가 제안하는 SDK 변경은 적용하지 않는다.
 
-CI의 audit 차단 기준은 현재 `critical`입니다. 알려진 high/moderate 항목이 해결됐다는 의미가 아니며, SDK 업그레이드 후 남은 권고를 재평가해 기준을 강화해야 합니다. `npm audit fix --force`는 Expo 다운그레이드나 호환되지 않는 메이저 변경을 제안할 수 있으므로 사용하지 않습니다.
+## 실제 기능의 남은 조건
 
-## 유지한 제품 결정
-
-- Web 로그인은 localStorage 유지. XSS로부터 토큰 접근을 제한하는 HttpOnly 쿠키 방식은 백엔드와 함께 변경해야 합니다.
-- 카테고리 ID는 숫자 직접 입력 유지. 메타데이터 API나 확인된 ID·표시명 목록을 얻으면 선택 UI로 변경할 수 있습니다.
-- 대신해요·채팅·분실물·소셜 로그인 UI는 새로 구현하지 않습니다.
+채팅 송신·실시간·읽음, 실제 푸시, 공개 프로필·정확한 통계, 보상 확보·정산·가입 포인트, 사진·완료 상태 변경, 신고·차단·탈퇴는 [서버 담당자 전달 사항](backend-handoff.md)의 계약과 통합 검증이 필요하다. 미구현 기능의 성공·문의 접수·잔액을 앱에서 합성하지 않는다. 랜덤 매칭 UI/UX와 보관 기간·운영 책임은 별도 결정 사항이다.
