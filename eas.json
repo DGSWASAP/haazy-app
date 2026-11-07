@@ -11,7 +11,7 @@
         "simulator": true
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://port-0-haazy-mt9yq5ogb830faf7.sel3.cloudtype.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://haazy-aws.duckdns.org"
       }
     },
     "preview": {
@@ -20,13 +20,13 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://port-0-haazy-mt9yq5ogb830faf7.sel3.cloudtype.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://haazy-aws.duckdns.org"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://port-0-haazy-mt9yq5ogb830faf7.sel3.cloudtype.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://haazy-aws.duckdns.org"
       }
     }
   },
