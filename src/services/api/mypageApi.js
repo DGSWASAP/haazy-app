@@ -194,25 +194,9 @@ export async function getMyErrands({ page = 0, size = 20 } = {}, token, signal) 
  * 8. 내가 작성한 게시글 목록 조회
  */
 export async function getMyPosts(token, signal) {
-  try {
-    const posts = await listPosts(token, signal);
-    if (Array.isArray(posts) && posts.length > 0) {
-      return posts;
-    }
-  } catch {
-    // 폴백
-  }
-
-  return [
-    {
-      id: "post-1",
-      title: "중간고사 열람실 좌석 관련 팁 공유합니다",
-      body: "제2열람실 노트북 전용석은 8시 이전에 가야 여유롭습니다. 참고하셔서 시험공부 파이팅하세요!",
-      category: "정보",
-      name: "박찬우",
-      time: "2026.11.02",
-      likesCount: 5,
-      commentsCount: 3,
-    },
-  ];
+  const [profile, posts] = await Promise.all([
+    getMyProfile(token, signal),
+    listPosts(token, signal),
+  ]);
+  return posts.filter(post => post.authorId === profile.id);
 }

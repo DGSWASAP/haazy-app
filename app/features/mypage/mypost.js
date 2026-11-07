@@ -6,7 +6,7 @@ import { deletePost } from "@services/api/community/communityApi";
 import { getMyPosts } from "@services/api/mypageApi";
 import { getAccessToken } from "@services/session";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -20,39 +20,43 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-const CATEGORIES = ["전체", "정보", "일상", "질문"];
-
 export default function MyPost() {
   const router = useRouter();
   const [selectedCategory, setSelectedCategory] = useState("전체");
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const pending = useRef(null);
   const [selectedPost, setSelectedPost] = useState(null);
 
   const loadPosts = useCallback(() => {
-    let active = true;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
     setLoading(true);
+    setError(null);
 
     getAccessToken()
-      .then(token => getMyPosts(token))
+      .then(token => getMyPosts(token, controller.signal))
       .then(data => {
-        if (active) setPosts(data);
+        if (!controller.signal.aborted) setPosts(data);
       })
-      .catch(() => {
-        // Fallback handles errors
+      .catch(error => {
+        if (!controller.signal.aborted) setError(error);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 
   useFocusEffect(
     useCallback(() => {
       loadPosts();
+      return () => pending.current?.abort();
     }, [loadPosts])
   );
 
@@ -62,7 +66,7 @@ export default function MyPost() {
         const token = await getAccessToken();
         await deletePost(post.id, token);
         setPosts(prev => prev.filter(p => p.id !== post.id));
-        if (selectedPost?.id === post.id) setSelectedPost(null);
+        setSelectedPost(current => (current?.id === post.id ? null : current));
         Alert.alert("삭제 완료", "게시글이 삭제되었습니다.");
       } catch {
         Alert.alert("오류", "게시글 삭제에 실패했습니다.");
@@ -92,7 +96,7 @@ export default function MyPost() {
 
       {/* 카테고리 필터 칩 */}
       <View style={styles.categoryRow}>
-        {CATEGORIES.map(cat => {
+        {["전체", ...new Set(posts.map(post => post.category).filter(Boolean))].map(cat => {
           const isSelected = selectedCategory === cat;
           return (
             <Pressable
@@ -114,6 +118,17 @@ export default function MyPost() {
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={PALETTE.green} />
           <Text style={styles.loadingText}>게시글을 불러오는 중...</Text>
+        </View>
+      ) : error ? (
+        <View style={styles.centerContainer}>
+          <Text accessibilityRole="alert">게시글을 불러오지 못했습니다.</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="내 게시글 다시 불러오기"
+            onPress={loadPosts}
+          >
+            <Text>다시 시도</Text>
+          </Pressable>
         </View>
       ) : (
         <FlatList
@@ -152,11 +167,11 @@ export default function MyPost() {
                 <View style={styles.engagementRow}>
                   <View style={styles.engagementItem}>
                     <Ionicons name="heart-outline" size={14} color="#64748B" />
-                    <Text style={styles.engagementText}>{item.likesCount || 0}</Text>
+                    <Text style={styles.engagementText}>{item.likesCount ?? "—"}</Text>
                   </View>
                   <View style={styles.engagementItem}>
                     <Ionicons name="chatbubble-outline" size={14} color="#64748B" />
-                    <Text style={styles.engagementText}>{item.commentsCount || 0}</Text>
+                    <Text style={styles.engagementText}>{item.commentsCount ?? "—"}</Text>
                   </View>
                 </View>
               </View>

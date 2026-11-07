@@ -145,6 +145,29 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
     await expect(failedApi.getPointHistory()).rejects.toBe(failure);
   });
 
+  test("my_posts_excludes_other_authors_and_never_invents_a_fallback_post", async () => {
+    let posts = [
+      { id: "1", authorId: 1 },
+      { id: "2", authorId: 2 },
+      { id: "3", authorId: 1 },
+    ];
+    let failure;
+    const ownApi = createLoader({
+      "./api": apiMock,
+      "./community/communityApi": {
+        listPosts: async () => {
+          if (failure) throw failure;
+          return posts;
+        },
+      },
+    })("src/services/api/mypageApi.js");
+    expect((await ownApi.getMyPosts("token")).map(post => post.id)).toEqual(["1", "3"]);
+    posts = [];
+    expect(await ownApi.getMyPosts("token")).toEqual([]);
+    failure = new Error("offline");
+    await expect(ownApi.getMyPosts("token")).rejects.toBe(failure);
+  });
+
   test("getMyErrandsHistory requests /api/errands/me/history", async () => {
     const items = await api.getMyErrandsHistory({ page: 0, size: 20 }, "token-123");
     expect(Array.isArray(items)).toBe(true);

@@ -163,10 +163,12 @@ async function mountMyPosts(deletePost, options) {
   const harness = screenLoader(
     {
       "@services/api/mypageApi": {
-        getMyPosts: async () => [
-          { id: "post-1", title: "첫 번째 글", body: "첫 본문", category: "일상" },
-          { id: "post-2", title: "두 번째 글", body: "둘째 본문", category: "일상" },
-        ],
+        getMyPosts:
+          options?.getPosts ||
+          (async () => [
+            { id: "post-1", title: "첫 번째 글", body: "첫 본문", category: "일상" },
+            { id: "post-2", title: "두 번째 글", body: "둘째 본문", category: "일상" },
+          ]),
       },
       "@services/api/community/communityApi": { deletePost },
     },
@@ -178,12 +180,13 @@ async function mountMyPosts(deletePost, options) {
     renderer = create(React.createElement(MyPost));
   });
   mounted.push(renderer);
-  await act(async () => {
-    renderer.root
-      .findAllByType("Pressable")
-      .find(node => node.findAllByType("Text").some(text => text.props.children === "첫 번째 글"))
-      .props.onPress();
-  });
+  if (options?.select !== false)
+    await act(async () => {
+      renderer.root
+        .findAllByType("Pressable")
+        .find(node => node.findAllByType("Text").some(text => text.props.children === "첫 번째 글"))
+        .props.onPress();
+    });
   return { ...harness, renderer };
 }
 
@@ -208,6 +211,60 @@ test.each([401, 403])("post_delete_rejection_keeps_row_and_selection (%s)", asyn
   expect(renderer.root.findByType("Modal").props.visible).toBe(true);
   expect(alerts).toHaveBeenCalledWith("오류", "게시글 삭제에 실패했습니다.");
   expect(alerts.mock.calls.some(([title]) => title === "삭제 완료")).toBe(false);
+});
+
+test("post_delete_pending_does_not_close_a_different_post_opened_later", async () => {
+  let finish;
+  const pending = new Promise(resolve => {
+    finish = resolve;
+  });
+  const { renderer, alerts } = await mountMyPosts(() => pending);
+  let deleting;
+  await act(async () => {
+    deleteButton(renderer).props.onPress();
+    deleting = confirmDeletion(alerts);
+  });
+  await act(async () =>
+    renderer.root
+      .findAllByType("Pressable")
+      .find(node => node.findAllByType("Text").some(text => text.props.children === "두 번째 글"))
+      .props.onPress()
+  );
+  await act(async () => {
+    finish();
+    await deleting;
+  });
+  expect(postIds(renderer)).toEqual(["post-2"]);
+  expect(renderer.root.findByType("Modal").props.visible).toBe(true);
+  expect(
+    renderer.root.findAllByType("Text").filter(node => node.props.children === "두 번째 글")
+  ).toHaveLength(2);
+});
+
+test("my_posts_failure_has_retry_and_is_not_reported_as_an_empty_success", async () => {
+  let failed = true;
+  const { renderer } = await mountMyPosts(async () => {}, {
+    select: false,
+    getPosts: async () => {
+      if (failed) throw new Error("offline");
+      return [{ id: "post-1", title: "첫 번째 글", body: "본문", category: "카테고리 4" }];
+    },
+  });
+  expect(
+    renderer.root.findAllByType("Text").some(node => node.props.accessibilityRole === "alert")
+  ).toBe(true);
+  failed = false;
+  await act(async () =>
+    renderer.root.findByProps({ accessibilityLabel: "내 게시글 다시 불러오기" }).props.onPress()
+  );
+  expect(postIds(renderer)).toEqual(["post-1"]);
+  expect(
+    renderer.root.findAllByType("Text").some(node => node.props.accessibilityRole === "alert")
+  ).toBe(false);
+  await act(async () =>
+    renderer.root.findByProps({ accessibilityLabel: "카테고리 4" }).props.onPress()
+  );
+  expect(postIds(renderer)).toEqual(["post-1"]);
 });
 
 test("post_delete_without_session_keeps_row", async () => {
