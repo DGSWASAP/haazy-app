@@ -22,57 +22,72 @@ test("the chat tab opens the selected conversation in a separate room", async ()
     tree = create(React.createElement(ChatTab));
   });
   tree.root.findByType("ConversationListScreen").props.onSelectConversation({
-    id: "conversation-1",
+    id: "15",
     name: "Alex",
   });
   expect(push).toHaveBeenCalledWith({
     pathname: ROUTES.CHAT_ROOM,
-    params: { conversationId: "conversation-1", partnerName: "Alex", partnerAvatar: "" },
+    params: { conversationId: "15" },
   });
   await act(async () => tree.unmount());
 });
 
-test("the chat room route loads and sends messages for the selected conversation", async () => {
-  const fetchChatMessages = jest.fn(async () => []);
-  const savedMessage = { id: "message-1", text: "hello", from: "user" };
-  const createChatMessage = jest.fn(async () => savedMessage);
-  const publishConversationUpdate = jest.fn();
+test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity", async () => {
+  const messages = [
+    {
+      id: "42",
+      text: "안녕하세요",
+      from: "unknown",
+      senderUsername: "opaque-a",
+      createdAt: "2026-11-07T00:00:00Z",
+    },
+  ];
+  const fetchChatMessages = jest.fn(async () => messages);
+  const getChatRoom = jest.fn(async () => ({
+    id: "15",
+    name: "서버 채팅방",
+    participants: ["opaque-a", "opaque-b"],
+  }));
   const load = createLoader(
     {
       "../src/components/SessionGate": { default: ({ children }) => children, __esModule: true },
       "expo-router": {
-        useLocalSearchParams: () => ({ conversationId: "conversation-1", partnerName: "Alex" }),
+        useLocalSearchParams: () => ({
+          conversationId: "15",
+          partnerName: "위조된 이름",
+          partnerAvatar: "https://example.com/fake.png",
+        }),
+        useFocusEffect: callback => React.useEffect(callback, [callback]),
+      },
+      "react-native": {
+        AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
       },
       "./ChatScreen": { default: "ChatScreen", __esModule: true },
       "../../services/api/chat/chatApi": {
         fetchChatMessages,
-        createChatMessage,
+        getChatRoom,
         getChatApiConfigError: () => null,
+        CHAT_SEND_UNAVAILABLE_REASON: "메시지 전송은 준비 중입니다.",
       },
-      "../../services/api/chat/conversationEvents": { publishConversationUpdate },
     },
     { setInterval: () => 1, clearInterval: () => {} }
   );
   const ChatRoom = load("app/chat.js").default;
   let tree;
-  await act(async () => {
-    tree = create(React.createElement(ChatRoom));
-  });
-  expect(fetchChatMessages).toHaveBeenCalledWith({ conversationId: "conversation-1" });
-  expect(tree.root.findByType("ChatScreen").props.partnerName).toBe("Alex");
-  await act(async () => {
-    expect(await tree.root.findByType("ChatScreen").props.onSendMessage({ text: "hello" })).toBe(
-      true
-    );
-  });
-  expect(createChatMessage).toHaveBeenCalledWith({
-    conversationId: "conversation-1",
-    message: { text: "hello" },
-  });
-  expect(tree.root.findByType("ChatScreen").props.initialMessages).toEqual([savedMessage]);
-  tree.root.findByType("ChatScreen").props.onMessageSent(savedMessage);
-  expect(publishConversationUpdate).toHaveBeenCalledWith(
-    expect.objectContaining({ id: "conversation-1", name: "Alex", lastMessage: "hello" })
-  );
-  await act(async () => tree.unmount());
+  try {
+    await act(async () => {
+      tree = create(React.createElement(ChatRoom));
+    });
+    expect(fetchChatMessages).toHaveBeenCalledWith({
+      conversationId: "15",
+      signal: expect.any(AbortSignal),
+    });
+    const props = tree.root.findByType("ChatScreen").props;
+    expect(props.conversationName).toBe("서버 채팅방");
+    expect(props.initialMessages).toEqual(messages);
+    expect(props.onSendMessage).toBeUndefined();
+    expect(props.sendUnavailableReason).toContain("준비 중");
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
 });

@@ -102,7 +102,9 @@ function FadingTopBlur({ style }) {
 }
 
 export default function ChatScreen({
-  partnerName = "Lewis",
+  conversationName = "채팅방",
+  conversationId,
+  sendUnavailableReason = "메시지 전송은 준비 중입니다.",
   partnerAvatar = null,
   initialMessages = [],
   onSendMessage,
@@ -119,17 +121,20 @@ export default function ChatScreen({
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState(null);
   const flatListRef = useRef(null);
+  const sendPending = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const sending = isSending || submitting;
+  const visibleError = errorMessage || sendError;
 
   useEffect(() => {
     setMessages(initialMessages);
   }, [initialMessages]);
 
   async function pickPhoto() {
+    if (!onSendMessage || sending) return;
     if (!ImagePicker) {
-      Alert.alert(
-        "사진 첨부 준비 중",
-        "새 Android 빌드가 필요합니다. npx expo run:android로 다시 설치한 뒤 사진을 선택할 수 있습니다."
-      );
+      Alert.alert("사진 첨부 준비 중", "사진 첨부 기능을 이용할 수 없습니다.");
       return;
     }
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -153,9 +158,12 @@ export default function ChatScreen({
   }
 
   async function handleSend() {
+    if (!onSendMessage || sending || sendPending.current) return;
     const text = input.trim();
     if (!text && !attachment) return;
-
+    sendPending.current = true;
+    setSubmitting(true);
+    setSendError("");
     const newMessage = {
       id: Date.now().toString(),
       text,
@@ -163,20 +171,20 @@ export default function ChatScreen({
       createdAt: new Date().toISOString(),
       attachment,
     };
-
-    setInput("");
-    if (onSendMessage) {
-      const wasSaved = await onSendMessage(newMessage);
-      if (wasSaved === false) {
-        setInput(text);
+    try {
+      if ((await onSendMessage(newMessage)) !== true) {
+        setSendError("메시지를 보내지 못했습니다. 다시 시도해주세요.");
         return;
       }
-    } else {
-      setMessages(currentMessages => [...currentMessages, newMessage]);
+      setInput("");
+      setAttachment(null);
+      onMessageSent?.(newMessage);
+    } catch (error) {
+      setSendError(error.message || "메시지를 보내지 못했습니다.");
+    } finally {
+      sendPending.current = false;
+      setSubmitting(false);
     }
-    // 대화 목록이 최근 메시지와 시간으로 즉시 갱신되도록 알립니다.
-    onMessageSent?.(newMessage);
-    setAttachment(null);
   }
 
   function renderAvatar(size) {
@@ -191,7 +199,7 @@ export default function ChatScreen({
     return (
       <View style={[styles.avatarFallback, { width: size, height: size, borderRadius: size / 2 }]}>
         <Text style={[styles.avatarInitial, { fontSize: size * 0.42 }]}>
-          {partnerName?.[0]?.toUpperCase() || "U"}
+          {conversationName?.[0]?.toUpperCase() || "U"}
         </Text>
       </View>
     );
@@ -203,8 +211,14 @@ export default function ChatScreen({
     // inverted list에서는 앞 항목이 시간상 더 최신(화면상 아래) 메시지입니다.
     const newerMessage = reversed[index - 1];
     const olderMessage = reversed[index + 1];
-    const connectsToNewer = newerMessage?.from === item.from;
-    const connectsToOlder = olderMessage?.from === item.from;
+    const sameSender = message =>
+      item.from === "unknown"
+        ? Boolean(item.senderUsername) &&
+          message?.from === "unknown" &&
+          message.senderUsername === item.senderUsername
+        : message?.from === item.from;
+    const connectsToNewer = sameSender(newerMessage);
+    const connectsToOlder = sameSender(olderMessage);
     const showAvatar = !isMine && !connectsToNewer;
     const imageUrl = item.imageUrl || item.attachment?.uri;
     const latestOwnMessage = [...messages].reverse().find(message => message.from === "user");
@@ -229,6 +243,9 @@ export default function ChatScreen({
       >
         {!isMine && <View style={styles.avatarSlot}>{showAvatar && renderAvatar(30)}</View>}
         <View style={styles.messageBody}>
+          {item.from === "unknown" && !connectsToOlder ? (
+            <Text style={styles.readReceipt}>발신자 정보 준비 중</Text>
+          ) : null}
           <View
             style={[
               styles.bubble,
@@ -283,17 +300,18 @@ export default function ChatScreen({
           <View style={styles.profileArea}>
             {renderAvatar(40)}
             <Text numberOfLines={1} style={styles.headerName}>
-              {partnerName}
+              {conversationName}
             </Text>
           </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="채팅 정보"
+            disabled={!conversationId}
             hitSlop={12}
             onPress={() =>
               router.push({
                 pathname: ROUTES.CONVERSATION_INFO,
-                params: { partnerName, partnerAvatar: partnerAvatar || "" },
+                params: { conversationId },
               })
             }
             style={styles.headerControl}
@@ -302,20 +320,25 @@ export default function ChatScreen({
           </Pressable>
         </View>
 
-        {!!errorMessage && (
+        {!!visibleError && (
           <Pressable
             accessibilityRole="button"
             onPress={onRetry}
             disabled={!onRetry}
             style={[styles.errorBanner, { top: insets.top + 74 }]}
           >
-            <Text style={styles.errorText}>
-              {errorMessage}
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              {visibleError}
               {onRetry ? " 다시 시도" : ""}
             </Text>
           </Pressable>
         )}
 
+        {!onSendMessage ? (
+          <Text style={{ padding: 12, textAlign: "center", color: "#64748B" }}>
+            {sendUnavailableReason}
+          </Text>
+        ) : null}
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}>
           <View style={styles.composerWrap}>
             <View style={styles.composer}>
@@ -341,7 +364,8 @@ export default function ChatScreen({
                 </View>
               )}
               <TextInput
-                autoFocus
+                autoFocus={Boolean(onSendMessage)}
+                editable={Boolean(onSendMessage) && !sending}
                 accessibilityLabel="메시지 입력"
                 style={styles.input}
                 value={input}
@@ -355,6 +379,7 @@ export default function ChatScreen({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="사진 첨부"
+                disabled={!onSendMessage || sending}
                 hitSlop={10}
                 onPress={pickPhoto}
                 style={styles.iconButton}
@@ -364,15 +389,15 @@ export default function ChatScreen({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="메시지 보내기"
-                disabled={(!input.trim() && !attachment) || isSending}
+                disabled={!onSendMessage || (!input.trim() && !attachment) || sending}
                 hitSlop={10}
                 onPress={handleSend}
                 style={styles.sendButton}
               >
                 <Ionicons
-                  name={isSending ? "time-outline" : "send-outline"}
+                  name={sending ? "time-outline" : "send-outline"}
                   size={29}
-                  color={(input.trim() || attachment) && !isSending ? "#0088FF" : "#A9A9A9"}
+                  color={(input.trim() || attachment) && !sending ? "#0088FF" : "#A9A9A9"}
                 />
               </Pressable>
             </View>
