@@ -153,3 +153,16 @@ test("expiration notifies mounted screens and removes the stored token", async (
   assert.equal(storage.has("userToken"), false);
   unsubscribe();
 });
+
+test("another_web_tabs_login_invalidates_old_revision_before_conditional_clear", async () => {
+  const storage = new Map();
+  const first = sessionHarness({ storage }).session;
+  const second = sessionHarness({ storage }).session;
+  await first.saveSession({ accessToken: "account-a", refreshToken });
+  const before = await first.getSession();
+  await second.saveSession({ accessToken: "account-b", refreshToken: "b".repeat(43) });
+  assert.equal(await first.clearSessionIfCurrent(before.revision), false);
+  assert.equal(await second.getAccessToken(), "account-b");
+  assert.equal((await first.getSession()).refreshToken, null);
+  await second.clearSession();
+});

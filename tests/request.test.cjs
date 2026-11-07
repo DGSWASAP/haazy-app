@@ -329,3 +329,45 @@ test("legacy_logout_reports_remote_unconfirmed_and_still_clears_local_session", 
   assert.equal(h.calls.length, 0);
   assert.equal(await h.session.getSession(), null);
 });
+
+test("same_account_rotation_does_not_turn_an_inflight_successful_patch_into_failure", async () => {
+  const started = deferred(),
+    successfulPatch = deferred();
+  const h = await mobileHarness(async (url, options) => {
+    if (url.endsWith("/refresh"))
+      return reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 });
+    if (url.endsWith("/profile")) {
+      started.resolve();
+      return successfulPatch.promise;
+    }
+    return options.headers.Authorization === "Bearer original" ? reply(401, {}) : reply(200, {});
+  });
+  const pending = h.request("/profile", "original", {
+    method: "PATCH",
+    body: { nickname: "새별명" },
+  });
+  await started.promise;
+  await h.request("/other", "original");
+  successfulPatch.resolve(reply(200, { nickname: "새별명" }));
+  assert.equal((await pending).nickname, "새별명");
+  await h.session.clearSession();
+});
+
+test("mounted_callers_old_token_follows_only_rotations_of_the_same_login", async () => {
+  const h = await mobileHarness(async (url, options) => {
+    if (url.endsWith("/refresh"))
+      return reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 });
+    return options.headers.Authorization === "Bearer original" ? reply(401, {}) : reply(200, {});
+  });
+  await h.request("/first", "original");
+  await h.request("/second", "original");
+  assert.equal(h.calls.at(-1).headers.Authorization, "Bearer rotated");
+  await h.session.saveSession({ accessToken: "account-b", refreshToken: "c".repeat(43) });
+  const callsBefore = h.calls.length;
+  await assert.rejects(
+    () => h.request("/third", "original"),
+    error => error.status === 401
+  );
+  assert.equal(h.calls.length, callsBefore);
+  await h.session.clearSession();
+});

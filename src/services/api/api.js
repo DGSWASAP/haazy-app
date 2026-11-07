@@ -31,8 +31,13 @@ function sessionChanged() {
 }
 async function assertCurrent(snapshot) {
   const current = await getSession();
-  if (!current || current.revision !== snapshot.revision || endingSessions.has(snapshot.revision))
+  if (
+    !current ||
+    current.identityRevision !== snapshot.identityRevision ||
+    endingSessions.has(snapshot.identityRevision)
+  )
     throw sessionChanged();
+  return current;
 }
 const canRefresh = snapshot => Platform.OS !== "web" && Boolean(snapshot?.refreshToken);
 
@@ -40,7 +45,8 @@ function refreshSession(snapshot) {
   if (refreshFlight?.revision === snapshot.revision) return refreshFlight.promise;
   const flight = { revision: snapshot.revision };
   flight.promise = (async () => {
-    await assertCurrent(snapshot);
+    const current = await assertCurrent(snapshot);
+    if (current.revision !== snapshot.revision) return current;
     try {
       const tokens = await request("/auth/user/refresh", null, {
         authenticated: false,
@@ -53,7 +59,6 @@ function refreshSession(snapshot) {
       const next = await getSession();
       if (next?.revision !== snapshot.revision + 1 || next.accessToken !== tokens.accessToken)
         throw sessionChanged();
-      if (endingSessions.has(snapshot.revision)) endingSessions.add(next.revision);
       return next;
     } catch (error) {
       if (error.status === 401 && error.code !== "SESSION_CHANGED")
@@ -79,9 +84,8 @@ export async function getValidAccessToken() {
 
 export async function request(path, token, options = {}) {
   if (options.authenticated === false) return sendRequest(path, null, options);
-  let snapshot = await getSession();
-  if (!snapshot || (token !== undefined && token !== snapshot.accessToken))
-    throw new ApiError("로그인이 필요합니다. 다시 로그인해주세요.", 401);
+  let snapshot = await getSession(token);
+  if (!snapshot) throw new ApiError("로그인이 필요합니다. 다시 로그인해주세요.", 401);
   let refreshed = false;
   if (canRefresh(snapshot) && snapshot.expiresAt && Date.now() >= snapshot.expiresAt) {
     snapshot = await refreshSession(snapshot);
@@ -115,7 +119,7 @@ export async function request(path, token, options = {}) {
 export async function logoutCurrentSession() {
   const initial = await getSession();
   if (!initial) return { remoteConfirmed: false, localCleared: true };
-  endingSessions.add(initial.revision);
+  endingSessions.add(initial.identityRevision);
   let snapshot = initial;
   let remoteConfirmed = false;
   try {
@@ -141,8 +145,7 @@ export async function logoutCurrentSession() {
     const localCleared = await clearSessionIfCurrent(snapshot.revision);
     return { remoteConfirmed, localCleared };
   } finally {
-    endingSessions.delete(initial.revision);
-    endingSessions.delete(snapshot.revision);
+    endingSessions.delete(initial.identityRevision);
   }
 }
 

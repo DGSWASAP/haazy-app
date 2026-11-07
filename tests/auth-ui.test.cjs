@@ -384,6 +384,30 @@ test("session invalidation clears the mounted community screen", async () => {
   await ui.unmount();
 });
 
+test("same_login_token_rotation_preserves_the_community_editor_and_draft", async () => {
+  let notify;
+  const ui = screen("features/(tabs)/home/Home.js", {
+    session: {
+      getAccessToken: async () => "original",
+      subscribeSession: listener => {
+        notify = listener;
+        return () => {};
+      },
+    },
+    community: { listPosts: async () => [] },
+  });
+  await ui.mount();
+  await act(async () => ui.tree.root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
+  await act(async () =>
+    ui.tree.root.findByType("PostEditor").props.onTitleChange("작성 중인 제목")
+  );
+  await act(async () => notify("rotated", { reason: "refresh" }));
+  assert.equal(ui.tree.root.findByType("PostEditor").props.title, "작성 중인 제목");
+  await act(async () => notify("account-b", { reason: "login" }));
+  assert.equal(ui.tree.root.findAllByType("PostEditor").length, 0);
+  await ui.unmount();
+});
+
 test("email changes discard a pending confirmation and never navigate with its token", async () => {
   let resolve;
   const ui = screen("features/auth/EmailVerification.js", {
