@@ -1,5 +1,6 @@
 import { request } from "./api";
 import { listPosts } from "./community/communityApi";
+import { getErrandRole, normalizeErrand } from "./errand/errandApi";
 
 /**
  * 1. 마이페이지 내 정보 조회 (GET /api/users/me)
@@ -73,14 +74,25 @@ export async function logoutUser({ refreshToken = "" } = {}, token) {
  * 5. 내 포인트 거래 내역 조회 (GET /api/points/me/transactions)
  * Swagger 설명: 내 포인트 거래를 최신순으로 반환. amount가 양수면 적립, 음수면 차감.
  */
-export async function getMyPointTransactions({ page = 0, size = 20 } = {}, token, signal) {
+export async function listMyPointTransactions({ page = 0, size = 20 } = {}, token, signal) {
+  if (!Number.isSafeInteger(page) || page < 0 || !Number.isSafeInteger(size) || size <= 0)
+    throw new Error("포인트 내역 페이지를 확인해주세요.");
   const res = await request("/api/points/me/transactions", token, {
     query: { page, size },
     signal,
   });
   const items = Array.isArray(res) ? res : res?.content;
   if (!Array.isArray(items)) throw new Error("포인트 내역 응답이 올바르지 않습니다.");
-  return items.map(item => {
+  const number = Array.isArray(res) ? page : (res.number ?? page);
+  const totalPages = Array.isArray(res) ? page + 1 : res.totalPages;
+  if (
+    !Number.isSafeInteger(number) ||
+    number !== page ||
+    !Number.isSafeInteger(totalPages) ||
+    totalPages < 0
+  )
+    throw new Error("포인트 내역 페이지 응답이 올바르지 않습니다.");
+  const content = items.map(item => {
     if (item.id == null || !Number.isSafeInteger(item.amount))
       throw new Error("포인트 거래 정보가 올바르지 않습니다.");
     return {
@@ -100,6 +112,11 @@ export async function getMyPointTransactions({ page = 0, size = 20 } = {}, token
       createdAt: item.createdAt,
     };
   });
+  return { content, number, totalPages };
+}
+
+export async function getMyPointTransactions(options, token, signal) {
+  return (await listMyPointTransactions(options, token, signal)).content;
 }
 
 // 하위 호환 별칭
@@ -110,86 +127,34 @@ export const getPointHistory = getMyPointTransactions;
  * Swagger 설명: 내가 요청했거나 수행자로 지정된 심부름을 등록 최신순으로 반환.
  * requesterId는 요청자, performerId는 수행자.
  */
-export async function getMyErrandsHistory({ page = 0, size = 20 } = {}, token, signal) {
-  try {
-    const res = await request("/api/errands/me/history", token, {
-      query: { page, size },
-      signal,
-    });
-    const items = res?.content || (Array.isArray(res) ? res : []);
-    if (items.length > 0) {
-      return items.map(item => ({
-        id: String(item.id),
-        title: item.title,
-        content: item.content,
-        category: `카테고리 ${item.categoryId || 1}`,
-        price: item.price || 0,
-        status: item.status || "MATCHING",
-        requesterId: item.requesterId,
-        performerId: item.performerId,
-        role: item.performerId ? "performed" : "requested",
-        date: item.createdAt ? new Date(item.createdAt).toLocaleDateString("ko-KR") : "2026.11.03",
-        createdAt: item.createdAt,
-      }));
-    }
-    return [
-      // {
-      //   id: "errand-hist-1",
-      //   title: "편의점에서 물 사다 주세요",
-      //   content: "기숙사 입구에서 받을게요.",
-      //   category: "생활/편의",
-      //   price: 2000,
-      //   status: "COMPLETED",
-      //   role: "performed",
-      //   date: "2026.11.03",
-      // },
-    ];
-  } catch {
-    // 폴백
-  }
+export function getMyErrandsHistory(options = {}, token, signal) {
+  return myErrandItems("/api/errands/me/history", false, options, token, signal);
 }
 
-/**
- * 7. 내가 등록한 일 목록 조회 (GET /api/errands/me)
- * Swagger 설명: JWT 사용자가 작성/등록한 글만 최신순으로 조회.
- */
-export async function getMyErrands({ page = 0, size = 20 } = {}, token, signal) {
-  try {
-    const res = await request("/api/errands/me", token, {
-      query: { page, size },
-      signal,
-    });
-    const items = res?.content || (Array.isArray(res) ? res : []);
-    if (items.length > 0) {
-      return items.map(item => ({
-        id: String(item.id),
-        title: item.title,
-        content: item.content,
-        category: `카테고리 ${item.categoryId || 1}`,
-        price: item.price || 0,
-        status: item.status || "IN_PROGRESS",
-        requesterId: item.requesterId,
-        performerId: item.performerId,
-        role: "requested",
-        date: item.createdAt ? new Date(item.createdAt).toLocaleDateString("ko-KR") : "2026.11.03",
-        createdAt: item.createdAt,
-      }));
-    }
-    return [
-      // {
-      //   id: "errand-my-1",
-      //   title: "공학관 실습실 프린트물 대리 출력",
-      //   content: "A4 컬러 10장 출력 부탁드립니다. 강의 시작 전까지 부탁드려요.",
-      //   category: "출력/문서",
-      //   price: 1500,
-      //   status: "MATCHED",
-      //   role: "requested",
-      //   date: "2026.11.01",
-      // },
-    ];
-  } catch {
-    // 폴백
-  }
+export function getMyErrands(options = {}, token, signal) {
+  return myErrandItems("/api/errands/me", true, options, token, signal);
+}
+
+async function myErrandItems(path, requestedOnly, { page = 0, size = 20 }, token, signal) {
+  const [profile, response] = await Promise.all([
+    getMyProfile(token, signal),
+    request(path, token, { query: { page, size }, signal }),
+  ]);
+  const items = Array.isArray(response) ? response : response?.content;
+  if (!Array.isArray(items)) throw new Error("심부름 내역 응답이 올바르지 않습니다.");
+  return items
+    .map(normalizeErrand)
+    .filter(item =>
+      requestedOnly
+        ? getErrandRole(item, profile.id) === "requested"
+        : getErrandRole(item, profile.id)
+    )
+    .map(item => ({
+      ...item,
+      category: item.categoryId == null ? "카테고리 미제공" : `카테고리 ${item.categoryId}`,
+      role: getErrandRole(item, profile.id),
+      date: item.createdAt ? new Date(item.createdAt).toLocaleDateString("ko-KR") : "",
+    }));
 }
 
 /**
