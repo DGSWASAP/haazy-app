@@ -64,7 +64,10 @@ async function mountProfileEditor(updateProfile, profileOverride = {}) {
   };
   const harness = screenLoader({
     "@/providers/CurrentUserProvider": {
-      useCurrentUser: () => ({ profile, refreshProfile: async () => {} }),
+      useCurrentUser: () => ({
+        profile,
+        saveProfile: changes => updateProfile(changes, "token-a"),
+      }),
     },
     "@services/api/mypageApi": {
       getMyProfile: async () => ({

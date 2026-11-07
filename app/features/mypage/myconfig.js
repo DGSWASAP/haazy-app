@@ -8,7 +8,6 @@ import { logoutCurrentSession } from "@services/api/auth/auth";
 import { changePassword } from "@services/api/mypageApi";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { getAccessToken, getSession } from "@services/session";
-import { clearCachedUserStats } from "@services/userStatsCache";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -50,7 +49,6 @@ export default function MyConfig() {
       try {
         const result = await logoutCurrentSession();
         if (!result.localCleared || (await getSession())) return;
-        await clearCachedUserStats(profile.id);
         router.replace(ROUTES.LOGIN);
         if (!result.remoteConfirmed) {
           Alert.alert(
