@@ -1,5 +1,6 @@
 import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import { STORAGE_KEYS } from "../constants/storageKeys";
+import { withCurrentSession } from "./session";
 
 /**
  * 안전한 비민감 사용자 활동 수치 캐시 헬퍼 (SWR 패턴)
@@ -138,43 +139,78 @@ async function removeItem(key) {
   }
 }
 
-/**
- * 캐시된 사용자 프로필/통계 정보 조회
- */
-export async function getCachedUserStats() {
+const cacheKey = ownerId => `${STORAGE_KEYS.USER_STATS_CACHE}.v2.${ownerId}`;
+const validOwner = ownerId => Number.isSafeInteger(ownerId) && ownerId > 0;
+const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : null);
+
+async function readOwned(ownerId) {
+  const raw = await getItem(cacheKey(ownerId));
+  if (!raw) return null;
+  const cached = JSON.parse(raw);
+  if (cached.version !== 2 || cached.ownerId !== ownerId) return null;
+  return {
+    version: 2,
+    ownerId,
+    updatedAt: cached.updatedAt,
+    points: count(cached.points),
+    heldPoints: count(cached.heldPoints),
+    errandsCount: count(cached.errandsCount),
+    postsCount: count(cached.postsCount),
+    previewPointsDelta: count(cached.previewPointsDelta) ?? 0,
+  };
+}
+export async function getCachedUserStats(ownerId, revision) {
+  if (!validOwner(ownerId)) return null;
   try {
-    const raw = await getItem(STORAGE_KEYS.USER_STATS_CACHE);
-    if (!raw) return null;
-    return JSON.parse(raw);
+    return await withCurrentSession(revision, () => readOwned(ownerId));
   } catch {
     return null;
   }
 }
-
-/**
- * 서버에서 받아온 최신 사용자 통계 정보 로컬 캐시에 저장
- */
-export async function setCachedUserStats(stats) {
-  if (!stats || typeof stats !== "object") return;
+export async function setCachedUserStats(ownerId, stats, revision) {
+  if (!validOwner(ownerId) || !stats || typeof stats !== "object") return false;
   try {
-    const payload = {
-      name: stats.name ?? "박찬우",
-      nickname: stats.nickname ?? "박찬우",
-      tier: stats.tier ?? "실버",
-      points: Number.isFinite(stats.points) ? stats.points : 0,
-      errandsCount: Number.isFinite(stats.errandsCount) ? stats.errandsCount : 0,
-      postsCount: Number.isFinite(stats.postsCount) ? stats.postsCount : 0,
-      updatedAt: Date.now(),
-    };
-    await setItem(STORAGE_KEYS.USER_STATS_CACHE, JSON.stringify(payload));
+    return await withCurrentSession(revision, async () => {
+      const previous = await readOwned(ownerId);
+      const payload = {
+        version: 2,
+        ownerId,
+        updatedAt: Date.now(),
+        points: count(stats.points),
+        heldPoints: count(stats.heldPoints),
+        errandsCount: count(stats.errandsCount),
+        postsCount: count(stats.postsCount),
+        previewPointsDelta: previous?.previewPointsDelta ?? 0,
+      };
+      await setItem(cacheKey(ownerId), JSON.stringify(payload));
+      return true;
+    });
   } catch {
-    // 캐싱 실패 무시
+    return false;
   }
 }
-
-/**
- * 로그아웃 시 캐시된 통계 정보 정리
- */
-export async function clearCachedUserStats() {
+export async function setPreviewPointsDelta(ownerId, delta, revision) {
+  if (!validOwner(ownerId) || count(delta) === null) return false;
+  try {
+    return await withCurrentSession(revision, async () => {
+      const previous = await readOwned(ownerId);
+      await setItem(
+        cacheKey(ownerId),
+        JSON.stringify({
+          ...previous,
+          version: 2,
+          ownerId,
+          updatedAt: Date.now(),
+          previewPointsDelta: delta,
+        })
+      );
+      return true;
+    });
+  } catch {
+    return false;
+  }
+}
+export async function clearCachedUserStats(ownerId) {
+  if (validOwner(ownerId)) await removeItem(cacheKey(ownerId));
   await removeItem(STORAGE_KEYS.USER_STATS_CACHE);
 }

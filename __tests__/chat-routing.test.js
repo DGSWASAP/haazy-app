@@ -8,6 +8,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 test("the chat tab opens the selected conversation in a separate room", async () => {
   const push = jest.fn();
   const load = createLoader({
+    "../src/components/SessionGate": { default: ({ children }) => children, __esModule: true },
     "expo-router": { useRouter: () => ({ push }) },
     "../../../src/screens/chat/ConversationListScreen": {
       default: "ConversationListScreen",
@@ -38,6 +39,7 @@ test("the chat room route loads and sends messages for the selected conversation
   const publishConversationUpdate = jest.fn();
   const load = createLoader(
     {
+      "../src/components/SessionGate": { default: ({ children }) => children, __esModule: true },
       "expo-router": {
         useLocalSearchParams: () => ({ conversationId: "conversation-1", partnerName: "Alex" }),
       },

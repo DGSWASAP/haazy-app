@@ -1,0 +1,146 @@
+const React = require("react");
+const { create, act } = require("react-test-renderer");
+const createLoader = require("../tests/helpers/load-module.cjs");
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const profile = id => ({
+  id,
+  name: `실명${id}`,
+  nickname: `별명${id}`,
+  email: `${id}@school.example`,
+  grade: null,
+  createdAt: "2026-11-07T00:00:00Z",
+});
+const pending = () => {
+  let resolve;
+  const promise = new Promise(done => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+
+async function mount({ getProfile, cacheValue = null } = {}) {
+  let snapshot = { accessToken: "a", revision: 1, identityRevision: 1 };
+  let listener;
+  const readCache = jest.fn(async () => cacheValue);
+  const load = createLoader({
+    "../services/session": {
+      getSession: async () => snapshot,
+      subscribeSession: callback => {
+        listener = callback;
+        return () => {
+          listener = null;
+        };
+      },
+    },
+    "../services/api/mypageApi": { getMyProfile: getProfile || (async () => profile(1)) },
+    "../services/userStatsCache": {
+      getCachedUserStats: readCache,
+      clearCachedUserStats: async () => {},
+      setPreviewPointsDelta: async () => true,
+    },
+  });
+  const { CurrentUserProvider, useCurrentUser } = load("src/providers/CurrentUserProvider.js");
+  let value;
+  function Consumer() {
+    value = useCurrentUser();
+    return React.createElement("profile", {
+      nickname: value.profile?.nickname,
+      status: value.status,
+    });
+  }
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(CurrentUserProvider, null, React.createElement(Consumer)));
+  });
+  return {
+    readCache,
+    get value() {
+      return value;
+    },
+    async change(next, reason = "login") {
+      await act(async () => {
+        snapshot = next;
+        listener?.(next?.accessToken || null, { reason });
+      });
+    },
+    async dispose() {
+      await act(async () => tree.unmount());
+    },
+  };
+}
+
+test("cache_is_opened_only_after_valid_identity_and_never_supplies_unverified_statistics", async () => {
+  const request = pending();
+  const h = await mount({
+    getProfile: () => request.promise,
+    cacheValue: { points: 9999, errandsCount: 100, previewPointsDelta: 500 },
+  });
+  try {
+    expect(h.value.status).toBe("restoring");
+    expect(h.readCache).not.toHaveBeenCalled();
+    await act(async () => request.resolve(profile(1)));
+    expect(h.value.profile.nickname).toBe("별명1");
+    expect(h.readCache).toHaveBeenCalledWith(1, 1);
+    expect(h.value.stats).toEqual({
+      points: null,
+      heldPoints: null,
+      errandsCount: null,
+      postsCount: null,
+    });
+    expect(h.value.previewPointsDelta).toBe(500);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("invalid_profile_cannot_open_cache_and_error_can_be_retried", async () => {
+  let invalid = true;
+  const h = await mount({
+    getProfile: async () => (invalid ? { ...profile(1), id: undefined } : profile(1)),
+  });
+  try {
+    expect(h.value.profile).toBeNull();
+    expect(h.value.error).toBeTruthy();
+    expect(h.readCache).not.toHaveBeenCalled();
+    invalid = false;
+    await act(async () => h.value.refreshProfile());
+    expect(h.value.status).toBe("authenticated");
+    expect(h.value.profile.id).toBe(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("late_account_a_profile_cannot_replace_account_b_and_logout_clears_visible_identity", async () => {
+  const first = pending();
+  const h = await mount({
+    getProfile: token => (token === "a" ? first.promise : Promise.resolve(profile(2))),
+  });
+  try {
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    expect(h.value.profile.nickname).toBe("별명2");
+    await act(async () => first.resolve(profile(1)));
+    expect(h.value.profile.nickname).toBe("별명2");
+    expect(h.readCache.mock.calls.map(([id]) => id)).toEqual([2]);
+    await h.change(null, "logout");
+    expect(h.value.status).toBe("anonymous");
+    expect(h.value.profile).toBeNull();
+    expect(h.value.previewPointsDelta).toBe(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("same_login_refresh_keeps_verified_profile_without_a_duplicate_profile_request", async () => {
+  const getProfile = jest.fn(async () => profile(1));
+  const h = await mount({ getProfile });
+  try {
+    await h.change({ accessToken: "rotated", revision: 2, identityRevision: 1 }, "refresh");
+    expect(h.value.status).toBe("authenticated");
+    expect(h.value.profile.id).toBe(1);
+    expect(getProfile).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});

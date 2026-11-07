@@ -3,20 +3,12 @@ import { styles } from "@components/mypage/style";
 import { IMAGES } from "@constants/images";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
-import { getMyProfile } from "@services/api/mypageApi";
-import { getAccessToken } from "@services/session";
-import { getCachedUserStats, setCachedUserStats } from "@services/userStatsCache";
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
+import { useRouter } from "expo-router";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function MyPage({
-  name: propName = "박찬우",
-  tier: propTier = "실버",
-  points: propPoints = 3500,
-  errandsCount: propErrandsCount = 5,
-  postsCount: propPostsCount = 2,
   avatarSource,
   onPressMyPosts,
   onPressMyApplications,
@@ -25,55 +17,7 @@ export default function MyPage({
 }) {
   const router = useRouter();
 
-  const [stats, setStats] = useState({
-    name: propName,
-    nickname: "사용자 이름",
-    tier: propTier,
-    points: propPoints,
-    errandsCount: propErrandsCount,
-    postsCount: propPostsCount,
-  });
-
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-
-      // 1. AsyncStorage 캐시에서 즉시 복원하여 화면 깜빡임 방지
-      getCachedUserStats().then(cached => {
-        if (active && cached) {
-          setStats(prev => ({
-            ...prev,
-            ...cached,
-          }));
-        }
-      });
-
-      // 2. 백그라운드에서 서버 최신 데이터 동기화
-      getAccessToken()
-        .then(token => getMyProfile(token))
-        .then(fresh => {
-          if (active && fresh) {
-            setStats(prev => ({
-              ...prev,
-              name: fresh.name ?? prev.name,
-              nickname: fresh.nickname ?? prev.nickname,
-              tier: fresh.tier ?? prev.tier,
-              points: fresh.points ?? prev.points,
-              errandsCount: fresh.errandsCount ?? prev.errandsCount,
-              postsCount: fresh.postsCount ?? prev.postsCount,
-            }));
-            setCachedUserStats(fresh);
-          }
-        })
-        .catch(() => {
-          // 오프라인이거나 서버 에러 시 캐시된 데이터 유지
-        });
-
-      return () => {
-        active = false;
-      };
-    }, [])
-  );
+  const { profile, stats, error, refreshProfile } = useCurrentUser();
 
   const handleMyPosts = onPressMyPosts || (() => router.navigate(ROUTES.MYPOST));
   const handleMyApplications = onPressMyApplications || (() => router.navigate(ROUTES.MYERRAND));
@@ -95,8 +39,8 @@ export default function MyPage({
             </View>
 
             <View style={styles.profileMeta}>
-              <Text style={styles.userName}>{stats.nickname}</Text>
-              <Text style={styles.userTier}>등급 {stats.tier}</Text>
+              <Text style={styles.userName}>{profile?.nickname || "닉네임 없음"}</Text>
+              <Text style={styles.userTier}>등급 {profile?.tier || "미등급"}</Text>
             </View>
           </View>
 
@@ -104,37 +48,44 @@ export default function MyPage({
           <View style={styles.statsRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`포인트 ${stats.points}점`}
+              accessibilityLabel={`포인트 ${stats.points ?? "미확인"}점`}
               onPress={handlePoints}
               style={styles.statCol}
             >
               <Text style={styles.statNumber}>
-                {typeof stats.points === "number" ? stats.points.toLocaleString() : stats.points}
+                {typeof stats.points === "number" ? stats.points.toLocaleString() : "—"}
               </Text>
               <Text style={styles.statLabel}>포인트</Text>
             </Pressable>
             <View style={styles.statDivider} />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`심부름 횟수 ${stats.errandsCount}회`}
+              accessibilityLabel={`심부름 횟수 ${stats.errandsCount ?? "미확인"}회`}
               onPress={handleMyApplications}
               style={styles.statCol}
             >
-              <Text style={styles.statNumber}>{stats.errandsCount}</Text>
+              <Text style={styles.statNumber}>{stats.errandsCount ?? "—"}</Text>
               <Text style={styles.statLabel}>심부름 횟수</Text>
             </Pressable>
             <View style={styles.statDivider} />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`게시글 ${stats.postsCount}개`}
+              accessibilityLabel={`게시글 ${stats.postsCount ?? "미확인"}개`}
               onPress={handleMyPosts}
               style={styles.statCol}
             >
-              <Text style={styles.statNumber}>{stats.postsCount}</Text>
+              <Text style={styles.statNumber}>{stats.postsCount ?? "—"}</Text>
               <Text style={styles.statLabel}>게시글</Text>
             </Pressable>
           </View>
         </View>
+
+        {error ? (
+          <Pressable accessibilityRole="button" onPress={() => refreshProfile()}>
+            <Text accessibilityRole="alert">사용자 정보를 새로 불러오지 못했습니다. 다시 시도</Text>
+          </Pressable>
+        ) : null}
+        <Text>활동 정보는 준비 중입니다.</Text>
 
         {/* 메뉴 리스트 카드들 */}
         <View style={styles.menuSection}>

@@ -2,7 +2,7 @@ import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { getPointHistory } from "@services/api/mypageApi";
-import { getCachedUserStats, setCachedUserStats } from "@services/userStatsCache";
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -24,21 +24,30 @@ const FILTERS = [
 ];
 
 export default function MyPoint() {
-  const [points, setPoints] = useState(0);
+  const { stats, previewPointsDelta, updatePreviewPoints } = useCurrentUser();
+  const points = stats.points;
+  const [historyError, setHistoryError] = useState(null);
+  const [reload, setReload] = useState(0);
+  const [savingPreview, setSavingPreview] = useState(false);
   const [filter, setFilter] = useState("all");
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // 충전 / 출금 모달 상태
   const [actionModalVisible, setActionModalVisible] = useState(false);
-  const [modalType, setModalType] = useState("charge"); // "charge" | "withdraw"
   const [inputAmount, setInputAmount] = useState("");
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setHistoryError(null);
     getPointHistory()
       .then(history => {
+        if (!Array.isArray(history)) throw new Error("포인트 내역을 확인하지 못했습니다.");
         if (active) setTransactions(history);
+      })
+      .catch(error => {
+        if (active) setHistoryError(error);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -47,60 +56,51 @@ export default function MyPoint() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reload]);
 
   const openActionModal = type => {
-    setModalType(type);
+    if (type === "withdraw") {
+      Alert.alert("준비 중", "현금 출금 기능은 아직 제공하지 않습니다.");
+      return;
+    }
     setInputAmount("");
     setActionModalVisible(true);
   };
 
-  const handleConfirmAction = () => {
-    const amount = parseInt(inputAmount, 10);
-    if (isNaN(amount) || amount <= 0) {
+  const handleConfirmAction = async () => {
+    const amount = Number(inputAmount);
+    if (
+      !/^\d+$/.test(inputAmount) ||
+      !Number.isSafeInteger(amount) ||
+      amount <= 0 ||
+      !Number.isSafeInteger(previewPointsDelta + amount)
+    ) {
       Alert.alert("알림", "올바른 금액을 입력해주세요.");
       return;
     }
-
-    if (modalType === "withdraw" && amount > points) {
-      Alert.alert("잔액 부족", "보유 포인트보다 큰 금액은 출금할 수 없습니다.");
-      return;
-    }
-
-    if (modalType === "charge") {
-      const newBalance = points + amount;
-      setPoints(newBalance);
-      getCachedUserStats().then(cached => {
-        setCachedUserStats({ ...(cached || {}), points: newBalance });
-      });
-      const newTx = {
-        id: `p-${Date.now()}`,
-        title: "포인트 충전 (계좌이체)",
-        type: "earn",
-        amount: amount,
-        balance: newBalance,
-        date: "방금 전",
-      };
-      setTransactions([newTx, ...transactions]);
+    setSavingPreview(true);
+    try {
+      await updatePreviewPoints(previewPointsDelta + amount);
+      setTransactions(previous => [
+        {
+          id: `preview-${Date.now()}`,
+          title: "포인트 충전 체험",
+          type: "earn",
+          amount,
+          balance: null,
+          date: "방금 전",
+        },
+        ...previous,
+      ]);
       setActionModalVisible(false);
-      Alert.alert("충전 완료", `${amount.toLocaleString()} P가 성공적으로 충전되었습니다.`);
-    } else {
-      const newBalance = points - amount;
-      setPoints(newBalance);
-      getCachedUserStats().then(cached => {
-        setCachedUserStats({ ...(cached || {}), points: newBalance });
-      });
-      const newTx = {
-        id: `p-${Date.now()}`,
-        title: "포인트 계좌 출금",
-        type: "spend",
-        amount: -amount,
-        balance: newBalance,
-        date: "방금 전",
-      };
-      setTransactions([newTx, ...transactions]);
-      setActionModalVisible(false);
-      Alert.alert("출금 완료", `${amount.toLocaleString()} P가 등록된 계좌로 송금되었습니다.`);
+      Alert.alert(
+        "충전 체험 완료",
+        `${amount.toLocaleString()} P를 체험용으로 추가했습니다. 실제 사용 가능한 잔액에는 반영되지 않습니다.`
+      );
+    } catch (error) {
+      Alert.alert("저장 실패", error.message);
+    } finally {
+      setSavingPreview(false);
     }
   };
 
@@ -135,9 +135,18 @@ export default function MyPoint() {
               </View>
 
               <Text style={styles.balanceValue}>
-                {points.toLocaleString()} <Text style={styles.pointUnit}>P</Text>
+                {points === null ? "—" : points.toLocaleString()}{" "}
+                <Text style={styles.pointUnit}>P</Text>
               </Text>
 
+              <Text>충전 체험 포인트: {previewPointsDelta.toLocaleString()} P</Text>
+              {historyError ? (
+                <Pressable accessibilityRole="button" onPress={() => setReload(value => value + 1)}>
+                  <Text accessibilityRole="alert">
+                    포인트 내역을 불러오지 못했습니다. 다시 시도
+                  </Text>
+                </Pressable>
+              ) : null}
               {/* 충전 / 출금 버튼 */}
               <View style={styles.actionButtonsRow}>
                 <Pressable
@@ -219,7 +228,9 @@ export default function MyPoint() {
                 >
                   {isEarn ? `+${item.amount.toLocaleString()}` : item.amount.toLocaleString()} P
                 </Text>
-                <Text style={styles.txBalance}>잔액 {item.balance.toLocaleString()} P</Text>
+                <Text style={styles.txBalance}>
+                  잔액 {item.balance == null ? "—" : item.balance.toLocaleString()} P
+                </Text>
               </View>
             </View>
           );
@@ -244,8 +255,9 @@ export default function MyPoint() {
               <Text style={styles.guideTitle}>포인트 이용 안내</Text>
             </View>
             <Text style={styles.guideText}>
-              • 1 P는 현금 1원의 가치를 지닙니다.{"\n"}• 심부름 수행이 완료되면 의뢰자의 확인 후
-              즉시 지급됩니다.{"\n"}• 출금은 1,000 P 단위로 등록된 본인 인증 계좌로 신청 가능합니다.
+              심부름 보상은 요청자가 완료를 확인한 뒤 지급됩니다.{"\n"}
+              물건 구매 비용은 참여자끼리 별도로 정산합니다.{"\n"}
+              충전은 체험 기능이며 현금 결제·출금은 준비 중입니다.
             </Text>
           </View>
         }
@@ -260,14 +272,8 @@ export default function MyPoint() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>
-              {modalType === "charge" ? "포인트 충전" : "계좌 출금"}
-            </Text>
-            <Text style={styles.modalSub}>
-              {modalType === "charge"
-                ? "충전할 금액(P)을 입력해주세요."
-                : `출금할 금액(P)을 입력해주세요. (보유: ${points.toLocaleString()} P)`}
-            </Text>
+            <Text style={styles.modalTitle}>포인트 충전 체험</Text>
+            <Text style={styles.modalSub}>체험할 금액(P)을 입력해주세요.</Text>
 
             <TextInput
               keyboardType="number-pad"
@@ -302,11 +308,13 @@ export default function MyPoint() {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="포인트 금액 확인"
+                disabled={savingPreview}
                 onPress={handleConfirmAction}
                 style={[styles.modalBtn, styles.modalConfirmBtn]}
               >
                 <Text style={styles.modalConfirmText}>
-                  {modalType === "charge" ? "충전하기" : "출금하기"}
+                  {savingPreview ? "저장 중..." : "충전하기"}
                 </Text>
               </Pressable>
             </View>

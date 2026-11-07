@@ -100,41 +100,28 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
     expect(profile.name).toBe("테스트");
     expect(profile.email).toBe("test@example.com");
     expect(profile.tier).toBe("실버");
-    expect(profile.points).toBe(500); // 1000 - 500
-    expect(profile.errandsCount).toBe(1);
-    expect(profile.postsCount).toBe(0);
-    expect(requests.some(r => r.path === "/api/users/me")).toBe(true);
+    expect(profile).not.toHaveProperty("points");
+    expect(profile).not.toHaveProperty("errandsCount");
+    expect(profile).not.toHaveProperty("postsCount");
+    expect(requests.map(request => request.path)).toEqual(["/api/users/me"]);
   });
 
-  test("getMyProfile correctly calculates points, errandsCount, and postsCount from APIs", async () => {
-    const customLoad = createLoader({
+  test("profile_error_is_not_fake_user_and_invalid_identity_is_rejected", async () => {
+    const failure = Object.assign(new Error("unauthorized"), { status: 401 });
+    const rejected = createLoader({
       "./api": {
-        request: async path => {
-          if (path === "/api/users/me") {
-            return { id: 7, name: "홍길동", email: "hong@test.com", grade: "GOLD" };
-          }
-          if (path === "/api/points/me/transactions") {
-            return { content: [{ amount: 2000 }, { amount: -300 }] };
-          }
-          if (path === "/api/errands/me/history") {
-            return { totalElements: 12 };
-          }
-          return null;
+        request: async () => {
+          throw failure;
         },
       },
-      "./community/communityApi": {
-        listPosts: async () => [{ authorId: 7 }, { authorId: 7 }, { authorId: 99 }],
-      },
-      "src/services/userStatsCache.js": { setCachedUserStats: async () => {} },
-    });
-
-    const customApi = customLoad("src/services/api/mypageApi.js");
-    const profile = await customApi.getMyProfile("valid-token");
-    expect(profile.name).toBe("홍길동");
-    expect(profile.tier).toBe("골드");
-    expect(profile.points).toBe(1700); // 2000 - 300
-    expect(profile.errandsCount).toBe(12); // totalElements: 12
-    expect(profile.postsCount).toBe(2); // authorId: 7인 글 2개
+    })("src/services/api/mypageApi.js");
+    await expect(rejected.getMyProfile("expired")).rejects.toBe(failure);
+    for (const id of [undefined, 0, -1, "1", Number.MAX_SAFE_INTEGER + 1]) {
+      const invalid = createLoader({
+        "./api": { request: async () => ({ id, nickname: "별명", email: "test@example.com" }) },
+      })("src/services/api/mypageApi.js");
+      await expect(invalid.getMyProfile("token")).rejects.toThrow();
+    }
   });
 
   test("getMyPointTransactions requests /api/points/me/transactions", async () => {
@@ -144,6 +131,18 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
     expect(items[0].type).toBe("spend");
     expect(items[1].type).toBe("earn");
     expect(requests.some(r => r.path === "/api/points/me/transactions")).toBe(true);
+  });
+
+  test("point_history_failure_is_rejected_instead_of_undefined", async () => {
+    const failure = new Error("offline");
+    const failedApi = createLoader({
+      "./api": {
+        request: async () => {
+          throw failure;
+        },
+      },
+    })("src/services/api/mypageApi.js");
+    await expect(failedApi.getPointHistory()).rejects.toBe(failure);
   });
 
   test("getMyErrandsHistory requests /api/errands/me/history", async () => {

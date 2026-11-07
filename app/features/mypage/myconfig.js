@@ -5,11 +5,12 @@ import { PALETTE } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
-import { changePassword, getMyProfile } from "@services/api/mypageApi";
+import { changePassword } from "@services/api/mypageApi";
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { getAccessToken, getSession } from "@services/session";
 import { clearCachedUserStats } from "@services/userStatsCache";
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useRouter } from "expo-router";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -28,14 +29,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 export default function MyConfig() {
   const router = useRouter();
 
-  // 사용자 프로필 정보
-  const [profile, setProfile] = useState({
-    name: "None",
-    nickname: "None",
-    email: "@dgsw.hs.kr",
-    grade: "SILVER",
-    tier: "실버",
-  });
+  const { profile } = useCurrentUser();
 
   // 알림 설정 상태
   const [pushEnabled, setPushEnabled] = useState(true);
@@ -50,32 +44,13 @@ export default function MyConfig() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
 
-  // 화면 진입 시 내 정보 조회 (GET /api/users/me)
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      getAccessToken()
-        .then(token => getMyProfile(token))
-        .then(data => {
-          if (active && data) {
-            setProfile(prev => ({ ...prev, ...data }));
-          }
-        })
-        .catch(() => {});
-
-      return () => {
-        active = false;
-      };
-    }, [])
-  );
-
   // 로그아웃 처리 (POST /auth/user/logout)
   const handleLogout = () => {
     const doLogout = async () => {
       try {
         const result = await logoutCurrentSession();
         if (!result.localCleared || (await getSession())) return;
-        await clearCachedUserStats();
+        await clearCachedUserStats(profile.id);
         router.replace(ROUTES.LOGIN);
         if (!result.remoteConfirmed) {
           Alert.alert(
@@ -192,8 +167,7 @@ export default function MyConfig() {
             </View>
             <View style={styles.profileInfo}>
               <View style={styles.nameRow}>
-                <Text style={styles.userName}>{profile.name}</Text>
-                {profile.nickname ? <Text style={styles.nickname}>@{profile.nickname}</Text> : null}
+                <Text style={styles.userName}>{profile.nickname}</Text>
                 <View style={styles.verifiedBadge}>
                   <Text style={styles.verifiedBadgeText}>{profile.tier || "인증회원"}</Text>
                 </View>
@@ -250,19 +224,6 @@ export default function MyConfig() {
             isSwitch
             switchValue={bedtimeMode}
             onValueChange={setBedtimeMode}
-          />
-        </View>
-
-        {/* 섹션 3: 관리자 메뉴 (회원 관리) */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>관리자 메뉴</Text>
-        </View>
-        <View style={styles.card}>
-          <Shift
-            icon={<Ionicons name="shield-checkmark" size={22} color="#4F46E5" />}
-            title="회원 관리 (Admin)"
-            subtitle="사용자 조회, 생성, 정보 수정 및 삭제"
-            onPress={() => router.navigate(ROUTES.ADMIN)}
           />
         </View>
 

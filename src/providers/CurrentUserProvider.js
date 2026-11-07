@@ -1,0 +1,103 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { getMyProfile } from "../services/api/mypageApi";
+import { getSession, subscribeSession } from "../services/session";
+import {
+  clearCachedUserStats,
+  getCachedUserStats,
+  setPreviewPointsDelta,
+} from "../services/userStatsCache";
+
+const CurrentUserContext = createContext(null);
+const unavailableStats = { points: null, heldPoints: null, errandsCount: null, postsCount: null };
+const initialState = { status: "restoring", profile: null, error: null, previewPointsDelta: 0 };
+
+export function CurrentUserProvider({ children }) {
+  const [state, setState] = useState(initialState);
+  const generation = useRef(0);
+  const active = useRef(false);
+  const verified = useRef(null);
+
+  const refreshProfile = useCallback(async (reset = false) => {
+    const requestId = ++generation.current;
+    if (reset) {
+      verified.current = null;
+      setState(initialState);
+    }
+    const current = () => active.current && requestId === generation.current;
+    try {
+      const snapshot = await getSession();
+      if (!current()) return;
+      if (!snapshot) {
+        verified.current = null;
+        setState({ ...initialState, status: "anonymous" });
+        return;
+      }
+      const profile = await getMyProfile(snapshot.accessToken);
+      if (!Number.isSafeInteger(profile?.id) || profile.id <= 0)
+        throw new Error("사용자 정보를 확인하지 못했습니다. 다시 시도해주세요.");
+      const latest = await getSession();
+      if (!current() || latest?.identityRevision !== snapshot.identityRevision) return;
+      verified.current = { id: profile.id, identityRevision: latest.identityRevision };
+      setState(previous => ({ ...previous, status: "authenticated", profile, error: null }));
+      const cached = await getCachedUserStats(profile.id, latest.revision);
+      if (current())
+        setState(previous => ({
+          ...previous,
+          previewPointsDelta: cached?.previewPointsDelta ?? 0,
+        }));
+      return profile;
+    } catch (error) {
+      if (current()) setState(previous => ({ ...previous, error }));
+    }
+  }, []);
+
+  useEffect(() => {
+    active.current = true;
+    const unsubscribe = subscribeSession((token, event) => {
+      if (event?.reason === "refresh") return;
+      const previous = verified.current;
+      if (!token && previous) clearCachedUserStats(previous.id).catch(() => {});
+      refreshProfile(true);
+    });
+    refreshProfile(true);
+    return () => {
+      active.current = false;
+      generation.current += 1;
+      unsubscribe();
+    };
+  }, [refreshProfile]);
+
+  const updatePreviewPoints = useCallback(async delta => {
+    const owner = verified.current;
+    const snapshot = await getSession();
+    if (!owner || snapshot?.identityRevision !== owner.identityRevision)
+      throw new Error("로그인 정보를 다시 확인해주세요.");
+    const saved = await setPreviewPointsDelta(owner.id, delta, snapshot.revision);
+    const latest = await getSession();
+    if (!saved || !active.current || latest?.identityRevision !== owner.identityRevision)
+      throw new Error("체험 포인트 저장에 실패했습니다. 다시 시도해주세요.");
+    setState(previous => ({ ...previous, previewPointsDelta: delta }));
+  }, []);
+
+  // shortcut: 잔액·완료 건수 API 계약 확정 전에는 캐시나 거래 합계로 실제 수치를 추정하지 않는다.
+  const refreshStats = useCallback(async () => unavailableStats, []);
+  return (
+    <CurrentUserContext.Provider
+      value={{
+        ...state,
+        stats: unavailableStats,
+        refreshProfile,
+        refreshStats,
+        updatePreviewPoints,
+      }}
+    >
+      {children}
+    </CurrentUserContext.Provider>
+  );
+}
+
+export function useCurrentUser() {
+  const value = useContext(CurrentUserContext);
+  if (!value) throw new Error("CurrentUserProvider가 필요합니다.");
+  return value;
+}

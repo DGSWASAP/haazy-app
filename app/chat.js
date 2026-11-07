@@ -1,1 +1,10 @@
-export { default } from "../src/screens/chat/ChatRoomScreen";
+import SessionGate from "../src/components/SessionGate";
+import ChatRoomScreen from "../src/screens/chat/ChatRoomScreen";
+
+export default function ChatRoom() {
+  return (
+    <SessionGate>
+      <ChatRoomScreen />
+    </SessionGate>
+  );
+}

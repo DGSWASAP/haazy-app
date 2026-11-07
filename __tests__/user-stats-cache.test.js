@@ -1,109 +1,74 @@
 const createLoader = require("../tests/helpers/load-module.cjs");
 
-describe("User Stats Cache (AsyncStorage SWR)", () => {
-  const load = createLoader();
-  const { getCachedUserStats, setCachedUserStats, clearCachedUserStats } = load(
-    "src/services/userStatsCache.js"
-  );
+async function harness(mocks = {}) {
+  const load = createLoader(mocks);
+  const session = load("src/services/session.js");
+  await session.saveSession({ accessToken: "account-a" });
+  const { revision } = await session.getSession();
+  return { cache: load("src/services/userStatsCache.js"), session, revision };
+}
 
-  beforeEach(async () => {
-    await clearCachedUserStats();
+test("cross_account_cache_isolation_and_unknown_values_are_not_zero", async () => {
+  const { cache, session, revision } = await harness();
+  await cache.setCachedUserStats(1, { points: 7500, errandsCount: 12, postsCount: 8 }, revision);
+  expect(await cache.getCachedUserStats(2, revision)).toBeNull();
+  expect(await cache.getCachedUserStats(1, revision)).toMatchObject({
+    ownerId: 1,
+    points: 7500,
+    heldPoints: null,
+    errandsCount: 12,
+    postsCount: 8,
   });
+  await session.clearSession();
+});
 
-  test("returns null when cache is empty", async () => {
-    const stats = await getCachedUserStats();
-    expect(stats).toBeNull();
+test("late_cache_write_is_rejected_after_new_login", async () => {
+  const { cache, session, revision } = await harness();
+  const nextLogin = session.saveSession({ accessToken: "account-b" });
+  const staleWrite = cache.setCachedUserStats(1, { points: 9999 }, revision);
+  await nextLogin;
+  expect(await staleWrite).toBe(false);
+  const next = await session.getSession();
+  expect(await cache.getCachedUserStats(1, next.revision)).toBeNull();
+  await session.clearSession();
+});
+
+test("legacy_unowned_cache_is_ignored_and_preview_does_not_change_server_balance", async () => {
+  const storage = new Map([
+    ["userStatsCache", JSON.stringify({ points: 12345, nickname: "이전 계정" })],
+  ]);
+  const { cache, session, revision } = await harness({
+    "react-native": { Platform: { OS: "ios" } },
+    "expo-secure-store": {
+      getItemAsync: async key => storage.get(key) || null,
+      setItemAsync: async (key, value) => storage.set(key, value),
+      deleteItemAsync: async key => storage.delete(key),
+    },
   });
-
-  test("saves and retrieves user stats from cache", async () => {
-    await setCachedUserStats({
-      name: "테스트유저",
-      tier: "골드",
-      points: 7500,
-      errandsCount: 12,
-      postsCount: 8,
-    });
-
-    const cached = await getCachedUserStats();
-    expect(cached).not.toBeNull();
-    expect(cached.name).toBe("테스트유저");
-    expect(cached.tier).toBe("골드");
-    expect(cached.points).toBe(7500);
-    expect(cached.errandsCount).toBe(12);
-    expect(cached.postsCount).toBe(8);
-    expect(typeof cached.updatedAt).toBe("number");
+  expect(await cache.getCachedUserStats(1, revision)).toBeNull();
+  await cache.setCachedUserStats(1, { points: 100 }, revision);
+  await cache.setPreviewPointsDelta(1, 500, revision);
+  expect(await cache.getCachedUserStats(1, revision)).toMatchObject({
+    points: 100,
+    previewPointsDelta: 500,
   });
+  await cache.clearCachedUserStats(1);
+  expect(await cache.getCachedUserStats(1, revision)).toBeNull();
+  await session.clearSession();
+});
 
-  test("clears cached stats on logout", async () => {
-    await setCachedUserStats({
-      points: 5000,
-      errandsCount: 3,
-      postsCount: 1,
-    });
-
-    await clearCachedUserStats();
-    const result = await getCachedUserStats();
-    expect(result).toBeNull();
+test("native_AsyncStorage_is_reused_when_linked", async () => {
+  const storage = new Map();
+  const { cache, session, revision } = await harness({
+    "react-native": { Platform: { OS: "ios" }, NativeModules: { RNCAsyncStorage: {} } },
+    "@react-native-async-storage/async-storage": {
+      getItem: async key => storage.get(key) || null,
+      setItem: async (key, value) => storage.set(key, value),
+      removeItem: async key => storage.delete(key),
+    },
   });
-
-  test("falls back to memory or secure store when AsyncStorage is unlinked/null", async () => {
-    const secureMap = new Map();
-    const fallbackLoader = createLoader({
-      "react-native": {
-        Platform: { OS: "ios", select: v => (v ? v.ios || v.default : "ios") },
-      },
-      "@react-native-async-storage/async-storage": new Proxy(
-        {},
-        {
-          get() {
-            throw new Error("[@RNC/AsyncStorage]: NativeModule: AsyncStorage is null.");
-          },
-        }
-      ),
-      "expo-secure-store": {
-        getItemAsync: async k => secureMap.get(k) || null,
-        setItemAsync: async (k, v) => secureMap.set(k, String(v)),
-        deleteItemAsync: async k => secureMap.delete(k),
-      },
-    });
-
-    const fallbackCache = fallbackLoader("src/services/userStatsCache.js");
-    await fallbackCache.setCachedUserStats({
-      points: 8888,
-      errandsCount: 5,
-      postsCount: 2,
-    });
-
-    const cached = await fallbackCache.getCachedUserStats();
-    expect(cached).not.toBeNull();
-    expect(cached.points).toBe(8888);
-    expect(cached.errandsCount).toBe(5);
-  });
-
-  test("uses AsyncStorage when native module is present", async () => {
-    const asyncMap = new Map();
-    const nativeLoader = createLoader({
-      "react-native": {
-        Platform: { OS: "ios", select: v => (v ? v.ios || v.default : "ios") },
-        NativeModules: { RNCAsyncStorage: {} },
-      },
-      "@react-native-async-storage/async-storage": {
-        getItem: async k => asyncMap.get(k) || null,
-        setItem: async (k, v) => asyncMap.set(k, String(v)),
-        removeItem: async k => asyncMap.delete(k),
-      },
-    });
-
-    const nativeCache = nativeLoader("src/services/userStatsCache.js");
-    await nativeCache.setCachedUserStats({
-      points: 9999,
-      errandsCount: 7,
-      postsCount: 3,
-    });
-
-    const cached = await nativeCache.getCachedUserStats();
-    expect(cached).not.toBeNull();
-    expect(cached.points).toBe(9999);
-    expect(asyncMap.has("userStatsCache")).toBe(true);
-  });
+  await cache.setCachedUserStats(1, { points: 100 }, revision);
+  expect(await cache.getCachedUserStats(1, revision)).toMatchObject({ points: 100 });
+  expect([...storage.keys()]).toEqual(["userStatsCache.v2.1"]);
+  await session.clearSession();
 });

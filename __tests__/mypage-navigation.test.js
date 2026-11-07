@@ -43,6 +43,13 @@ describe("MyPage Navigation and Subscreens", () => {
   test("MyPage invokes expected navigation callbacks for menus and stats", async () => {
     const calls = [];
     const load = createLoader({
+      "@/providers/CurrentUserProvider": {
+        useCurrentUser: () => ({
+          profile: { id: 1, nickname: "별명", tier: "미등급" },
+          stats: { points: null, errandsCount: null, postsCount: null },
+          refreshProfile: async () => {},
+        }),
+      },
       "react-native": {
         Text: "Text",
         View: "View",
@@ -126,81 +133,47 @@ describe("MyPage Navigation and Subscreens", () => {
     await act(async () => tree.unmount());
   });
 
-  test("MyPage renders cached stats and refreshes the nickname and stats from the API", async () => {
-    let resolveProfile;
-    const profile = new Promise(resolve => {
-      resolveProfile = resolve;
-    });
+  test("MyPage renders shared nickname and unavailable statistics without fake defaults", async () => {
     const load = createLoader({
+      "@/providers/CurrentUserProvider": {
+        useCurrentUser: () => ({
+          profile: { id: 1, nickname: "서버별명", tier: "미등급" },
+          stats: { points: null, errandsCount: null, postsCount: null },
+          refreshProfile: async () => {},
+        }),
+      },
       "react-native": {
         Text: "Text",
         View: "View",
         Image: "Image",
         ScrollView: "ScrollView",
-        Pressable: props => React.createElement("Pressable", props, props.children),
+        Pressable: "Pressable",
         StyleSheet: { create: value => value },
         Platform: { select: values => values.web, OS: "web" },
       },
       "expo-router": {
         useRouter: () => ({ navigate: () => {} }),
-        useFocusEffect: fn => {
-          React.useEffect(fn, []);
-        },
+        useFocusEffect: fn => React.useEffect(fn, []),
       },
-      "react-native-safe-area-context": {
-        SafeAreaView: props => React.createElement("SafeAreaView", props, props.children),
-      },
+      "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "@expo/vector-icons": {
         Ionicons: "Ionicons",
         MaterialCommunityIcons: "MaterialCommunityIcons",
       },
-      "@services/session": {
-        getAccessToken: async () => "test-token",
-      },
-      "@services/userStatsCache": {
-        getCachedUserStats: async () => ({
-          name: "캐시유저",
-          nickname: "캐시별명",
-          points: 12500,
-          errandsCount: 8,
-          postsCount: 4,
-        }),
-        setCachedUserStats: async () => {},
-      },
-      "@services/api/mypageApi": {
-        getMyProfile: () => profile,
-      },
     });
-
     const MyPage = load("app/features/(tabs)/mypage.js").default;
     let tree;
-    await act(async () => {
-      tree = create(React.createElement(MyPage));
-    });
-
-    const cachedText = tree.root.findAllByType("Text").map(t => t.props.children);
-    expect(cachedText).toContain("캐시별명");
-    expect(cachedText).toContain("12,500");
-    expect(cachedText).toContain(8);
-    expect(cachedText).toContain(4);
-
-    await act(async () => {
-      resolveProfile({
-        name: "실서버유저",
-        nickname: "최신별명",
-        tier: "골드",
-        points: 15000,
-        errandsCount: 9,
-        postsCount: 5,
+    try {
+      await act(async () => {
+        tree = create(React.createElement(MyPage));
       });
-    });
-
-    const textNodes = tree.root.findAllByType("Text").map(t => t.props.children);
-    expect(textNodes).toContain("15,000"); // formatted points
-    expect(textNodes).toContain(9); // errandsCount
-    expect(textNodes).toContain(5); // postsCount
-    expect(textNodes).toContain("최신별명");
-    expect(textNodes).not.toContain("실서버유저");
-    await act(async () => tree.unmount());
+      const text = tree.root.findAllByType("Text").map(node => node.props.children);
+      expect(text).toContain("서버별명");
+      expect(text.filter(value => value === "—")).toHaveLength(3);
+      expect(text).not.toContain("3,500");
+      expect(text).not.toContain("박찬우");
+    } finally {
+      if (tree) await act(async () => tree.unmount());
+    }
   });
 });
