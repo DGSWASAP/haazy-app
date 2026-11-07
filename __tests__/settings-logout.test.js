@@ -38,6 +38,7 @@ test.each(["confirmed", "offline", "new-login", "storage-error"])(
         Ionicons: "Ionicons",
         MaterialCommunityIcons: "MaterialCommunityIcons",
       },
+      "expo-constants": { expoConfig: { version: "1.0.0" } },
       "expo-router": {
         useRouter: () => ({ replace }),
         useFocusEffect: callback => React.useEffect(callback, [callback]),
