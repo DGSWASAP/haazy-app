@@ -1,6 +1,6 @@
 # Git 파일만으로 재현한 품질 검사
 
-2026-11-08, 소스 커밋 `51fba7e`를 `git archive`로 임시 폴더에 추출해 검사했다. 환경은 macOS arm64, Node **22.23.4**, npm **10.9.10**, Expo SDK 54다. GitHub Actions의 Node 22·npm 10 계열과 같은 명령을 사용했다. Ubuntu의 실제 원격 실행이나 EAS 네이티브 빌드 결과는 아니다.
+2026-11-08, 소스 커밋 `6fe2ce9`를 `git archive`로 임시 폴더에 추출해 검사했다. 환경은 macOS arm64, Node **22.23.4**, npm **10.9.10**, Expo SDK 54다. GitHub Actions의 Node 22·npm 10 계열과 같은 명령을 사용했다. Ubuntu의 실제 원격 실행이나 EAS 네이티브 빌드 결과는 아니다.
 
 ## 확인한 범위
 
@@ -12,7 +12,7 @@
 | ------------------------------------------------ | -------------------------------------------------- |
 | `npm ci`                                         | 성공                                               |
 | `npm run lint -- --no-cache`                     | 오류·경고 없음                                     |
-| `npm test -- --runInBand`                        | 19 suites, 135 tests 통과                          |
+| `npm test -- --runInBand`                        | 19 suites, 141 tests 통과                          |
 | `npm run test:api`                               | 64 tests 통과                                      |
 | `CI=1 EXPO_OFFLINE=0 npx expo install --check`   | 호환성 검사 통과                                   |
 | `npx expo export --platform all --max-workers 2` | Android·iOS·Web export 성공                        |
