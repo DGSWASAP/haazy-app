@@ -1,6 +1,6 @@
 import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import { STORAGE_KEYS } from "../constants/storageKeys";
-import { withCurrentSession } from "./session";
+import { withCurrentSession, withSessionStorage } from "./session";
 
 /**
  * 안전한 비민감 사용자 활동 수치 캐시 헬퍼 (SWR 패턴)
@@ -159,18 +159,18 @@ async function readOwned(ownerId) {
     previewPointsDelta: count(cached.previewPointsDelta) ?? 0,
   };
 }
-export async function getCachedUserStats(ownerId, revision) {
+export async function getCachedUserStats(ownerId, identityRevision) {
   if (!validOwner(ownerId)) return null;
   try {
-    return await withCurrentSession(revision, () => readOwned(ownerId));
+    return await withCurrentSession(identityRevision, () => readOwned(ownerId));
   } catch {
     return null;
   }
 }
-export async function setCachedUserStats(ownerId, stats, revision) {
+export async function setCachedUserStats(ownerId, stats, identityRevision) {
   if (!validOwner(ownerId) || !stats || typeof stats !== "object") return false;
   try {
-    return await withCurrentSession(revision, async () => {
+    return await withCurrentSession(identityRevision, async () => {
       const previous = await readOwned(ownerId);
       const payload = {
         version: 2,
@@ -189,10 +189,10 @@ export async function setCachedUserStats(ownerId, stats, revision) {
     return false;
   }
 }
-export async function setPreviewPointsDelta(ownerId, delta, revision) {
+export async function setPreviewPointsDelta(ownerId, delta, identityRevision) {
   if (!validOwner(ownerId) || count(delta) === null) return false;
   try {
-    return await withCurrentSession(revision, async () => {
+    return await withCurrentSession(identityRevision, async () => {
       const previous = await readOwned(ownerId);
       await setItem(
         cacheKey(ownerId),
@@ -210,7 +210,9 @@ export async function setPreviewPointsDelta(ownerId, delta, revision) {
     return false;
   }
 }
-export async function clearCachedUserStats(ownerId) {
-  if (validOwner(ownerId)) await removeItem(cacheKey(ownerId));
-  await removeItem(STORAGE_KEYS.USER_STATS_CACHE);
+export function clearCachedUserStats(ownerId) {
+  return withSessionStorage(async () => {
+    if (validOwner(ownerId)) await removeItem(cacheKey(ownerId));
+    await removeItem(STORAGE_KEYS.USER_STATS_CACHE);
+  });
 }

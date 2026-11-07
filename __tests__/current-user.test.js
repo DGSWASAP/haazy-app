@@ -19,7 +19,7 @@ const pending = () => {
   return { promise, resolve };
 };
 
-async function mount({ getProfile, cacheValue = null } = {}) {
+async function mount({ getProfile, updateProfile, cacheValue = null } = {}) {
   let snapshot = { accessToken: "a", revision: 1, identityRevision: 1 };
   let listener;
   const readCache = jest.fn(async () => cacheValue);
@@ -33,7 +33,10 @@ async function mount({ getProfile, cacheValue = null } = {}) {
         };
       },
     },
-    "../services/api/mypageApi": { getMyProfile: getProfile || (async () => profile(1)) },
+    "../services/api/mypageApi": {
+      getMyProfile: getProfile || (async () => profile(1)),
+      updateProfile,
+    },
     "../services/userStatsCache": {
       getCachedUserStats: readCache,
       clearCachedUserStats: async () => {},
@@ -141,6 +144,39 @@ test("same_login_refresh_keeps_verified_profile_without_a_duplicate_profile_requ
     expect(h.value.profile.id).toBe(1);
     expect(getProfile).toHaveBeenCalledTimes(1);
   } finally {
+    await h.dispose();
+  }
+});
+
+test("successful_profile_patch_updates_shared_state_without_relying_on_another_get", async () => {
+  const getProfile = jest
+    .fn()
+    .mockResolvedValueOnce(profile(1))
+    .mockRejectedValue(new Error("offline"));
+  const h = await mount({
+    getProfile,
+    updateProfile: async () => ({ ...profile(1), nickname: "새별명" }),
+  });
+  try {
+    await act(async () => h.value.saveProfile({ nickname: "새별명" }));
+    expect(h.value.profile.nickname).toBe("새별명");
+    expect(h.value.error).toBeNull();
+    expect(getProfile).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("initial_preview_restoration_finishes_before_charge_controls_can_mount", async () => {
+  const cached = pending();
+  const h = await mount({ cacheValue: cached.promise });
+  try {
+    expect(h.value.status).toBe("restoring");
+    await act(async () => cached.resolve({ previewPointsDelta: 500 }));
+    expect(h.value.status).toBe("authenticated");
+    expect(h.value.previewPointsDelta).toBe(500);
+  } finally {
+    cached.resolve(null);
     await h.dispose();
   }
 });

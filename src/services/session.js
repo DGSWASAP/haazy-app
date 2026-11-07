@@ -23,7 +23,7 @@ function scheduleExpiry(expiry) {
   );
   expiryTimer?.unref?.();
 }
-function serialized(task) {
+export function withSessionStorage(task) {
   const result = storageTask.then(task, task);
   storageTask = result.catch(() => {});
   return result;
@@ -157,7 +157,7 @@ async function storeSession(tokens, previousAccessToken) {
   return accessToken;
 }
 export function getSession(expectedToken) {
-  return serialized(async () => {
+  return withSessionStorage(async () => {
     const current = await loadSession();
     if (
       expectedToken !== undefined &&
@@ -169,10 +169,10 @@ export function getSession(expectedToken) {
   });
 }
 export function saveSession(tokens) {
-  return serialized(() => storeSession(tokens));
+  return withSessionStorage(() => storeSession(tokens));
 }
 export function replaceSession(expectedRevision, tokens) {
-  return serialized(async () => {
+  return withSessionStorage(async () => {
     const current = await loadSession();
     if (!current || current.revision !== expectedRevision) return false;
     await storeSession(tokens, current.accessToken);
@@ -180,24 +180,24 @@ export function replaceSession(expectedRevision, tokens) {
   });
 }
 export function clearSession(expectedToken) {
-  return serialized(async () => {
+  return withSessionStorage(async () => {
     const current = await loadSession();
     if (expectedToken !== undefined && current?.accessToken !== expectedToken) return;
     await removeSession();
   });
 }
 export function clearSessionIfCurrent(expectedRevision) {
-  return serialized(async () => {
+  return withSessionStorage(async () => {
     const current = await loadSession();
     if (!current || current.revision !== expectedRevision) return false;
     await removeSession();
     return true;
   });
 }
-export function withCurrentSession(expectedRevision, task) {
-  return serialized(async () => {
+export function withCurrentSession(expectedIdentityRevision, task) {
+  return withSessionStorage(async () => {
     const current = await loadSession();
-    if (!current || current.revision !== expectedRevision)
+    if (!current || current.identityRevision !== expectedIdentityRevision)
       throw Object.assign(new Error("로그인 세션이 변경되었습니다."), { code: "SESSION_CHANGED" });
     return task();
   });

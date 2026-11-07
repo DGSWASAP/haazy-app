@@ -81,7 +81,7 @@ test.each(["confirmed", "offline", "new-login", "storage-error"])(
       expect(logout).toHaveBeenCalledTimes(1);
       if (["confirmed", "offline"].includes(outcome)) {
         expect(replace).toHaveBeenCalledWith(load("src/routes/routes.js").ROUTES.LOGIN);
-        expect(clearCache).toHaveBeenCalledTimes(1);
+        expect(clearCache).not.toHaveBeenCalled();
       } else {
         expect(replace).not.toHaveBeenCalled();
         expect(clearCache).not.toHaveBeenCalled();

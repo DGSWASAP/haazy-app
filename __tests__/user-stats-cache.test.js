@@ -72,3 +72,59 @@ test("native_AsyncStorage_is_reused_when_linked", async () => {
   expect([...storage.keys()]).toEqual(["userStatsCache.v2.1"]);
   await session.clearSession();
 });
+
+test("logout_cleanup_finishes_before_a_new_logins_successful_cache_write", async () => {
+  const storage = new Map();
+  let finishDelete, startedDelete;
+  const deleting = new Promise(resolve => {
+    startedDelete = resolve;
+  });
+  const deletion = new Promise(resolve => {
+    finishDelete = resolve;
+  });
+  const { cache, session, revision } = await harness({
+    "react-native": { Platform: { OS: "ios" }, NativeModules: { RNCAsyncStorage: {} } },
+    "@react-native-async-storage/async-storage": {
+      getItem: async key => storage.get(key) || null,
+      setItem: async (key, value) => storage.set(key, value),
+      removeItem: async key => {
+        if (key.endsWith(".v2.1")) {
+          startedDelete();
+          await deletion;
+        }
+        storage.delete(key);
+      },
+    },
+  });
+  await cache.setPreviewPointsDelta(1, 100, revision);
+  const clearing = cache.clearCachedUserStats(1);
+  await deleting;
+  let wrote = false;
+  const nextWrite = session.saveSession({ accessToken: "new-login" }).then(async () => {
+    const next = await session.getSession();
+    await cache.setPreviewPointsDelta(1, 500, next.identityRevision);
+    wrote = true;
+  });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    expect(wrote).toBe(false);
+  } finally {
+    finishDelete();
+    await Promise.all([clearing, nextWrite]);
+  }
+  expect(
+    await cache.getCachedUserStats(1, (await session.getSession()).identityRevision)
+  ).toMatchObject({ previewPointsDelta: 500 });
+  await session.clearSession();
+});
+
+test("same_login_credential_rotation_does_not_turn_owned_cache_into_a_miss", async () => {
+  const { cache, session, revision } = await harness();
+  await cache.setPreviewPointsDelta(1, 500, revision);
+  const before = await session.getSession();
+  await session.replaceSession(before.revision, { accessToken: "rotated" });
+  expect(await cache.getCachedUserStats(1, before.identityRevision)).toMatchObject({
+    previewPointsDelta: 500,
+  });
+  await session.clearSession();
+});

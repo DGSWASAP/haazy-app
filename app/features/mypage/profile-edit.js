@@ -3,9 +3,7 @@ import { IMAGES } from "@constants/images";
 import { PALETTE } from "@constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
-import { updateProfile } from "@services/api/mypageApi";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
-import { getAccessToken } from "@services/session";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -31,7 +29,7 @@ const AVATAR_PRESETS = [
 
 export default function ProfileEdit({ initialBio = "" }) {
   const router = useRouter();
-  const { profile, refreshProfile } = useCurrentUser();
+  const { profile, saveProfile } = useCurrentUser();
   const [nickname, setNickname] = useState(profile.nickname);
   const [bio, setBio] = useState(initialBio);
   const [selectedAvatar, setSelectedAvatar] = useState("default");
@@ -49,9 +47,7 @@ export default function ProfileEdit({ initialBio = "" }) {
 
     setSaving(true);
     try {
-      const token = await getAccessToken();
-      await updateProfile({ nickname: nickname.trim() }, token);
-      await refreshProfile();
+      await saveProfile({ nickname: nickname.trim() });
       Alert.alert("저장 완료", "닉네임이 변경되었습니다.", [
         {
           text: "확인",

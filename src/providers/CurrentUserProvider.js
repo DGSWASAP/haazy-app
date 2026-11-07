@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { getMyProfile } from "../services/api/mypageApi";
+import { getMyProfile, updateProfile } from "../services/api/mypageApi";
 import { getSession, subscribeSession } from "../services/session";
 import {
   clearCachedUserStats,
@@ -38,12 +38,14 @@ export function CurrentUserProvider({ children }) {
       const latest = await getSession();
       if (!current() || latest?.identityRevision !== snapshot.identityRevision) return;
       verified.current = { id: profile.id, identityRevision: latest.identityRevision };
-      setState(previous => ({ ...previous, status: "authenticated", profile, error: null }));
-      const cached = await getCachedUserStats(profile.id, latest.revision);
+      const cached = await getCachedUserStats(profile.id, latest.identityRevision);
       if (current())
         setState(previous => ({
           ...previous,
-          previewPointsDelta: cached?.previewPointsDelta ?? 0,
+          status: "authenticated",
+          profile,
+          error: null,
+          previewPointsDelta: cached?.previewPointsDelta ?? previous.previewPointsDelta,
         }));
       return profile;
     } catch (error) {
@@ -67,12 +69,30 @@ export function CurrentUserProvider({ children }) {
     };
   }, [refreshProfile]);
 
+  const saveProfile = useCallback(async changes => {
+    const owner = verified.current;
+    const snapshot = await getSession();
+    if (!owner || snapshot?.identityRevision !== owner.identityRevision)
+      throw new Error("로그인 정보를 다시 확인해주세요.");
+    const profile = await updateProfile(changes, snapshot.accessToken);
+    const latest = await getSession();
+    if (
+      !active.current ||
+      latest?.identityRevision !== owner.identityRevision ||
+      profile.id !== owner.id
+    )
+      throw new Error("로그인 세션이 변경되었습니다. 다시 확인해주세요.");
+    generation.current += 1;
+    setState(previous => ({ ...previous, profile, error: null }));
+    return profile;
+  }, []);
+
   const updatePreviewPoints = useCallback(async delta => {
     const owner = verified.current;
     const snapshot = await getSession();
     if (!owner || snapshot?.identityRevision !== owner.identityRevision)
       throw new Error("로그인 정보를 다시 확인해주세요.");
-    const saved = await setPreviewPointsDelta(owner.id, delta, snapshot.revision);
+    const saved = await setPreviewPointsDelta(owner.id, delta, snapshot.identityRevision);
     const latest = await getSession();
     if (!saved || !active.current || latest?.identityRevision !== owner.identityRevision)
       throw new Error("체험 포인트 저장에 실패했습니다. 다시 시도해주세요.");
@@ -89,6 +109,7 @@ export function CurrentUserProvider({ children }) {
         refreshProfile,
         refreshStats,
         updatePreviewPoints,
+        saveProfile,
       }}
     >
       {children}

@@ -5,7 +5,9 @@ import { listPosts } from "./community/communityApi";
  * 1. 마이페이지 내 정보 조회 (GET /api/users/me)
  */
 export async function getMyProfile(token, signal) {
-  const res = await request("/api/users/me", token, { signal });
+  return normalizeProfile(await request("/api/users/me", token, { signal }));
+}
+function normalizeProfile(res) {
   if (
     !Number.isSafeInteger(res?.id) ||
     res.id <= 0 ||
@@ -42,7 +44,7 @@ export async function updateProfile({ name, nickname } = {}, token) {
   const body = {};
   if (typeof name === "string" && name.trim()) body.name = name.trim();
   if (typeof nickname === "string" && nickname.trim()) body.nickname = nickname.trim();
-  return request("/api/users/me", token, { method: "PATCH", body });
+  return normalizeProfile(await request("/api/users/me", token, { method: "PATCH", body }));
 }
 
 /**
