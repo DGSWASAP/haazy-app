@@ -1,12 +1,47 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { useCallback, useRef, useState } from "react";
+import useForegroundEffect from "../../hooks/useForegroundEffect";
+import { getChatRoom } from "../../services/api/chat/chatApi";
 
-// 상세 프로필 기능 전까지 보여 주는 임시 상대 정보 화면입니다.
-export default function ConversationInfoScreen({ partnerName = "상대방", partnerAvatar = "" }) {
+export default function ConversationInfoScreen({ conversationId }) {
   const router = useRouter();
-  const initial = partnerName?.[0]?.toUpperCase() || "?";
+  const [room, setRoom] = useState(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const pending = useRef(null),
+    active = useRef(false);
+  const load = useCallback(async () => {
+    if (!active.current) return;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    setError("");
+    try {
+      const data = await getChatRoom(conversationId, undefined, controller.signal);
+      if (!controller.signal.aborted) setRoom(data);
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error.message || "대화 정보를 불러오지 못했습니다.");
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, [conversationId]);
+  useForegroundEffect(
+    useCallback(() => {
+      active.current = true;
+      setRoom(null);
+      load();
+      return () => {
+        active.current = false;
+        pending.current?.abort();
+      };
+    }, [load])
+  );
+  const conversationName = room?.name || "채팅방";
+  const initial = conversationName[0];
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -20,24 +55,30 @@ export default function ConversationInfoScreen({ partnerName = "상대방", part
         >
           <Ionicons name="chevron-back" size={28} color="#222222" />
         </Pressable>
-        <Text style={styles.headerTitle}>상대 정보</Text>
+        <Text style={styles.headerTitle}>대화 정보</Text>
         <View style={styles.backButton} />
       </View>
       <View style={styles.profile}>
-        {partnerAvatar ? (
-          <Image source={{ uri: partnerAvatar }} style={styles.avatar} />
-        ) : (
-          <View style={[styles.avatar, styles.avatarFallback]}>
-            <Text style={styles.initial}>{initial}</Text>
-          </View>
-        )}
-        <Text style={styles.name}>{partnerName}</Text>
-        <Text style={styles.note}>상대 프로필과 대화 관리 기능은 준비 중입니다.</Text>
+        <View style={[styles.avatar, styles.avatarFallback]}>
+          <Text style={styles.initial}>{initial}</Text>
+        </View>
+        <Text style={styles.name}>{conversationName}</Text>
+        <Text style={styles.note}>상대 프로필 정보는 준비 중입니다.</Text>
       </View>
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>대화</Text>
-        <Text style={styles.item}>알림 설정</Text>
-        <Text style={styles.item}>대화 검색</Text>
+        {loading ? (
+          <Text>대화 정보를 불러오는 중...</Text>
+        ) : error ? (
+          <Pressable accessibilityRole="button" onPress={load}>
+            <Text accessibilityRole="alert">{error} 다시 시도</Text>
+          </Pressable>
+        ) : (
+          <Text style={styles.item}>
+            {room?.participants
+              ? `참여자 ${room.participants.length}명`
+              : "참여자 정보를 확인할 수 없습니다."}
+          </Text>
+        )}
       </View>
     </SafeAreaView>
   );

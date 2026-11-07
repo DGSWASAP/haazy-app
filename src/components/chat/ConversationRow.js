@@ -25,7 +25,7 @@ export default function ConversationRow({ conversation, onPress }) {
           numberOfLines={1}
           style={[styles.preview, conversation.unread && styles.unreadPreview]}
         >
-          {conversation.lastMessage || "새로운 대화를 시작하세요"}
+          {conversation.lastMessage || "대화 내용을 확인하세요"}
         </Text>
       </View>
       {conversation.unread && (

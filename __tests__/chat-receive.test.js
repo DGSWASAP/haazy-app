@@ -1,0 +1,303 @@
+const React = require("react");
+const { create, act } = require("react-test-renderer");
+const createLoader = require("../tests/helpers/load-module.cjs");
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const pending = () => {
+  let resolve;
+  const promise = new Promise(done => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+const room = id => ({
+  id: String(id),
+  name: `채팅방 ${id}`,
+  participants: ["opaque-a", "opaque-b"],
+  createdAt: "2026-11-07T00:00:00Z",
+  unread: null,
+  avatar: null,
+  lastMessage: null,
+});
+
+async function mount(file, api = {}, props = {}, params = { conversationId: "15" }) {
+  let focused = true,
+    currentParams = params,
+    nextTimer = 0;
+  const intervals = new Map(),
+    appListeners = new Set();
+  const router = { push: jest.fn(), back: jest.fn() };
+  const load = createLoader(
+    {
+      "react-native": {
+        ...Object.fromEntries(
+          [
+            "View",
+            "Text",
+            "TextInput",
+            "Pressable",
+            "Image",
+            "ScrollView",
+            "ActivityIndicator",
+            "KeyboardAvoidingView",
+          ].map(type => [type, type])
+        ),
+        FlatList: props =>
+          React.createElement(
+            "FlatList",
+            props,
+            props.ListHeaderComponent,
+            props.data.length
+              ? props.data.map((item, index) =>
+                  React.createElement(
+                    React.Fragment,
+                    { key: item.id },
+                    props.renderItem({ item, index })
+                  )
+                )
+              : props.ListEmptyComponent
+          ),
+        StyleSheet: { create: styles => styles },
+        Platform: { OS: "ios", select: values => values.ios || values.default },
+        AppState: {
+          currentState: "active",
+          addEventListener: (_, listener) => {
+            appListeners.add(listener);
+            return { remove: () => appListeners.delete(listener) };
+          },
+        },
+        Alert: { alert: jest.fn() },
+      },
+      "react-native-safe-area-context": {
+        SafeAreaView: "SafeAreaView",
+        useSafeAreaInsets: () => ({ top: 24, bottom: 0 }),
+      },
+      "expo-status-bar": { StatusBar: "StatusBar" },
+      "@expo/vector-icons": { Ionicons: "Ionicons" },
+      "expo-router": {
+        useRouter: () => router,
+        useLocalSearchParams: () => currentParams,
+        // The harness explicitly rerenders when focus changes.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        useFocusEffect: callback =>
+          React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
+      },
+      "../../services/api/chat/chatApi": {
+        getChatApiConfigError: () => null,
+        CHAT_SEND_UNAVAILABLE_REASON: "메시지 전송은 준비 중입니다.",
+        ...api,
+      },
+      "../../components/LiquidGlass": {
+        default: ({ children }) => React.createElement("Glass", null, children),
+        __esModule: true,
+      },
+      "expo-blur": {},
+      "expo-image-picker": {},
+      "expo-linear-gradient": {},
+      "@react-native-masked-view/masked-view": {},
+    },
+    {
+      setInterval: callback => {
+        const id = ++nextTimer;
+        intervals.set(id, callback);
+        return id;
+      },
+      clearInterval: id => intervals.delete(id),
+    }
+  );
+  const Screen = load(file).default;
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Screen, props));
+  });
+  return {
+    tree,
+    intervals,
+    router,
+    async tick() {
+      await act(async () => Promise.all([...intervals.values()].map(callback => callback())));
+    },
+    async state(value) {
+      await act(async () => [...appListeners].forEach(listener => listener(value)));
+    },
+    async focus(value) {
+      focused = value;
+      await act(async () => tree.update(React.createElement(Screen, props)));
+    },
+    async params(value) {
+      currentParams = value;
+      await act(async () => tree.update(React.createElement(Screen, props)));
+    },
+    async dispose() {
+      await act(async () => tree.unmount());
+    },
+  };
+}
+
+test("authoritative_room_list_removes_missing_rooms_and_polling_stops_offscreen", async () => {
+  let response = [room(15), room(16)];
+  const fetchConversations = jest.fn(async () => response);
+  const h = await mount("src/screens/chat/ConversationListScreen.js", { fetchConversations });
+  try {
+    expect(h.tree.root.findByType("FlatList").props.data.map(item => item.id)).toEqual([
+      "15",
+      "16",
+    ]);
+    response = [room(16)];
+    await h.tick();
+    expect(h.tree.root.findByType("FlatList").props.data.map(item => item.id)).toEqual(["16"]);
+    await h.state("background");
+    expect(h.intervals.size).toBe(0);
+    await h.state("active");
+    expect(h.intervals.size).toBe(1);
+    await h.focus(false);
+    expect(h.intervals.size).toBe(0);
+    const calls = fetchConversations.mock.calls.length;
+    await h.tick();
+    expect(fetchConversations).toHaveBeenCalledTimes(calls);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a_rooms_late_messages_cannot_replace_another_rooms_history", async () => {
+  const first = pending();
+  const fetchChatMessages = jest.fn(({ conversationId }) =>
+    conversationId === "15"
+      ? first.promise
+      : Promise.resolve([{ id: "42", text: "두 번째 방", from: "unknown" }])
+  );
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async id => room(id),
+    fetchChatMessages,
+  });
+  try {
+    await h.params({ conversationId: "16" });
+    await act(async () => first.resolve([{ id: "41", text: "이전 방", from: "unknown" }]));
+    const data = h.tree.root.findByType("FlatList").props.data;
+    expect(data.map(item => item.text)).toEqual(["두 번째 방"]);
+    await h.focus(false);
+    expect(h.intervals.size).toBe(0);
+  } finally {
+    first.resolve([]);
+    await h.dispose();
+  }
+});
+
+test("missing_send_callback_disables_composer_instead_of_creating_local_success", async () => {
+  const h = await mount(
+    "src/screens/chat/ChatScreen.js",
+    {},
+    { conversationName: "채팅방", conversationId: "15", initialMessages: [] }
+  );
+  try {
+    expect(h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" }).props.editable).toBe(
+      false
+    );
+    await act(async () =>
+      h.tree.root
+        .findByProps({ accessibilityLabel: "메시지 입력" })
+        .props.onChangeText("보내지 않은 메시지")
+    );
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "메시지 보내기" }).props.onPress()
+    );
+    expect(h.tree.root.findByType("FlatList").props.data).toEqual([]);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "채팅 정보" }).props.onPress()
+    );
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/info",
+      params: { conversationId: "15" },
+    });
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("failed_send_preserves_exact_draft_and_duplicate_presses_do_not_send_twice", async () => {
+  const request = pending();
+  const send = jest.fn(() => request.promise);
+  const sent = jest.fn();
+  const h = await mount(
+    "src/screens/chat/ChatScreen.js",
+    {},
+    { onSendMessage: send, onMessageSent: sent, initialMessages: [] }
+  );
+  try {
+    await act(async () =>
+      h.tree.root
+        .findByProps({ accessibilityLabel: "메시지 입력" })
+        .props.onChangeText("  작성 중인 초안  ")
+    );
+    const button = h.tree.root.findByProps({ accessibilityLabel: "메시지 보내기" });
+    let sending;
+    await act(async () => {
+      sending = button.props.onPress();
+      button.props.onPress();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" }).props.editable).toBe(
+      false
+    );
+    await act(async () => {
+      request.resolve(false);
+      await sending;
+    });
+    expect(h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" }).props.value).toBe(
+      "  작성 중인 초안  "
+    );
+    expect(h.tree.root.findByType("FlatList").props.data).toEqual([]);
+    expect(sent).not.toHaveBeenCalled();
+    expect(
+      h.tree.root.findAllByType("Text").some(node => node.props.accessibilityRole === "alert")
+    ).toBe(true);
+  } finally {
+    request.resolve(false);
+    await h.dispose();
+  }
+});
+
+test("invalid_room_route_does_not_poll_or_read_an_arbitrary_room", async () => {
+  const fetchChatMessages = jest.fn(),
+    getChatRoom = jest.fn();
+  const h = await mount(
+    "src/screens/chat/ChatRoomScreen.js",
+    { getChatRoom, fetchChatMessages },
+    {},
+    { conversationId: ["15", "16"] }
+  );
+  try {
+    expect(fetchChatMessages).not.toHaveBeenCalled();
+    expect(getChatRoom).not.toHaveBeenCalled();
+    expect(h.intervals.size).toBe(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("failed_room_batch_aborts_its_outstanding_sibling_before_releasing_the_handle", async () => {
+  const messages = pending();
+  let signal;
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => {
+      throw new Error("방 정보 오류");
+    },
+    fetchChatMessages: options => {
+      signal = options.signal;
+      return messages.promise;
+    },
+  });
+  try {
+    await h.focus(false);
+    expect(signal.aborted).toBe(true);
+    expect(
+      h.tree.root
+        .findAllByType("Text")
+        .some(node => node.props.children === "메시지를 불러오는 중...")
+    ).toBe(false);
+  } finally {
+    messages.resolve([]);
+    await h.dispose();
+  }
+});
