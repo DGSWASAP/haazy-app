@@ -96,6 +96,7 @@ function screen(file, options = {}) {
     if (name === "expo-router")
       return {
         useRouter: () => router,
+        useSegments: () => [],
         useLocalSearchParams: () => options.params || {},
         Redirect: mock("Redirect"),
         useFocusEffect: callback =>
@@ -114,6 +115,10 @@ function screen(file, options = {}) {
         ...options.session,
       };
     if (name.endsWith("/communityApi")) return options.community;
+    if (name.endsWith("/CurrentUserProvider"))
+      return { useCurrentUser: () => options.currentUser || { status: "anonymous" } };
+    if (name.endsWith("/SessionGate"))
+      return evaluate("src/components/SessionGate.js", requireMock);
     if (name.endsWith("/useColorScheme")) return { useColorScheme: () => "light" };
     if (name.endsWith("/images")) return { IMAGES: {} };
     if (name.endsWith("/routes/routes")) return { ROUTES };
@@ -354,7 +359,9 @@ test("signup follows the server name and password constraints", async () => {
 
 for (const token of [null, "valid-session"]) {
   test(`startup routes according to the session (${token})`, async () => {
-    const ui = screen("index.js", { session: { getAccessToken: async () => token } });
+    const ui = screen("index.js", {
+      currentUser: { status: token ? "authenticated" : "anonymous" },
+    });
     await ui.mount();
     assert.equal(
       ui.tree.root.findByType("Redirect").props.href,

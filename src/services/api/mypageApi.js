@@ -1,4 +1,3 @@
-import { setCachedUserStats } from "../userStatsCache";
 import { request } from "./api";
 import { listPosts } from "./community/communityApi";
 
@@ -6,72 +5,33 @@ import { listPosts } from "./community/communityApi";
  * 1. 마이페이지 내 정보 조회 (GET /api/users/me)
  */
 export async function getMyProfile(token, signal) {
-  try {
-    const res = await request("/api/users/me", token, { signal });
-    if (res && res.email) {
-      let points = 0;
-      let errandsCount = 0;
-      let postsCount = 0;
-
-      // 1) 포인트 거래 내역, 2) 심부름 내역, 3) 작성한 커뮤니티 글 병렬 집계
-      const [pointsRes, errandsRes, postsRes] = await Promise.allSettled([
-        request("/api/points/me/transactions", token, { query: { page: 0, size: 100 }, signal }),
-        request("/api/errands/me/history", token, { query: { page: 0, size: 1 }, signal }),
-        listPosts(token, signal),
-      ]);
-
-      if (pointsRes.status === "fulfilled" && pointsRes.value) {
-        const txs =
-          pointsRes.value.content || (Array.isArray(pointsRes.value) ? pointsRes.value : []);
-        if (txs.length > 0) {
-          const sum = txs.reduce((acc, tx) => acc + (Number(tx.amount) || 0), 0);
-          points = Math.max(0, sum);
-        }
-      }
-
-      if (errandsRes.status === "fulfilled" && errandsRes.value) {
-        errandsCount = Number(
-          errandsRes.value.totalElements ?? errandsRes.value.content?.length ?? 0
-        );
-      }
-
-      if (postsRes.status === "fulfilled" && Array.isArray(postsRes.value)) {
-        postsCount = postsRes.value.filter(p => p.authorId === res.id).length;
-      }
-
-      const profile = {
-        id: res.id,
-        name: res.name || "사용자",
-        nickname: res.nickname || "사용자 이름",
-        email: res.email,
-        grade: res.grade || "BRONZE",
-        tier: res.grade === "GOLD" ? "골드" : res.grade === "SILVER" ? "실버" : "브론즈",
-        createdAt: res.createdAt,
-        points,
-        errandsCount,
-        postsCount,
-      };
-      await setCachedUserStats(profile);
-      return profile;
-    }
-  } catch {
-    // API 연결 불가 시 기본 제공 데이터 활용
+  const res = await request("/api/users/me", token, { signal });
+  if (
+    !Number.isSafeInteger(res?.id) ||
+    res.id <= 0 ||
+    typeof res.email !== "string" ||
+    !res.email.trim() ||
+    typeof res.nickname !== "string" ||
+    !res.nickname.trim()
+  ) {
+    throw new Error("사용자 정보를 확인하지 못했습니다. 다시 시도해주세요.");
   }
-
-  const fallbackProfile = {
-    name: "박찬우",
-    nickname: "찬우",
-    tier: "실버",
-    grade: "SILVER",
-    email: "chanwoo@haazy.ac.kr",
-    university: "한국대학교",
-    studentId: "20231234",
-    points: -1,
-    errandsCount: -1,
-    postsCount: -1,
+  return {
+    id: res.id,
+    name: res.name,
+    nickname: res.nickname,
+    email: res.email,
+    grade: res.grade || "미등급",
+    tier:
+      res.grade === "GOLD"
+        ? "골드"
+        : res.grade === "SILVER"
+          ? "실버"
+          : res.grade === "BRONZE"
+            ? "브론즈"
+            : "미등급",
+    createdAt: res.createdAt,
   };
-  await setCachedUserStats(fallbackProfile);
-  return fallbackProfile;
 }
 
 /**
@@ -112,35 +72,32 @@ export async function logoutUser({ refreshToken = "" } = {}, token) {
  * Swagger 설명: 내 포인트 거래를 최신순으로 반환. amount가 양수면 적립, 음수면 차감.
  */
 export async function getMyPointTransactions({ page = 0, size = 20 } = {}, token, signal) {
-  try {
-    const res = await request("/api/points/me/transactions", token, {
-      query: { page, size },
-      signal,
-    });
-    const items = res?.content || (Array.isArray(res) ? res : []);
-    if (items.length > 0) {
-      return items.map(item => ({
-        id: String(item.id),
-        title: item.description || (item.amount > 0 ? "포인트 적립" : "포인트 사용"),
-        type: item.amount > 0 ? "earn" : "spend",
-        amount: item.amount,
-        balance: item.balance ?? undefined,
-        date: item.createdAt
-          ? new Date(item.createdAt).toLocaleString("ko-KR", {
-              month: "2-digit",
-              day: "2-digit",
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          : "2026.11.03",
-        createdAt: item.createdAt,
-      }));
-    } else return [];
-  } catch {
-    console.log("points error");
-
-    // API 연결 불가 시 기본 제공 데이터 활용
-  }
+  const res = await request("/api/points/me/transactions", token, {
+    query: { page, size },
+    signal,
+  });
+  const items = Array.isArray(res) ? res : res?.content;
+  if (!Array.isArray(items)) throw new Error("포인트 내역 응답이 올바르지 않습니다.");
+  return items.map(item => {
+    if (item.id == null || !Number.isSafeInteger(item.amount))
+      throw new Error("포인트 거래 정보가 올바르지 않습니다.");
+    return {
+      id: String(item.id),
+      title: item.description || (item.amount > 0 ? "포인트 적립" : "포인트 사용"),
+      type: item.amount > 0 ? "earn" : "spend",
+      amount: item.amount,
+      balance: Number.isSafeInteger(item.balance) ? item.balance : null,
+      date: item.createdAt
+        ? new Date(item.createdAt).toLocaleString("ko-KR", {
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "시간 정보 없음",
+      createdAt: item.createdAt,
+    };
+  });
 }
 
 // 하위 호환 별칭

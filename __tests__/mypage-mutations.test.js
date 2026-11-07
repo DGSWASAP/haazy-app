@@ -54,8 +54,18 @@ function screenLoader(apiMocks, { token = "token-a", platform = "ios", confirm }
   return { load, alerts, router };
 }
 
-async function mountProfileEditor(updateProfile) {
+async function mountProfileEditor(updateProfile, profileOverride = {}) {
+  const profile = {
+    id: 1,
+    name: "테스트 사용자",
+    nickname: "원래별명",
+    email: "student@school.example",
+    ...profileOverride,
+  };
   const harness = screenLoader({
+    "@/providers/CurrentUserProvider": {
+      useCurrentUser: () => ({ profile, refreshProfile: async () => {} }),
+    },
     "@services/api/mypageApi": {
       getMyProfile: async () => ({
         id: 1,
@@ -76,6 +86,16 @@ async function mountProfileEditor(updateProfile) {
   mounted.push(renderer);
   return { ...harness, renderer };
 }
+
+test("profile_nickname_save_uses_shared_identity_without_validating_hidden_name", async () => {
+  const updateProfile = jest.fn(async () => ({}));
+  const { renderer } = await mountProfileEditor(updateProfile, { name: "가" });
+  await act(async () =>
+    renderer.root.findByProps({ placeholder: "닉네임 입력" }).props.onChangeText("새별명")
+  );
+  await act(async () => saveButton(renderer).props.onPress());
+  expect(updateProfile).toHaveBeenCalledWith({ nickname: "새별명" }, "token-a");
+});
 
 const saveButton = renderer => renderer.root.findByProps({ accessibilityLabel: "프로필 저장하기" });
 

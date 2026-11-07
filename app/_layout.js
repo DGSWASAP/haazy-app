@@ -6,6 +6,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import AppLoading from "../src/components/AppLoading";
+import { CurrentUserProvider } from "../src/providers/CurrentUserProvider";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -30,9 +31,11 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: "#F8F8F8" }}>
         <StatusBar style="dark" />
-        <Stack initialRouteName="index" screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="features/(tabs)" />
-        </Stack>
+        <CurrentUserProvider>
+          <Stack initialRouteName="index" screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="features" />
+          </Stack>
+        </CurrentUserProvider>
       </SafeAreaView>
     </SafeAreaProvider>
   );

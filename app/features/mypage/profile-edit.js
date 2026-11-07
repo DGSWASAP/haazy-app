@@ -3,7 +3,8 @@ import { IMAGES } from "@constants/images";
 import { PALETTE } from "@constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
-import { getMyProfile, updateProfile } from "@services/api/mypageApi";
+import { updateProfile } from "@services/api/mypageApi";
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { getAccessToken } from "@services/session";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -28,54 +29,30 @@ const AVATAR_PRESETS = [
   { id: "clover", label: "클로버" },
 ];
 
-export default function ProfileEdit({
-  initialName = "박찬우",
-  initialEmail = "chanwoo@haazy.ac.kr",
-  initialPhone = "010-1234-5678",
-  initialMajor = "컴퓨터공학과",
-  initialBio = "성실하게 심부름하고 친구들과 도움을 주고받아요!",
-}) {
+export default function ProfileEdit({ initialBio = "" }) {
   const router = useRouter();
-
-  const [name, setName] = useState(initialName);
-  const [nickname, setNickname] = useState("찬우");
-  const [email, setEmail] = useState(initialEmail);
+  const { profile, refreshProfile } = useCurrentUser();
+  const [nickname, setNickname] = useState(profile.nickname);
   const [bio, setBio] = useState(initialBio);
   const [selectedAvatar, setSelectedAvatar] = useState("default");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    getAccessToken()
-      .then(token => getMyProfile(token))
-      .then(data => {
-        if (active && data) {
-          if (data.name) setName(data.name);
-          if (data.nickname) setNickname(data.nickname);
-          if (data.email) setEmail(data.email);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+    setNickname(profile.nickname);
+  }, [profile.nickname]);
 
   const handleSave = async () => {
-    if (!name.trim()) {
-      Alert.alert("알림", "이름 또는 닉네임을 입력해주세요.");
-      return;
-    }
-    if (name.trim().length < 2) {
-      Alert.alert("알림", "이름은 2자 이상 입력해주세요.");
+    if (!nickname.trim() || nickname.trim().length > 30) {
+      Alert.alert("알림", "닉네임은 1~30자로 입력해주세요.");
       return;
     }
 
     setSaving(true);
     try {
       const token = await getAccessToken();
-      await updateProfile({ name: name.trim(), nickname: nickname.trim() }, token);
-      Alert.alert("저장 완료", "프로필 정보가 성공적으로 변경되었습니다.", [
+      await updateProfile({ nickname: nickname.trim() }, token);
+      await refreshProfile();
+      Alert.alert("저장 완료", "닉네임이 변경되었습니다.", [
         {
           text: "확인",
           onPress: () => {
@@ -120,7 +97,7 @@ export default function ProfileEdit({
               </View>
             </View>
 
-            <Text style={styles.avatarHint}>프로필 캐릭터 선택</Text>
+            <Text style={styles.avatarHint}>기본 이미지·자기소개 편집은 준비 중입니다.</Text>
             <View style={styles.presetRow}>
               {AVATAR_PRESETS.map(preset => {
                 const isSelected = selectedAvatar === preset.id;
@@ -129,6 +106,7 @@ export default function ProfileEdit({
                     key={preset.id}
                     accessibilityRole="button"
                     accessibilityLabel={`캐릭터 ${preset.label}`}
+                    disabled
                     onPress={() => setSelectedAvatar(preset.id)}
                     style={[styles.presetChip, isSelected && styles.presetChipActive]}
                   >
@@ -153,7 +131,7 @@ export default function ProfileEdit({
                 onChangeText={setNickname}
                 placeholder="닉네임 입력"
                 placeholderTextColor="#94A3B8"
-                maxLength={20}
+                maxLength={30}
                 style={styles.input}
               />
             </View>
@@ -164,7 +142,7 @@ export default function ProfileEdit({
                 <Text style={styles.fieldLabel}>이메일</Text>
               </View>
               <TextInput
-                value={email}
+                value={profile.email}
                 editable={false}
                 style={[styles.input, styles.inputDisabled]}
               />
@@ -178,6 +156,7 @@ export default function ProfileEdit({
               <Text style={styles.fieldLabel}>한 줄 소개</Text>
               <TextInput
                 value={bio}
+                editable={false}
                 onChangeText={setBio}
                 placeholder="나를 소개하는 한 줄을 적어주세요."
                 placeholderTextColor="#94A3B8"

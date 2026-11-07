@@ -43,6 +43,11 @@ test.each(["confirmed", "offline", "new-login", "storage-error"])(
         useFocusEffect: callback => React.useEffect(callback, [callback]),
       },
       "@services/api/auth/auth": { logoutCurrentSession: logout },
+      "@/providers/CurrentUserProvider": {
+        useCurrentUser: () => ({
+          profile: { id: 1, nickname: "공유별명", email: "student@school.example" },
+        }),
+      },
       "@services/api/mypageApi": {
         getMyProfile: async () => ({ nickname: "별명" }),
         logoutUser: jest.fn(),
@@ -60,6 +65,12 @@ test.each(["confirmed", "offline", "new-login", "storage-error"])(
       await act(async () => {
         tree = create(React.createElement(MyConfig));
       });
+      expect(tree.root.findAllByType("Text").map(node => node.props.children)).toContain(
+        "공유별명"
+      );
+      expect(
+        tree.root.findAll(node => node.props.accessibilityLabel?.includes("회원 관리 (Admin)"))
+      ).toHaveLength(0);
       await act(async () => {
         tree.root.findByProps({ accessibilityLabel: "로그아웃" }).props.onPress();
         await alerts.mock.calls
