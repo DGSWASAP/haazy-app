@@ -81,7 +81,7 @@ expect(alerts.mock.calls.some(([title]) => title === "저장 완료")).toBe(fals
 - [x] **Step 4 — 검증.** 위 집중 테스트 후 `npm run lint -- --no-cache`, `npm test -- --runInBand`, `npm run test:api`를 실행한다. 모두 성공해야 한다. 새 테스트를 지우거나 실패를 성공으로 바꾸는 mock으로 우회하지 않는다.
 - [x] **Step 5 — 커밋.** 이 화면과 신규 테스트 파일만 선택해 스테이징하고 `fix: 프로필 저장 실패 안내 수정`으로 커밋한다.
 
-2026-11-08 추가 검증: 같은 tick 중복 저장·대기 중 입력 변경·unmount 이후 성공/실패 알림·기존 성공 확인 콜백의 이동을 재현하고 수정했다. `profile_same_tick_save_is_sent_once_and_locks_draft`, `profile_late_result_after_unmount_does_not_alert`, `profile_old_success_confirmation_cannot_navigate_after_unmount`를 포함해 M1 집중 9개가 통과한다. 보장 범위는 unmount이며 native focus/기기 동작은 별도 통합 검증이다.
+2026-11-08 추가 검증: 같은 tick 중복 저장·대기 중 입력 변경·unmount 이후 성공/실패 알림·기존 성공 확인 콜백의 이동을 재현하고 수정했다. `profile_same_tick_save_is_sent_once_and_locks_draft`, `profile_late_result_after_unmount_does_not_alert`, `profile_old_success_confirmation_cannot_navigate_after_unmount`를 포함해 M1 집중 12개가 통과한다. 이후 focus별 식별값도 캡처해 blur/refocus 뒤 이전 응답·확인 콜백을 무효화한다. 실제 native 이벤트 전달은 기기 통합 검증이 필요하다.
 
 ### Task 2: M2 — 서버 성공 기준 게시글 삭제
 
