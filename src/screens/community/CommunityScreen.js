@@ -62,7 +62,9 @@ export default function CommunityScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      const unsubscribe = subscribeSession(value => setToken(value || ""));
+      const unsubscribe = subscribeSession((value, event) => {
+        if (event?.reason !== "refresh") setToken(value || "");
+      });
       getAccessToken()
         .then(value => {
           if (active) setToken(value || "");

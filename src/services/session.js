@@ -6,8 +6,11 @@ const listeners = new Set();
 let storageTask = Promise.resolve();
 let expiryTimer;
 let revision = 0;
+let identityRevision = 0;
+const previousAccessTokens = new Set();
 let webRefreshToken = null;
 let webAccessToken = null;
+let observedWebAccess;
 
 function scheduleExpiry(expiry) {
   clearTimeout(expiryTimer);
@@ -25,8 +28,8 @@ function serialized(task) {
   storageTask = result.catch(() => {});
   return result;
 }
-function notify(token) {
-  for (const listener of listeners) listener(token);
+function notify(token, reason) {
+  for (const listener of listeners) listener(token, { revision, identityRevision, reason });
 }
 export function subscribeSession(listener) {
   listeners.add(listener);
@@ -50,8 +53,11 @@ async function removeSession() {
   await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]);
   if (Platform.OS !== "web") await remove(STORAGE_KEYS.SESSION);
   webRefreshToken = webAccessToken = null;
+  observedWebAccess = null;
   revision += 1;
-  notify(null);
+  identityRevision += 1;
+  previousAccessTokens.clear();
+  notify(null, "logout");
 }
 
 function validateTokens({ accessToken, refreshToken = null }) {
@@ -82,6 +88,17 @@ async function loadSession() {
   }
   if (!record) {
     const accessToken = await read(STORAGE_KEYS.ACCESS_TOKEN);
+    if (Platform.OS === "web") {
+      if (observedWebAccess !== undefined && observedWebAccess !== (accessToken || null)) {
+        revision += 1;
+        identityRevision += 1;
+        previousAccessTokens.clear();
+        webRefreshToken = webAccessToken = null;
+        observedWebAccess = accessToken || null;
+        notify(accessToken || null, accessToken ? "login" : "logout");
+      }
+      observedWebAccess = accessToken || null;
+    }
     if (!accessToken) return null;
     const expiry = Number(await read(EXPIRY_KEY));
     record = {
@@ -102,9 +119,9 @@ async function loadSession() {
     return null;
   }
   scheduleExpiry(refreshable ? null : record.expiresAt);
-  return { ...record, revision };
+  return { ...record, revision, identityRevision };
 }
-async function storeSession(tokens) {
+async function storeSession(tokens, previousAccessToken) {
   validateTokens(tokens);
   const { accessToken, refreshToken = null, expiresIn } = tokens;
   const expiresAt =
@@ -120,6 +137,7 @@ async function storeSession(tokens) {
     }
     webRefreshToken = refreshToken;
     webAccessToken = accessToken;
+    observedWebAccess = accessToken;
   } else {
     await write(
       STORAGE_KEYS.SESSION,
@@ -129,12 +147,26 @@ async function storeSession(tokens) {
     await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]).catch(() => {});
   }
   revision += 1;
+  if (previousAccessToken) previousAccessTokens.add(previousAccessToken);
+  else {
+    identityRevision += 1;
+    previousAccessTokens.clear();
+  }
   scheduleExpiry(Platform.OS !== "web" && refreshToken ? null : expiresAt);
-  notify(accessToken);
+  notify(accessToken, previousAccessToken ? "refresh" : "login");
   return accessToken;
 }
-export function getSession() {
-  return serialized(loadSession);
+export function getSession(expectedToken) {
+  return serialized(async () => {
+    const current = await loadSession();
+    if (
+      expectedToken !== undefined &&
+      expectedToken !== current?.accessToken &&
+      !previousAccessTokens.has(expectedToken)
+    )
+      return null;
+    return current;
+  });
 }
 export function saveSession(tokens) {
   return serialized(() => storeSession(tokens));
@@ -143,7 +175,7 @@ export function replaceSession(expectedRevision, tokens) {
   return serialized(async () => {
     const current = await loadSession();
     if (!current || current.revision !== expectedRevision) return false;
-    await storeSession(tokens);
+    await storeSession(tokens, current.accessToken);
     return true;
   });
 }
