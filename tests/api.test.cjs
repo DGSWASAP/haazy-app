@@ -485,3 +485,17 @@ test("explicit screen tokens cannot bypass expiry or survive a 401", async () =>
   );
   assert.equal(await session.getAccessToken(), null);
 });
+
+test("like_count_rejects_unknown_or_invalid_totals_instead_of_inventing_zero", async () => {
+  const local = harness(),
+    service = local.load("src/services/api/community/communityApi.js");
+  local.storage.set("userToken", "token");
+  for (const count of [undefined, null, -1, 1.5, "2"]) {
+    local.setReply(200, { count });
+    await assert.rejects(() => service.getLikeCount(1), /좋아요/);
+  }
+  for (const count of [0, 42]) {
+    local.setReply(200, { count });
+    assert.equal((await service.getLikeCount(1)).count, count);
+  }
+});

@@ -14,10 +14,12 @@ for (const editingReply of [false, true]) {
       "../../services/api/community/communityApi": {
         listComments: async () => {
           if (deleted) throw new Error("refresh failed");
-          return [{ id: "parent", content: "parent" }];
+          return [{ id: "parent", authorId: 1, content: "parent" }];
         },
         getLikeCount: async () => ({ count: 0 }),
-        listReplies: async () => [{ id: "reply", parentId: "parent", content: "reply" }],
+        listReplies: async () => [
+          { id: "reply", authorId: 1, parentId: "parent", content: "reply" },
+        ],
         deleteComment: async () => {
           deleted = true;
         },
@@ -35,7 +37,9 @@ for (const editingReply of [false, true]) {
     const Component = load("src/components/community/PostDetail.js").default;
     let tree;
     await act(async () => {
-      tree = create(React.createElement(Component, { post: { id: "post" }, token: "token" }));
+      tree = create(
+        React.createElement(Component, { post: { id: "post" }, token: "token", currentUserId: 1 })
+      );
     });
     const actions = label => tree.root.findAllByType("Action").filter(x => x.props.label === label);
     if (editingReply) {
