@@ -162,6 +162,60 @@ test.each([true, false])(
   }
 );
 
+test("profile_same_tick_save_is_sent_once_and_locks_draft", async () => {
+  let resolve;
+  const pending = new Promise(done => {
+    resolve = done;
+  });
+  const updateProfile = jest.fn(() => pending);
+  const { renderer } = await mountProfileEditor(updateProfile);
+  await act(async () =>
+    renderer.root.findByProps({ placeholder: "닉네임 입력" }).props.onChangeText("새별명")
+  );
+  await act(async () => {
+    saveButton(renderer).props.onPress();
+    saveButton(renderer).props.onPress();
+  });
+  expect(updateProfile).toHaveBeenCalledTimes(1);
+  expect(renderer.root.findByProps({ placeholder: "닉네임 입력" }).props.editable).toBe(false);
+  await act(async () => resolve({}));
+});
+test.each(["success", "failure"])(
+  "profile_late_result_after_unmount_does_not_alert (%s)",
+  async outcome => {
+    let resolve, reject;
+    const pending = new Promise((a, b) => {
+      resolve = a;
+      reject = b;
+    });
+    const { renderer, alerts, router } = await mountProfileEditor(() => pending);
+    let saving;
+    await act(async () => {
+      saving = saveButton(renderer).props.onPress();
+    });
+    await act(async () => renderer.unmount());
+    mounted.splice(mounted.indexOf(renderer), 1);
+    await act(async () => {
+      if (outcome === "success") resolve({});
+      else reject(new Error("offline"));
+      await saving;
+    });
+    expect(alerts).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+  }
+);
+test("profile_old_success_confirmation_cannot_navigate_after_unmount", async () => {
+  const { renderer, alerts, router } = await mountProfileEditor(async () => ({}));
+  await act(async () => saveButton(renderer).props.onPress());
+  const confirm = alerts.mock.calls.at(-1)[2].find(button => button.text === "확인");
+  await act(async () => renderer.unmount());
+  mounted.splice(mounted.indexOf(renderer), 1);
+  await act(async () => confirm.onPress());
+  expect(router.back).not.toHaveBeenCalled();
+  expect(router.navigate).not.toHaveBeenCalled();
+});
+
 async function mountMyPosts(deletePost, options) {
   const harness = screenLoader(
     {
