@@ -12,9 +12,11 @@ const deferred = () => {
 };
 
 async function screen(check) {
+  let focused = true;
   const pending = deferred(),
     alerts = jest.fn();
   const changePassword = jest.fn(() => pending.promise);
+  const logout = jest.fn(async () => ({ localCleared: false }));
   const load = createLoader({
     "react-native": {
       ...Object.fromEntries(
@@ -39,7 +41,11 @@ async function screen(check) {
       Ionicons: "Ionicons",
       MaterialCommunityIcons: "MaterialCommunityIcons",
     },
-    "expo-router": { useRouter: () => ({}) },
+    "expo-router": {
+      useRouter: () => ({}),
+      useFocusEffect: callback =>
+        React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
+    },
     "expo-constants": { expoConfig: { version: "1.0.0" } },
     "@/providers/CurrentUserProvider": {
       useCurrentUser: () => ({
@@ -47,14 +53,15 @@ async function screen(check) {
         changeCurrentPassword: changePassword,
       }),
     },
-    "@services/api/auth/auth": { logoutCurrentSession: jest.fn() },
+    "@services/api/auth/auth": { logoutCurrentSession: logout },
     "@services/api/mypageApi": { changePassword },
     "@services/session": { getAccessToken: async () => "old-token", getSession: jest.fn() },
   });
+  const Component = load("app/features/mypage/myconfig.js").default;
   let tree;
   try {
     await act(async () => {
-      tree = create(React.createElement(load("app/features/mypage/myconfig.js").default));
+      tree = create(React.createElement(Component));
     });
     await act(async () =>
       tree.root
@@ -80,6 +87,11 @@ async function screen(check) {
       pending,
       changePassword,
       alerts,
+      logout,
+      focus: async value => {
+        focused = value;
+        await act(async () => tree.update(React.createElement(Component)));
+      },
       dispose: async () => {
         await act(async () => tree.unmount());
         tree = null;
@@ -146,4 +158,38 @@ test("late_password_result_after_unmount_has_no_alert_or_screen_change", () =>
     await dispose();
     await act(async () => pending.resolve(null));
     expect(alerts).not.toHaveBeenCalled();
+  }));
+
+test.each(["success", "failure"])(
+  "password_blur_refocus_suppresses_old_notice_and_releases_pending_state (%s)",
+  outcome =>
+    screen(async ({ root, inputs, submit, pending, alerts, focus }) => {
+      await act(async () => {
+        submit().props.onPress();
+      });
+      await focus(false);
+      await focus(true);
+      await act(async () => {
+        if (outcome === "success") pending.resolve(null);
+        else pending.reject(new Error("offline"));
+      });
+      expect(alerts).not.toHaveBeenCalled();
+      expect(submit().props.disabled).toBe(false);
+      if (outcome === "success") {
+        expect(root().findByType("Modal").props.visible).toBe(false);
+        expect(inputs().map(node => node.props.value)).toEqual(["", "", ""]);
+      } else {
+        expect(root().findByType("Modal").props.visible).toBe(true);
+        expect(inputs()[0].props.value).toBe(" Current1! ");
+      }
+    })
+);
+test("logout_confirmation_from_old_focus_does_not_end_the_current_session", () =>
+  screen(async ({ root, alerts, logout, focus }) => {
+    await act(async () => root().findByProps({ accessibilityLabel: "로그아웃" }).props.onPress());
+    const confirm = alerts.mock.calls.at(-1)[2].find(button => button.text === "로그아웃");
+    await focus(false);
+    await focus(true);
+    await act(async () => confirm.onPress());
+    expect(logout).not.toHaveBeenCalled();
   }));

@@ -4,8 +4,8 @@ import { PALETTE } from "@constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
-import { useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Image,
@@ -35,7 +35,16 @@ export default function ProfileEdit({ initialBio = "" }) {
   const [selectedAvatar, setSelectedAvatar] = useState("default");
   const [saving, setSaving] = useState(false);
   const pending = useRef(false),
-    active = useRef(false);
+    active = useRef(false),
+    focusedView = useRef(null);
+  useFocusEffect(
+    useCallback(() => {
+      focusedView.current = {};
+      return () => {
+        focusedView.current = null;
+      };
+    }, [])
+  );
   useEffect(() => {
     active.current = true;
     return () => {
@@ -48,7 +57,9 @@ export default function ProfileEdit({ initialBio = "" }) {
   }, [profile.nickname]);
 
   const handleSave = async () => {
-    if (pending.current || !active.current) return;
+    const view = focusedView.current;
+    const current = () => active.current && view !== null && focusedView.current === view;
+    if (pending.current || !current()) return;
     if (!nickname.trim() || nickname.trim().length > 30) {
       Alert.alert("알림", "닉네임은 1~30자로 입력해주세요.");
       return;
@@ -58,12 +69,12 @@ export default function ProfileEdit({ initialBio = "" }) {
     setSaving(true);
     try {
       await saveProfile({ nickname: nickname.trim() });
-      if (!active.current) return;
+      if (!current()) return;
       Alert.alert("저장 완료", "닉네임이 변경되었습니다.", [
         {
           text: "확인",
           onPress: () => {
-            if (!active.current) return;
+            if (!current()) return;
             if (router.canGoBack()) {
               router.back();
             } else {
@@ -73,8 +84,7 @@ export default function ProfileEdit({ initialBio = "" }) {
         },
       ]);
     } catch {
-      if (active.current)
-        Alert.alert("저장 실패", "프로필 저장에 실패했습니다. 다시 시도해주세요.");
+      if (current()) Alert.alert("저장 실패", "프로필 저장에 실패했습니다. 다시 시도해주세요.");
     } finally {
       pending.current = false;
       if (active.current) setSaving(false);
