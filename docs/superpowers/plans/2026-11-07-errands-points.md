@@ -14,6 +14,7 @@
 
 - 가입 혜택은 100P 한 번이며 동일 학교 이메일 재가입·요청 재시도로 추가 발행하지 않는다. 기존 계정은 미지급 확인 후 기존 잔액에 추가한다.
 - 수행자 완료 요청→요청자 확인→전액 지급, 완료 요청 후 48시간 미응답→운영자 검토다.
+- 검토 이관 후에는 운영자만 정산을 확정하고 당사자는 의견을 제출한다. 같은 대기 요청의 중복 제출은 최초 서버 시각과 48시간 기한을 유지한다.
 - 즉시 취소는 선정 전만 허용한다. 선정 후에는 상호 동의·이견 검토를 적용한다. 취소 요청도 48시간 미응답이면 운영자 검토로 넘기며 보상액을 계속 보관한다.
 - 물건값은 별도 정산하며 현재 price의 원 표기는 서버와 P로 맞춘다. 현재 0 이상 정수 입력 계약의 변경도 G2에서 정한다.
 - 코드의 기본 requesterId·categoryId를 실제 사용자·메타데이터로 대체하되 카테고리 ID를 임의 추정하지 않는다.
@@ -70,9 +71,9 @@ expect(storedPhotos).toHaveLength(selectedPhotos.length);
 
 **Files:** errandApi.js, errand-detail.js, myerrand.js, app/features/mypage/admin.js, src/services/api/admin/adminApi.js, \_\_tests\_\_/errand-lifecycle.test.js 신규, tests/points-contract.test.cjs.
 
-**Interfaces:** G2에 맞춘 `requestErrandCompletion(id,token)`, `confirmErrandCompletion(id,token)`, `cancelUnmatchedErrand(id,token)`, `requestErrandCancellation(id,token)`, `respondErrandCancellation(id,decision,token)`, `resolveErrandReview(id,{decision,reason},token)`. decision은 승인 계약의 enum을 사용한다. 서버 revision/409로 오래된 작업을 거절한다.
+**Interfaces:** G2에 맞춘 `requestErrandCompletion(id,token)`, `confirmErrandCompletion(id,token)`, `cancelUnmatchedErrand(id,token)`, `requestErrandCancellation(id,token)`, `respondErrandCancellation(id,decision,token)`, `resolveErrandReview(id,{decision,reason},token)`과 당사자 의견 제출 인터페이스를 연결한다. 의견의 요청·응답·열람 범위는 G2 계약으로 확정하며 endpoint를 추측하지 않는다. decision은 승인 계약의 enum을 사용한다. 서버 revision/409로 오래된 작업을 거절한다.
 
-- [ ] `only_selected_performer_requests_completion`, `requester_confirms`, `pre_match_cancel_refunds`, `matched_cancel_requires_both`, `cancel_timeout_creates_one_review_at_48h`, `timeout_and_confirmation_race_once`를 작성한다.
+- [ ] `only_selected_performer_requests_completion`, `requester_confirms`, `pre_match_cancel_refunds`, `matched_cancel_requires_both`, `cancel_timeout_creates_one_review_at_48h`, `timeout_and_confirmation_race_once`, `only_operator_finalizes_after_review`, `party_opinion_does_not_settle`, `duplicate_request_preserves_first_deadline`를 작성한다.
 
 ```js
 expect(before48Hours.reviewCreated).toBe(false);
@@ -80,11 +81,15 @@ expect(at48Hours.reviewCreated).toBe(true);
 expect(repeatedJob.reviewCount).toBe(1);
 expect(concurrentFinalizations).toHaveLength(1);
 expect(matchedUnilateralCancellation.status).toBe(409);
+expect(duplicateRequest.requestedAt).toBe(firstRequest.requestedAt);
+expect(duplicateRequest.deadline).toBe(firstRequest.deadline);
+expect(reviewAfterPartyOpinion.status).toBe(reviewBeforeOpinion.status);
+// 검토 이관 후 당사자 확정은 서버 계약의 권한/상태 오류로 거절한다.
 ```
 
-- [ ] 서버 시각과 상태를 기준으로 완료 요청·선정 후 취소 요청 시점을 각각 보존하고 48시간 이관 작업을 실행한다. 승인과 이관, 취소와 선정, 지급과 반환이 경합해도 terminal 정산은 한 번이다. 이관 시 포인트를 자동 지급/반환하지 않는다.
-- [ ] 화면은 역할별 허용 버튼과 pending·실패·확정 결과를 표시한다. 선정 후 취소 거절/이견은 검토로 연결한다. 취소 요청 후 48시간 미응답 시 운영자 검토를 표시한다. D3 미정인 재요청 규칙은 임의 구현하지 않는다.
-- [ ] 운영자 큐·판정은 신뢰할 서버 권한으로 제한하고 사유·처리 이력을 기록한다. 차단 중에도 필수 버튼·상태 안내를 제공한다. 서버 시나리오·UI 회귀·전체 검사 후 커밋한다.
+- [ ] 서버 시각과 상태를 기준으로 완료 요청·선정 후 취소 요청 시점을 각각 보존하고 48시간 이관 작업을 실행한다. 승인과 이관, 취소와 선정, 지급과 반환이 경합해도 terminal 정산은 한 번이다. 이관 시 포인트를 자동 지급/반환하지 않는다. 같은 대기 요청의 중복 제출은 최초 시각·기한을 갱신하지 않고 기존 요청 상태를 유지한다.
+- [ ] 화면은 역할별 허용 버튼과 pending·실패·확정 결과를 표시한다. 선정 후 취소 거절/이견은 검토로 연결한다. 취소 요청 후 48시간 미응답 시 운영자 검토를 표시한다. 검토 이관 후에는 당사자에게 완료/취소 확정 대신 의견 제출을 제공하고 운영자 판정 상태를 표시한다. 의견 저장 실패는 입력을 유지한다.
+- [ ] 운영자 큐·판정은 신뢰할 서버 권한으로 제한한다. 검토 이관 후 당사자의 직접 API 정산도 거절하고, 의견 제출로 상태·보관액·최초 기한이 바뀌지 않는지 검증한다. 판정의 사유·처리 이력을 기록한다. 차단 중에도 필수 버튼·상태 안내를 제공한다. 서버 시나리오·UI 회귀·전체 검사 후 커밋한다.
 
 ### Task 4: E4 — 실제 잔액·거래 내역과 충전 시제품
 
