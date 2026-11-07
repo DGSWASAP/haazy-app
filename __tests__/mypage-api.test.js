@@ -17,6 +17,8 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
       }
       if (path === "/api/points/me/transactions") {
         return {
+          number: 0,
+          totalPages: 1,
           content: [
             {
               id: 2,
@@ -38,7 +40,7 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
           content: [
             {
               id: 15,
-              requesterId: 10,
+              requesterId: 1,
               performerId: null,
               categoryId: 1,
               title: "편의점 물품 배달",
@@ -55,7 +57,7 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
           content: [
             {
               id: 1,
-              requesterId: 10,
+              requesterId: 1,
               performerId: null,
               categoryId: 2,
               title: "과제 프린트 출력",
@@ -201,5 +203,28 @@ describe("Swagger MyPage & Errands & Points API integration", () => {
     expect(req.method).toBe("POST");
     expect(req.body.refreshToken).toBe("refresh-token-abc");
     expect(req.authenticated).toBe(false);
+  });
+});
+
+test("point_history_page_preserves_server_pagination_and_never_sums_balance", async () => {
+  const request = jest.fn(async () => ({
+    content: [{ id: 1, amount: 100 }],
+    number: 1,
+    totalPages: 3,
+  }));
+  const api = createLoader({ "./api": { request } })("src/services/api/mypageApi.js");
+  const result = await api.listMyPointTransactions({ page: 1, size: 20 }, "token");
+  expect(result.number).toBe(1);
+  expect(result.totalPages).toBe(3);
+  expect(result.content[0].balance).toBeNull();
+  expect(request.mock.calls[0][2].query).toEqual({ page: 1, size: 20 });
+  await expect(api.listMyPointTransactions({ page: -1 })).rejects.toThrow();
+  const arrayApi = createLoader({ "./api": { request: async () => [] } })(
+    "src/services/api/mypageApi.js"
+  );
+  expect(await arrayApi.listMyPointTransactions()).toEqual({
+    content: [],
+    number: 0,
+    totalPages: 1,
   });
 });
