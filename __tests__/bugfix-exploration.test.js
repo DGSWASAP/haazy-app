@@ -27,8 +27,10 @@ test.each([
         Pressable: "Pressable",
       },
       "expo-router": { Stack, useSegments: () => ["features", "(tabs)"] },
-      "../src/providers/CurrentUserProvider": { CurrentUserProvider: ({ children }) => children },
-      "../providers/CurrentUserProvider": { useCurrentUser: () => ({ status }) },
+      "../src/providers/CurrentUserProvider": {
+        CurrentUserProvider: ({ children }) => children,
+        useCurrentUser: () => ({ status }),
+      },
       "expo-splash-screen": { preventAutoHideAsync: () => {}, hideAsync },
       "@expo-google-fonts/archivo-black": {
         useFonts: () => [loaded, error],
@@ -50,10 +52,14 @@ test.each([
       tree = create(React.createElement(RootLayout));
     });
     if (loaded || error) {
-      expect(tree.root.findByType("Provider").findByType("Stack").props.initialRouteName).toBe(
-        "index"
-      );
-      expect(tree.root.findByType("Screen").props.name).toBe("features");
+      const provider = tree.root.findByType("Provider");
+      if (status === "restoring") {
+        expect(provider.findAllByType("Stack")).toHaveLength(0);
+      } else {
+        const screens = provider.findByType("Stack").findAllByType("Screen");
+        expect(screens.map(screen => screen.props.name)).toEqual(["index", "features"]);
+        expect(screens[0].props.redirect).toBe(status === "authenticated");
+      }
       expect(hideAsync).toHaveBeenCalledTimes(1);
     } else {
       expect(tree.root.findAllByType("Stack")).toHaveLength(0);
