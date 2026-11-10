@@ -1,3 +1,5 @@
+import BoardSwitch, { BoardSearchButton } from "../../components/BoardSwitch";
+import { boardLayout } from "../../constants/theme/boardLayout";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -184,37 +186,36 @@ export default function CommunityScreen() {
   );
   return (
     <KeyboardAvoidingView
-      style={styles.root}
+      style={boardLayout.root}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
+      enabled={Platform.OS === "ios" || screen !== "feed"}
     >
       {screen === "feed" ? (
         <>
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.eyebrow}>HAAZY · OUR SCHOOL</Text>
-              <Text style={styles.heading}>
-                커뮤니티<Text style={{ color: BLUE }}>.</Text>
-              </Text>
-            </View>
-            <Action
-              label="게시글 검색"
+          <View style={boardLayout.header}>
+            <BoardSwitch community onChange={() => router.navigate(ROUTES.ERRANDS)} />
+            <BoardSearchButton
+              label={searching ? "게시글 검색 닫기" : "게시글 검색"}
+              active={searching}
               onPress={() => {
                 setSearching(!searching);
                 setQuery("");
               }}
-              style={styles.searchButton}
-            >
-              <Icon name="search-outline" />
-            </Action>
+            />
           </View>
           {searching && (
-            <TextInput
-              accessibilityLabel="게시글 검색어"
-              placeholder="제목, 내용, 이름으로 검색"
-              value={query}
-              onChangeText={setQuery}
-              style={styles.searchInput}
-            />
+            <View style={boardLayout.searchBox}>
+              <Icon name="search-outline" size={19} />
+              <TextInput
+                autoFocus
+                accessibilityLabel="게시글 검색어"
+                placeholder="제목, 내용, 이름으로 검색"
+                placeholderTextColor="#9AA0AC"
+                value={query}
+                onChangeText={setQuery}
+                style={boardLayout.searchInput}
+              />
+            </View>
           )}
         </>
       ) : (
@@ -257,7 +258,7 @@ export default function CommunityScreen() {
           {notice}
         </Text>
       ) : null}
-      {loading && (
+      {loading && screen !== "feed" && (
         <ActivityIndicator
           accessibilityLabel="게시글 불러오는 중"
           color={BLUE}
@@ -270,29 +271,31 @@ export default function CommunityScreen() {
             data={filtered}
             keyExtractor={item => item.id}
             contentContainerStyle={styles.feed}
-            refreshing={loading}
+            refreshing={loading && posts.length > 0}
             onRefresh={() => load()}
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
-              <>
-                <View style={styles.banner}>
-                  <View>
-                    <Text style={styles.bannerTitle}>우리 학교, 우리 이야기</Text>
-                    <Text style={styles.bannerBody}>작은 일상부터 고마웠던 순간까지.</Text>
-                    <Text style={styles.school}>대구소프트웨어마이스터고등학교</Text>
-                  </View>
-                </View>
-                <View style={styles.listHeading}>
-                  <Text style={styles.sectionTitle}>친구들의 이야기 {filtered.length}</Text>
-                  <Action label="새로고침" disabled={loading || busy} onPress={() => load()}>
-                    <Icon name="refresh-outline" />
-                  </Action>
-                </View>
-              </>
+              <View style={boardLayout.listHeading}>
+                <Text style={boardLayout.sectionTitle}>친구들의 이야기 {filtered.length}</Text>
+                <Action
+                  label="새로고침"
+                  disabled={loading || busy}
+                  onPress={() => load()}
+                  style={boardLayout.refreshButton}
+                >
+                  <Icon name="refresh-outline" />
+                </Action>
+              </View>
             }
             renderItem={({ item }) => <PostCard post={item} onOpen={openPost} />}
             ListEmptyComponent={
-              !loading && !error ? (
+              loading && posts.length === 0 ? (
+                <ActivityIndicator
+                  accessibilityLabel="게시글 불러오는 중"
+                  color={BLUE}
+                  style={styles.empty}
+                />
+              ) : !loading && !error ? (
                 <View style={styles.empty}>
                   <Text style={styles.meta}>
                     {!token
@@ -321,10 +324,10 @@ export default function CommunityScreen() {
               setNotice("");
               setScreen("compose");
             }}
-            style={styles.writeButton}
+            style={boardLayout.writeButton}
           >
-            <Icon name="create-outline" color="#fff" />
-            <Text style={styles.whiteText}>글쓰기</Text>
+            <Icon name="create-outline" color="#fff" size={21} />
+            <Text style={boardLayout.writeText}>글쓰기</Text>
           </Action>
         </>
       ) : screen === "compose" ? (

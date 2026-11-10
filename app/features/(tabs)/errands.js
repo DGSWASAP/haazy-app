@@ -1,3 +1,6 @@
+import BoardSwitch, { BoardSearchButton } from "../../../src/components/BoardSwitch";
+import { boardLayout } from "../../../src/constants/theme/boardLayout";
+import { SEMANTIC } from "../../../src/constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
@@ -85,6 +88,7 @@ function ErrandCard({ item, onPress }) {
 export default function Errands() {
   const router = useRouter();
   const [items, setItems] = useState([]);
+  const [searching, setSearching] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -166,44 +170,61 @@ export default function Errands() {
 
   const header = (
     <View>
-      <View style={styles.header}>
-        <Text style={styles.heading}>대신해요</Text>
-        <Text style={styles.campus}>교내</Text>
-      </View>
-      <View style={styles.searchBox}>
-        <Ionicons name="search-outline" size={19} color="#9299A7" />
-        <TextInput
-          accessibilityLabel="심부름 검색"
-          onChangeText={setKeyword}
-          onSubmitEditing={search}
-          placeholder="심부름 검색"
-          placeholderTextColor="#9AA0AC"
-          returnKeyType="search"
-          style={styles.searchInput}
-          value={keyword}
-        />
-        {keyword.length > 0 && (
-          <Pressable
-            accessibilityLabel="검색어 지우기"
-            onPress={() => {
+      <View style={boardLayout.header}>
+        <BoardSwitch onChange={() => router.navigate(ROUTES.HOME)} />
+        <BoardSearchButton
+          label={searching ? "심부름 검색 닫기" : "심부름 검색 열기"}
+          active={searching}
+          onPress={() => {
+            setSearching(!searching);
+            if (searching) {
               setKeyword("");
               setQuery("");
-            }}
-          >
-            <Ionicons name="close-circle" size={19} color="#AAB0BC" />
-          </Pressable>
-        )}
+            }
+          }}
+        />
       </View>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>최근 올라온 심부름</Text>
-        <Pressable
-          accessibilityLabel="목록 새로고침"
-          onPress={() => loadItems(0, false)}
-          style={styles.refreshButton}
-        >
-          <Ionicons name="refresh-outline" size={20} color="#7E8797" />
-        </Pressable>
-      </View>
+      {searching && (
+        <View style={boardLayout.searchBox}>
+          <Ionicons name="search-outline" size={19} color={SEMANTIC.textSecondary} />
+          <TextInput
+            autoFocus
+            accessibilityLabel="심부름 검색"
+            onChangeText={setKeyword}
+            onSubmitEditing={search}
+            placeholder="심부름 검색"
+            placeholderTextColor="#9AA0AC"
+            returnKeyType="search"
+            style={boardLayout.searchInput}
+            value={keyword}
+          />
+          {keyword.length > 0 && (
+            <Pressable
+              accessibilityLabel="검색어 지우기"
+              onPress={() => {
+                setKeyword("");
+                setQuery("");
+              }}
+            >
+              <Ionicons name="close-circle" size={19} color="#AAB0BC" />
+            </Pressable>
+          )}
+        </View>
+      )}
+    </View>
+  );
+
+  const listHeading = (
+    <View style={[boardLayout.listHeading, styles.listHeadingInset]}>
+      <Text style={boardLayout.sectionTitle}>최근 올라온 심부름</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="목록 새로고침"
+        onPress={() => loadItems(0, false)}
+        style={boardLayout.refreshButton}
+      >
+        <Ionicons name="refresh-outline" size={20} color={SEMANTIC.textSecondary} />
+      </Pressable>
     </View>
   );
 
@@ -244,12 +265,14 @@ export default function Errands() {
   }
 
   return (
-    <View style={styles.root}>
+    <View style={boardLayout.root}>
+      {header}
       <FlatList
         contentContainerStyle={styles.listContent}
         data={listContent ? [] : items}
         keyExtractor={(item, index) => String(item.id ?? `errand-${index}`)}
-        ListHeaderComponent={header}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={listHeading}
         ListEmptyComponent={listContent}
         ListFooterComponent={
           loadingMore ? (
@@ -288,55 +311,18 @@ export default function Errands() {
         accessibilityLabel="새 심부름 글쓰기"
         accessibilityRole="button"
         onPress={() => router.push(ROUTES.ERRAND_WRITE)}
-        style={({ pressed }) => [styles.writeButton, pressed && styles.writePressed]}
+        style={({ pressed }) => [boardLayout.writeButton, pressed && styles.writePressed]}
       >
         <Ionicons name="create-outline" color="#fff" size={21} />
-        <Text style={styles.writeText}>글쓰기</Text>
+        <Text style={boardLayout.writeText}>글쓰기</Text>
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F8F8F8", width: "100%", maxWidth: 600, alignSelf: "center" },
   listContent: { paddingBottom: 112, flexGrow: 1 },
-  header: {
-    paddingHorizontal: 24,
-    paddingTop: 18,
-    paddingBottom: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  heading: { color: "#22252B", fontSize: 27, fontWeight: "800", letterSpacing: -0.8 },
-  campus: { color: "#777D87", fontSize: 13, fontWeight: "600" },
-  searchBox: {
-    height: 46,
-    marginHorizontal: 22,
-    marginBottom: 18,
-    paddingHorizontal: 13,
-    borderRadius: 12,
-    backgroundColor: "#F3F4F6",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  searchInput: { flex: 1, color: "#20242C", fontSize: 14, paddingVertical: 0 },
-  sectionHeader: {
-    paddingHorizontal: 24,
-    paddingBottom: 8,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  sectionTitle: { color: "#292E39", fontSize: 16, fontWeight: "700" },
-  refreshButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  listHeadingInset: { marginHorizontal: 22 },
   card: {
     minHeight: 108,
     marginHorizontal: 22,
@@ -380,24 +366,5 @@ const styles = StyleSheet.create({
   },
   retryText: { color: "#608EFF", fontWeight: "700", fontSize: 13 },
   footerLoader: { marginVertical: 18 },
-  writeButton: {
-    position: "absolute",
-    right: 22,
-    bottom: 18,
-    height: 54,
-    paddingHorizontal: 21,
-    borderRadius: 28,
-    backgroundColor: "#608EFF",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    elevation: 5,
-    shadowColor: "#608EFF",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.22,
-    shadowRadius: 8,
-  },
   writePressed: { opacity: 0.82 },
-  writeText: { color: "#fff", fontSize: 15, fontWeight: "700" },
 });
