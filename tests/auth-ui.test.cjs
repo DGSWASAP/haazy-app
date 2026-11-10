@@ -201,12 +201,15 @@ for (const canDismiss of [false, true]) {
   test(`login waits for authentication and navigates safely (canDismiss=${canDismiss})`, async () => {
     const calls = [];
     let fail = true;
+    const currentUser = { status: "anonymous", error: null };
     const ui = screen("features/auth/Login.js", {
+      currentUser,
       canDismiss,
       auth: {
         login: async (...args) => {
           calls.push(args);
           if (fail) throw new Error("로그인 실패");
+          currentUser.status = "restoring";
         },
       },
     });
@@ -221,10 +224,25 @@ for (const canDismiss of [false, true]) {
     fail = false;
     await act(async () => button(ui, "로그인").props.onPress());
     assert.deepEqual(calls.at(-1), ["user@dgsw.hs.kr", "Password1!"]);
-    assert.deepEqual(ui.navigations, [
-      ...(canDismiss ? [{ method: "dismissAll", href: undefined }] : []),
-      { method: "replace", href: ROUTES.HOME },
-    ]);
+    assert.deepEqual(ui.navigations, []);
+    assert.equal(ui.tree.root.findAllByType("Redirect").length, 0);
+    assert.equal(button(ui, "로그인").props.loading, true);
+    assert.equal(button(ui, "로그인").props.disabled, true);
+    const callsBeforeRetry = calls.length;
+    await act(async () => button(ui, "로그인").props.onPress());
+    assert.equal(calls.length, callsBeforeRetry);
+
+    currentUser.error = new Error("사용자 정보 확인 실패");
+    await ui.focus(true);
+    assert.equal(ui.tree.root.findByType("error").props.message, currentUser.error.message);
+    assert.equal(button(ui, "로그인").props.disabled, false);
+    assert.equal(ui.tree.root.findAllByType("Redirect").length, 0);
+
+    currentUser.status = "authenticated";
+    currentUser.error = null;
+    await ui.focus(true);
+    assert.deepEqual(ui.navigations, []);
+    assert.equal(ui.tree.root.findByType("Redirect").props.href, ROUTES.HOME);
     await ui.unmount();
   });
 }
