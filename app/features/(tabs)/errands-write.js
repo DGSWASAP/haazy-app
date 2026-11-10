@@ -1,8 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
+import { launchImageLibraryAsync } from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -34,12 +36,22 @@ export default function ErrandsWrite() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [point, setPoint] = useState("");
+  const [photoUri, setPhotoUri] = useState(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
 
   function updatePoint(value) {
     const digits = value.replace(/[^0-9]/g, "");
     setPoint(digits ? String(Math.min(Number(digits), MAX_POINT)) : "");
+  }
+
+  async function pickPhoto() {
+    try {
+      const result = await launchImageLibraryAsync({ mediaTypes: ["images"] });
+      if (!result.canceled) setPhotoUri(result.assets[0].uri);
+    } catch {
+      Alert.alert("사진 선택 실패", "사진을 다시 선택해 주세요.");
+    }
   }
 
   async function submit() {
@@ -97,11 +109,34 @@ export default function ErrandsWrite() {
         >
           <View style={form.photoPicker}>
             <View style={form.photoRow}>
-              <View style={form.addPhoto}>
+              <Pressable
+                accessibilityLabel={photoUri ? "사진 변경" : "사진 선택"}
+                accessibilityRole="button"
+                onPress={pickPhoto}
+                style={form.addPhoto}
+              >
                 <Ionicons color="#7a7a7a" name="camera" size={29} />
-              </View>
-              <Text style={form.photoCount}>사진 첨부 준비 중</Text>
+              </Pressable>
+              {photoUri && (
+                <View style={form.previewWrap}>
+                  <Image
+                    accessibilityLabel="선택한 사진 미리보기"
+                    source={{ uri: photoUri }}
+                    style={form.preview}
+                  />
+                  <Pressable
+                    accessibilityLabel="선택한 사진 제거"
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() => setPhotoUri(null)}
+                    style={form.removePhoto}
+                  >
+                    <Text style={form.removeText}>×</Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
+            <Text style={form.photoHint}>미리보기용 사진은 게시물에 저장되지 않아요.</Text>
           </View>
           <FormField label="제목">
             <TextInput
@@ -181,8 +216,8 @@ const form = StyleSheet.create({
   },
   headerBalance: { width: 76 },
   content: { flexGrow: 1, paddingTop: 20, paddingBottom: 36 },
-  photoPicker: { height: 96, marginBottom: 24 },
-  photoRow: { alignItems: "flex-start", gap: 12, paddingTop: 3, paddingBottom: 8 },
+  photoPicker: { minHeight: 96, marginBottom: 24 },
+  photoRow: { flexDirection: "row", gap: 12, paddingTop: 3, paddingBottom: 8 },
   addPhoto: {
     alignItems: "center",
     borderColor: "#9f9f9f",
@@ -192,7 +227,7 @@ const form = StyleSheet.create({
     justifyContent: "center",
     width: 72,
   },
-  photoCount: { color: "#929292", fontSize: 12, marginTop: 2 },
+  photoHint: { color: "#929292", fontSize: 12, marginTop: 2 },
   previewWrap: { height: 72, width: 72 },
   preview: { borderRadius: 15, height: 72, width: 72, overflow: "hidden" },
   removePhoto: {
