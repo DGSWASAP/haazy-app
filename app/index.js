@@ -1,11 +1,13 @@
 import { Redirect } from "expo-router";
-import SessionGate from "../src/components/SessionGate";
+import { useCurrentUser } from "../src/providers/CurrentUserProvider";
 import { ROUTES } from "../src/routes/routes";
 
 export default function Index() {
-  return (
-    <SessionGate>
-      <Redirect href={ROUTES.HOME} />
-    </SessionGate>
-  );
+    const { status } = useCurrentUser();
+
+    if (status === "authenticated") {
+        return <Redirect href={ROUTES.HOME} />;
+    }
+
+    return <Redirect href={ROUTES.LOGIN} />;
 }
