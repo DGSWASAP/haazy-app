@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -19,6 +19,7 @@ import { REGEX } from "../../constants/regex";
 import { Colors } from "../../constants/theme/color";
 import { useColorScheme } from "../../hooks/useColorScheme";
 import { ROUTES } from "../../routes/routes";
+import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import { login } from "../../services/api/auth/auth";
 
 // Validation constants
@@ -33,6 +34,8 @@ const EMAIL_REGEX = REGEX.EMAIL; // 이메일 형식 조건 example1234@exam.com
  */
 export default function Login() {
   const router = useRouter();
+  const { status, error: profileError } = useCurrentUser();
+  const restoring = status === "restoring" && !profileError;
   const scheme = useColorScheme() ?? "light";
   const palette = Colors[scheme];
 
@@ -58,16 +61,12 @@ export default function Login() {
    * 사용자 인증 후 토큰을 SecureStore에 저장합니다.
    */
   const handleSubmit = async () => {
-    if (!isValid || submitting) return;
+    if (!isValid || submitting || restoring) return;
     setError(null);
     setSubmitting(true);
 
     try {
       await login(email, password);
-      if (router.canDismiss()) {
-        router.dismissAll();
-      }
-      router.replace(ROUTES.HOME);
     } catch (error) {
       // 에러 처리
       if (error.status === 401) {
@@ -80,6 +79,8 @@ export default function Login() {
       setSubmitting(false);
     }
   };
+
+  if (status === "authenticated") return <Redirect href={ROUTES.HOME} />;
 
   return (
     <KeyboardAvoidingView
@@ -118,13 +119,13 @@ export default function Login() {
 
           <View style={styles.confirm_container}>
             <View style={styles.error_container}>
-              <ErrorText message={error} />
+              <ErrorText message={error || profileError?.message} />
             </View>
             <AuthButton
               title="로그인"
               onPress={handleSubmit}
-              loading={submitting}
-              disabled={!isValid}
+              loading={submitting || restoring}
+              disabled={!isValid || submitting || restoring}
             />
 
             <View style={styles.footer}>
