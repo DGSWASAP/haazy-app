@@ -87,6 +87,7 @@ async function feed(authorId, check, options = {}) {
       useFocusEffect: callback =>
         React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
     },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
     "../../components/community/CommunityUI": { Action: "Action", Icon: "Icon", styles: {} },
     "../../components/community/PostCard": { __esModule: true, default: "PostCard" },
     "../../components/community/PostDetail": { __esModule: true, default: "PostDetail" },
