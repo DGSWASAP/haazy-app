@@ -28,6 +28,7 @@ async function mount(file, api, initialParams = {}) {
   let params = initialParams;
   const router = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), canGoBack: () => true };
   const alerts = jest.fn();
+  const launchImageLibraryAsync = jest.fn();
   const { getErrandRole } = createLoader()("src/services/api/errand/errandApi.js");
   const load = createLoader({
     "react-native": {
@@ -68,7 +69,7 @@ async function mount(file, api, initialParams = {}) {
       useLocalSearchParams: () => params,
       useFocusEffect: callback => React.useEffect(callback, [callback]),
     },
-    "expo-image-picker": {},
+    "expo-image-picker": { launchImageLibraryAsync },
     "../../../src/services/session": { getAccessToken: async () => "token" },
     "@services/session": { getAccessToken: async () => "token" },
     "../../../src/services/api/errand/errandApi": api,
@@ -88,6 +89,7 @@ async function mount(file, api, initialParams = {}) {
     tree,
     router,
     alerts,
+    launchImageLibraryAsync,
     async params(next) {
       params = next;
       await act(async () => tree.update(React.createElement(Screen)));
@@ -193,10 +195,26 @@ test("missing_server_time_is_not_reported_as_a_new_errand", async () => {
   }
 });
 
-test("photo_upload_is_shown_as_pending_instead_of_discarding_selected_files", async () => {
+test("errand_photo_picker_previews_one_image_and_keeps_it_when_selection_is_canceled", async () => {
   const h = await mount("app/features/(tabs)/errands-write.js", {});
+  const uri = "file:///photo.jpg";
+  h.launchImageLibraryAsync
+    .mockResolvedValueOnce({ canceled: false, assets: [{ uri }] })
+    .mockResolvedValueOnce({ canceled: true, assets: null });
   try {
-    expect(texts(h.tree)).toContain("사진 첨부 준비 중");
+    const press = label =>
+      act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
+
+    await press("사진 선택");
+    expect(h.launchImageLibraryAsync).toHaveBeenCalledWith({ mediaTypes: ["images"] });
+    expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
+    expect(texts(h.tree)).toContain("미리보기용 사진은 게시물에 저장되지 않아요.");
+
+    await press("사진 변경");
+    expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
+
+    await press("선택한 사진 제거");
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
   } finally {
     await h.dispose();
   }
