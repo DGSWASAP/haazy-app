@@ -115,6 +115,9 @@ test("late_search_page_is_ignored_and_duplicate_load_more_merges_once", async ()
   const h = await mount("app/features/(tabs)/errands.js", { listErrands });
   try {
     await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색 열기" }).props.onPress()
+    );
+    await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("새 검색")
     );
     await act(async () =>
@@ -146,6 +149,9 @@ test("failed_replacement_search_requires_page_zero_retry_before_automatic_append
   const h = await mount("app/features/(tabs)/errands.js", { listErrands });
   try {
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색 열기" }).props.onPress()
+    );
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("새 검색")
     );
