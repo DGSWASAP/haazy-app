@@ -3,6 +3,7 @@ import { changePassword, getMyProfile, updateProfile } from "../services/api/myp
 import { getSession, subscribeSession } from "../services/session";
 import {
   clearCachedUserStats,
+  clearDisplayCache,
   getCachedUserStats,
   setPreviewPointsDelta,
 } from "../services/userStatsCache";
@@ -117,6 +118,13 @@ export function CurrentUserProvider({ children }) {
 
   // shortcut: 잔액·완료 건수 API 계약 확정 전에는 캐시나 거래 합계로 실제 수치를 추정하지 않는다.
   const refreshStats = useCallback(async () => unavailableStats, []);
+  const clearLocalCache = useCallback(async () => {
+    const owner = verified.current;
+    const snapshot = await getSession();
+    if (!active.current || !owner || snapshot?.identityRevision !== owner.identityRevision)
+      throw new Error("로그인 정보를 다시 확인해주세요.");
+    await clearDisplayCache(owner.id, owner.identityRevision);
+  }, []);
   return (
     <CurrentUserContext.Provider
       value={{
@@ -127,6 +135,7 @@ export function CurrentUserProvider({ children }) {
         updatePreviewPoints,
         saveProfile,
         changeCurrentPassword,
+        clearLocalCache,
       }}
     >
       {children}

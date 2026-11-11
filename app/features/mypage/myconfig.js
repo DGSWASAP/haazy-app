@@ -1,3 +1,4 @@
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import Shift from "@components/mypage/myconfig/Shift";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { IMAGES } from "@constants/images";
@@ -5,10 +6,9 @@ import { PALETTE } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
-import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { getSession } from "@services/session";
-import { useFocusEffect, useRouter } from "expo-router";
 import Constants from "expo-constants";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -26,12 +26,20 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import HaazyWordmark from "../../../assets/images/wordmark.svg";
+
 const PRIVACY_POLICY_URL = "https://dgswasap.github.io/haazy-privacy/index.html";
+
+function showMessage(title, message) {
+  if (Platform.OS === "web") window.alert(`${title}\n${message}`);
+  else Alert.alert(title, message);
+}
 
 export default function MyConfig() {
   const router = useRouter();
 
-  const { profile, changeCurrentPassword } = useCurrentUser();
+  const { profile, changeCurrentPassword, clearLocalCache } = useCurrentUser();
+  const clearingCache = useRef(false);
 
   // 비밀번호 변경 모달 상태
   const [passwordModalVisible, setPasswordModalVisible] = useState(false);
@@ -70,13 +78,13 @@ export default function MyConfig() {
         const result = await logoutCurrentSession();
         if (!result.localCleared || (await getSession())) return;
         if (!result.remoteConfirmed) {
-          Alert.alert(
+          showMessage(
             "로그아웃",
             "기기에서 로그아웃했습니다. 서버의 세션 종료는 확인하지 못했습니다."
           );
         }
       } catch {
-        Alert.alert("로그아웃 실패", "로그인 정보 정리에 실패했습니다. 다시 시도해주세요.");
+        showMessage("로그아웃 실패", "로그인 정보 정리에 실패했습니다. 다시 시도해주세요.");
       }
     };
 
@@ -98,17 +106,17 @@ export default function MyConfig() {
     const current = () => active.current && view !== null && focusedView.current === view;
     if (pendingPassword.current || !current()) return;
     if (!currentPassword) {
-      Alert.alert("알림", "현재 비밀번호를 입력해주세요.");
+      showMessage("알림", "현재 비밀번호를 입력해주세요.");
       return;
     }
 
     if (!newPassword) {
-      Alert.alert("알림", "새 비밀번호를 입력해주세요.");
+      showMessage("알림", "새 비밀번호를 입력해주세요.");
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      Alert.alert("비밀번호 불일치", "새 비밀번호와 비밀번호 확인이 일치하지 않습니다.");
+      showMessage("비밀번호 불일치", "새 비밀번호와 비밀번호 확인이 일치하지 않습니다.");
       return;
     }
 
@@ -121,107 +129,188 @@ export default function MyConfig() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      if (current()) Alert.alert("완료", "비밀번호가 성공적으로 변경되었습니다.");
+      if (current()) showMessage("완료", "비밀번호가 성공적으로 변경되었습니다.");
     } catch (err) {
       if (!current()) return;
       const message =
         err?.status === 400
           ? "현재 비밀번호가 일치하지 않거나 새 비밀번호 정책에 맞지 않습니다."
           : err?.message || "비밀번호 변경에 실패했습니다. 다시 시도해주세요.";
-      Alert.alert("오류", message);
+      showMessage("오류", message);
     } finally {
       pendingPassword.current = false;
       if (active.current) setChangingPassword(false);
     }
   };
 
-  const handleOpenNotice = () => Alert.alert("공지사항", "공지사항 연결은 준비 중입니다.");
-  const handleOpenTerms = () => Alert.alert("이용약관", "이용약관 문서 연결은 준비 중입니다.");
+  const handleOpenNotice = () => showMessage("공지사항", "공지사항 연결은 준비 중입니다.");
+  const handleOpenTerms = () => showMessage("이용약관", "이용약관 문서 연결은 준비 중입니다.");
   const handleOpenPrivacy = async () => {
     try {
       await Linking.openURL(PRIVACY_POLICY_URL);
     } catch {
-      Alert.alert("개인정보 처리방침", "개인정보 처리방침 페이지를 열지 못했습니다.");
+      showMessage("개인정보 처리방침", "개인정보 처리방침 페이지를 열지 못했습니다.");
     }
   };
   const handleWithdraw = () =>
-    Alert.alert("회원 탈퇴", "회원 탈퇴는 준비 중입니다. 현재는 탈퇴나 문의가 접수되지 않습니다.");
+    showMessage("회원 탈퇴", "회원 탈퇴는 준비 중입니다. 현재는 탈퇴나 문의가 접수되지 않습니다.");
+
+  const openDeviceSettings = async () => {
+    if (Platform.OS === "web") {
+      showMessage(
+        "알림 설정",
+        "브라우저의 사이트 설정에서 알림 권한을 관리해주세요. 앱 푸시 알림은 준비 중입니다."
+      );
+      return;
+    }
+    try {
+      await Linking.openSettings();
+    } catch {
+      showMessage(
+        "알림 설정",
+        "기기 설정을 열지 못했습니다. 기기 설정에서 직접 권한을 확인해주세요."
+      );
+    }
+  };
+  const showUnavailable = title =>
+    showMessage(title, "서비스 준비 중입니다. 지원되면 이용할 수 있습니다.");
+  const handleClearCache = () => {
+    const view = focusedView.current;
+    const remove = async () => {
+      const current = () => active.current && view && focusedView.current === view;
+      if (clearingCache.current || !current()) return;
+      clearingCache.current = true;
+      try {
+        await clearLocalCache();
+        if (current()) showMessage("캐시 삭제 완료", "임시 활동 정보 캐시를 삭제했습니다.");
+      } catch {
+        if (current())
+          showMessage("캐시 삭제 실패", "캐시를 삭제하지 못했습니다. 다시 시도해주세요.");
+      } finally {
+        clearingCache.current = false;
+      }
+    };
+    const message =
+      "임시 활동 정보 캐시를 삭제합니다. 로그인 정보, 체험 포인트, 작성한 글은 유지됩니다.";
+    if (Platform.OS === "web") {
+      if (window.confirm(message)) remove();
+    } else {
+      Alert.alert("캐시삭제", message, [
+        { text: "취소", style: "cancel" },
+        { text: "삭제", onPress: remove },
+      ]);
+    }
+  };
+  const version = Constants.expoConfig?.version
+    ? `v${Constants.expoConfig.version}`
+    : "버전 정보 없음";
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
       <SubPageHeader title="설정" />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* 회원 정보 카드 */}
         <View style={styles.card}>
-          <View style={styles.profileRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="프로필 수정하기"
+            onPress={() => router.push(ROUTES.PROFILE_EDIT)}
+            style={({ pressed }) => [styles.profileRow, pressed && styles.pressed]}
+          >
             <View style={styles.avatarWrap}>
               <Image source={IMAGES.PROFILE_DEFAULT} style={styles.avatar} resizeMode="cover" />
             </View>
             <View style={styles.profileInfo}>
-              <View style={styles.nameRow}>
-                <Text style={styles.userName}>{profile.nickname}</Text>
-                <View style={styles.verifiedBadge}>
-                  <Text style={styles.verifiedBadgeText}>{profile.tier || "인증회원"}</Text>
-                </View>
-              </View>
-              <Text style={styles.userSubText}>{profile.email}</Text>
+              <Text style={styles.userName}>{profile.nickname}</Text>
+              <Text style={styles.userSubText}>휴대폰 번호, 본인인증, 로그인 등</Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="프로필 수정하기"
-              onPress={() => router.push(ROUTES.PROFILE_EDIT)}
-              style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}
-            >
-              <Text style={styles.editBtnText}>수정</Text>
-            </Pressable>
-          </View>
+            <Ionicons name="chevron-forward" size={22} color="#B0B0B0" />
+          </Pressable>
+          <View style={styles.profileDivider} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="haazyPAY 등록"
+            onPress={() => showUnavailable("haazyPAY 등록")}
+            style={({ pressed }) => [styles.payRow, pressed && styles.pressed]}
+          >
+            <View style={styles.payWordmark}>
+              <HaazyWordmark width={70} height={28} />
+              <Text style={styles.payBrand}>
+                PAY<Text style={styles.paySpark}>✓</Text>
+              </Text>
+            </View>
+            <Text style={styles.payLabel}>등록</Text>
+            <Ionicons name="chevron-forward" size={22} color="#B0B0B0" />
+          </Pressable>
         </View>
 
-        {/* 섹션 2: 알림 설정 */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>알림 설정</Text>
-        </View>
         <View style={styles.card}>
           <Shift
-            icon={<MaterialCommunityIcons name="bell-outline" size={22} color="#111111" />}
-            title="푸시 알림 받기"
-            subtitle="주요 혜택 및 공지 알림"
-            value="준비 중"
-            showChevron={false}
+            icon={<Ionicons name="notifications" size={22} color={PALETTE.green} />}
+            title="알림 설정"
+            onPress={openDeviceSettings}
           />
-          <View style={styles.divider} />
           <Shift
-            icon={<Ionicons name="bicycle-outline" size={22} color="#111111" />}
-            title="심부름 알림"
-            subtitle="새 심부름 매칭 및 지원 현황"
-            value="준비 중"
-            showChevron={false}
-          />
-          <View style={styles.divider} />
-          <Shift
-            icon={<Ionicons name="chatbubbles-outline" size={22} color="#111111" />}
-            title="커뮤니티 알림"
-            subtitle="내 게시글 댓글 및 반응"
-            value="준비 중"
-            showChevron={false}
-          />
-          <View style={styles.divider} />
-          <Shift
-            icon={<Ionicons name="moon-outline" size={22} color="#111111" />}
-            title="취침 모드 설정"
-            subtitle="밤 23:00 ~ 08:00 알림 끄기"
-            value="준비 중"
-            showChevron={false}
+            icon={<Ionicons name="bed" size={22} color="#FF9827" />}
+            title="방해금지 시간"
+            onPress={() => showUnavailable("방해금지 시간")}
           />
         </View>
 
-        {/* 섹션 3: 계정 보안 및 관리 (비밀번호 변경 추가) */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>계정 보안 및 관리</Text>
-        </View>
         <View style={styles.card}>
           <Shift
-            icon={<Ionicons name="key-outline" size={22} color="#111111" />}
+            icon={<Ionicons name="people" size={23} color="#FF7E85" />}
+            title="연이 닿은 사람 모아보기"
+            onPress={() => showUnavailable("연이 닿은 사람 모아보기")}
+          />
+          <Shift
+            icon={<Ionicons name="ban" size={23} color="#659BFA" />}
+            title="차단한 사용자"
+            onPress={() => showUnavailable("차단한 사용자")}
+          />
+          <Shift
+            icon={<Ionicons name="eye-off" size={23} color={PALETTE.green} />}
+            title="숨긴 사용자"
+            onPress={() => showUnavailable("숨긴 사용자")}
+          />
+        </View>
+
+        <View style={styles.card}>
+          <Shift
+            icon={<Ionicons name="people" size={23} color="#FF7E85" />}
+            title="공지사항"
+            onPress={handleOpenNotice}
+          />
+          <Shift
+            icon={<MaterialCommunityIcons name="translate" size={23} color="#FF9827" />}
+            title="언어설정"
+            onPress={() =>
+              showMessage("언어설정", "현재 한국어를 지원합니다. 다른 언어는 준비 중입니다.")
+            }
+          />
+          <Shift
+            icon={<Ionicons name="trash" size={23} color={PALETTE.green} />}
+            title="캐시삭제"
+            onPress={handleClearCache}
+          />
+          <Shift
+            icon={<Ionicons name="information-circle" size={23} color="#659BFA" />}
+            title="버전 정보"
+            titleNote={version}
+            onPress={() =>
+              showMessage("버전 정보", `${version}\n업데이트는 기기의 앱 스토어에서 확인해주세요.`)
+            }
+          />
+          <Text style={styles.versionHint}>
+            업데이트는 기기의 앱 스토어에서 확인할 수 있습니다.
+          </Text>
+        </View>
+
+        <Text accessibilityRole="header" style={styles.sectionTitle}>
+          계정 및 서비스
+        </Text>
+        <View style={styles.card}>
+          <Shift
+            icon={<Ionicons name="key-outline" size={22} color={PALETTE.black} />}
             title="비밀번호 변경"
             subtitle="현재 비밀번호 확인 후 새 비밀번호로 변경"
             onPress={() => {
@@ -232,53 +321,20 @@ export default function MyConfig() {
               setPasswordModalVisible(true);
             }}
           />
-          <View style={styles.divider} />
           <Shift
             icon={<Ionicons name="log-out-outline" size={22} color="#FF4D4F" />}
             title="로그아웃"
             destructive
             onPress={handleLogout}
           />
-          <View style={styles.divider} />
           <Shift
             icon={<Ionicons name="person-remove-outline" size={22} color="#FF4D4F" />}
             title="회원 탈퇴"
             destructive
             onPress={handleWithdraw}
           />
-        </View>
-
-        {/* 섹션 4: 서비스 안내 */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>서비스 정보</Text>
-        </View>
-        <View style={styles.card}>
-          <Shift
-            icon={<Ionicons name="megaphone-outline" size={22} color="#111111" />}
-            title="공지사항"
-            onPress={handleOpenNotice}
-          />
-          <View style={styles.divider} />
-          <Shift
-            icon={<Ionicons name="document-text-outline" size={22} color="#111111" />}
-            title="서비스 이용약관"
-            onPress={handleOpenTerms}
-          />
-          <View style={styles.divider} />
-          <Shift
-            icon={<Ionicons name="shield-checkmark-outline" size={22} color="#111111" />}
-            title="개인정보 처리방침"
-            onPress={handleOpenPrivacy}
-          />
-          <View style={styles.divider} />
-          <Shift
-            icon={<Ionicons name="information-circle-outline" size={22} color="#111111" />}
-            title="앱 버전"
-            value={
-              Constants.expoConfig?.version ? `v${Constants.expoConfig.version}` : "버전 정보 없음"
-            }
-            showChevron={false}
-          />
+          <Shift title="서비스 이용약관" onPress={handleOpenTerms} />
+          <Shift title="개인정보 처리방침" onPress={handleOpenPrivacy} />
         </View>
       </ScrollView>
 
@@ -371,111 +427,53 @@ export default function MyConfig() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#F7F8FA",
-  },
+  safeArea: { flex: 1, backgroundColor: "#F7F8FA" },
   scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 110,
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 40,
+    gap: 28,
     width: "100%",
     maxWidth: 580,
     alignSelf: "center",
   },
-  sectionHeader: {
-    marginTop: 20,
-    marginBottom: 8,
-    paddingHorizontal: 4,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#64748B",
-  },
   card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    paddingHorizontal: 18,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: "rgba(0, 0, 0, 0.04)",
+    backgroundColor: PALETTE.white,
+    borderRadius: 32,
+    paddingHorizontal: 28,
+    paddingVertical: 16,
     shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 10,
-    elevation: 1,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.07,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  profileRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-  },
+  profileRow: { flexDirection: "row", alignItems: "center", paddingVertical: 4, minHeight: 80 },
   avatarWrap: {
     width: 60,
     height: 60,
     borderRadius: 30,
     overflow: "hidden",
-    backgroundColor: "#ECEEF2",
+    backgroundColor: "#F7FAF6",
   },
-  avatar: {
-    width: "100%",
-    height: "100%",
-  },
-  profileInfo: {
-    marginLeft: 16,
-    flex: 1,
-  },
-  nameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-  },
-  userName: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#111111",
-  },
-  nickname: {
-    fontSize: 13,
+  avatar: { width: "100%", height: "100%" },
+  profileInfo: { marginLeft: 16, flex: 1 },
+  userName: { fontSize: 20, fontWeight: "700", color: PALETTE.black },
+  userSubText: { fontSize: 13, color: "#737373", marginTop: 4 },
+  profileDivider: { height: 2, backgroundColor: "#E6E6E6", marginLeft: 76, marginVertical: 4 },
+  payRow: { flexDirection: "row", alignItems: "center", minHeight: 44, gap: 12, paddingLeft: 12 },
+  payWordmark: { flexDirection: "row", alignItems: "center" },
+  payBrand: { fontFamily: "ArchivoBlack_400Regular", fontSize: 23, color: PALETTE.black },
+  paySpark: { fontSize: 16, color: PALETTE.green },
+  payLabel: { flex: 1, fontSize: 17, color: PALETTE.black },
+  pressed: { opacity: 0.65 },
+  versionHint: { fontSize: 11, color: "#737373", marginLeft: 40, marginTop: -6, paddingBottom: 2 },
+  sectionTitle: {
+    fontSize: 14,
+    fontWeight: "600",
     color: "#64748B",
-    fontWeight: "500",
-  },
-  verifiedBadge: {
-    backgroundColor: PALETTE.greenLight,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  verifiedBadgeText: {
-    fontSize: 11,
-    color: PALETTE.greenDark,
-    fontWeight: "600",
-  },
-  userSubText: {
-    fontSize: 13,
-    color: "#8E8E93",
-    marginTop: 2,
-  },
-  editBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: "#F1F5F9",
-  },
-  editBtnText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#1E293B",
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: "#F1F3F5",
-    marginHorizontal: 4,
+    marginHorizontal: 18,
+    marginBottom: -16,
   },
 
   // 모달 스타일
