@@ -146,11 +146,17 @@ test.each([null, "BRONZE", "ADMIN"])(
 
 test.each(["BRONZE", "ADMIN"])("mypage shows admin entry only for ADMIN (%s)", async grade => {
   const push = jest.fn();
+  const refreshProfile = jest.fn(async () => {});
   const load = createLoader({
     "@/providers/CurrentUserProvider": {
-      useCurrentUser: () => ({ status: "authenticated", profile: { ...admin, grade }, stats: {} }),
+      useCurrentUser: () => ({
+        status: "authenticated",
+        profile: { ...admin, grade },
+        stats: {},
+        refreshProfile,
+      }),
     },
-    "expo-router": { useRouter: () => ({ push }) },
+    "expo-router": { useRouter: () => ({ push }), useFocusEffect: cb => React.useEffect(cb, [cb]) },
     "react-native": {
       Text: "Text",
       View: "View",
