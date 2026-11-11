@@ -1,5 +1,26 @@
 const createLoader = require("../tests/helpers/load-module.cjs");
 
+test("cleared_cache_cannot_reappear_from_memory_after_storage_read_failure", async () => {
+  let failRead = false;
+  const store = new Map();
+  const { cache, revision } = await harness({
+    "react-native": { Platform: { OS: "ios" } },
+    "expo-secure-store": {
+      getItemAsync: async key => {
+        if (failRead && key.startsWith("userStatsCache")) throw new Error("read failed");
+        return store.get(key) || null;
+      },
+      setItemAsync: async (key, value) => store.set(key, value),
+      deleteItemAsync: async key => store.delete(key),
+    },
+  });
+  await cache.setPreviewPointsDelta(1, 500, revision);
+  await cache.clearDisplayCache(1, revision);
+  await cache.clearCachedUserStats(1);
+  failRead = true;
+  expect(await cache.getCachedUserStats(1, revision)).toBeNull();
+});
+
 test("display_cache_clear_propagates_storage_failure", async () => {
   let fail = false;
   const store = new Map();
