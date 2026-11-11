@@ -484,7 +484,7 @@
       "patch": {
         "tags": ["대신해드림"],
         "summary": "일 수정",
-        "description": "### 사용 방법\n본인이 작성한 MATCHING 상태의 글만 수정할 수 있습니다.\nPATCH이지만 categoryId·title·price를 모두 보내야 합니다.\ncontent를 생략하면 기존 내용이 유지되지 않고 null로 변경됩니다.\n\n### 요청 예시\n```json\n{\"categoryId\":1,\"title\":\"편의점에서 생수 두 병 사다 주세요\",\"content\":\"기숙사 입구에서 받을게요.\",\"price\":3000}\n```\n\n### 입력 조건\n등록과 동일합니다. 제목은 최대 100자이며 보상금은 0 이상입니다.\n\n### 성공\n204 No Content. 수정이 완료되었으며 응답 본문이 없는 것이 정상입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: 필수값 누락, 제목 101자 이상, 잘못된 JSON·타입\n- 400 ERRAND_NOT_EDITABLE: MATCHING이 아닌 글\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 403 ERRAND_ACCESS_DENIED: 다른 사람이 작성한 글\n- 404 ERRAND_NOT_FOUND: 존재하지 않는 글\n- 404 CATEGORY_NOT_FOUND: 존재하지 않는 카테고리\n",
+        "description": "### 사용 방법\n본인이 작성한 MATCHING 상태의 글만 수정할 수 있습니다.\nPATCH이지만 categoryId·title·price를 모두 보내야 합니다.\ncontent를 생략하거나 null로 보내면 기존 내용이 유지됩니다.\n\n### 요청 예시\n```json\n{\"categoryId\":1,\"title\":\"편의점에서 생수 두 병 사다 주세요\",\"content\":\"기숙사 입구에서 받을게요.\",\"price\":3000}\n```\n\n### 입력 조건\n등록과 동일합니다. 제목은 최대 100자이며 보상금은 0 이상입니다.\n\n### 성공\n204 No Content. 수정이 완료되었으며 응답 본문이 없는 것이 정상입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: 필수값 누락, 제목 101자 이상, 잘못된 JSON·타입\n- 400 ERRAND_NOT_EDITABLE: MATCHING이 아닌 글\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 403 ERRAND_ACCESS_DENIED: 다른 사람이 작성한 글\n- 404 ERRAND_NOT_FOUND: 존재하지 않는 글\n- 404 CATEGORY_NOT_FOUND: 존재하지 않는 카테고리\n",
         "operationId": "updateErrand",
         "parameters": [
           {

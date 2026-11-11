@@ -2,9 +2,9 @@
 
 2026-11-08 기준. 앱 저장소에서 서버 코드를 수정하지 않는다. 아래 내용은 구현·계약 확인 요청이며, Swagger에 없는 기능을 서버에 없다고 단정하지 않는다.
 
-2026-11-08 재조회에서도 전체 명세가 같은 54개 operation으로 유지됐다.
+2026-11-12 재조회에서는 51개 operation을 확인했다. 이메일 중복 조회·Naver 4개가 제거되고 Google 연결·AI 초안이 추가됐다. [앱 미연동 기능 목록](api-integration.md#서버에는-있고-앱에서-사용할-수-없는-기능)을 함께 확인한다. 아래 기능 계약 요청은 2026-11-08 기록이며 신규 AI 초안은 사진 업로드·게시글 저장 기능을 대체하지 않는다.
 
-현재 확인한 문서: https://haazy-aws.duckdns.org/swagger-ui/index.html 및 `/v3/api-docs/haazy`의 54개 operation. 추가되는 API는 경로·요청·응답·권한·실패 코드·페이지 규칙을 OpenAPI에 함께 반영해 주세요.
+현재 확인한 문서: https://haazy-aws.duckdns.org/swagger-ui/index.html 및 `/v3/api-docs/haazy`의 51개 operation. 추가되는 API는 경로·요청·응답·권한·실패 코드·페이지 규칙을 OpenAPI에 함께 반영해 주세요.
 
 ## 우선 연결할 계약
 

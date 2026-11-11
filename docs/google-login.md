@@ -4,6 +4,8 @@
 
 로그인 화면에서 Google 인증 후 ID 토큰을 `POST /auth/user/google-login`의 `googleIdToken`에 전달한다. 서버가 검증하고 발급한 앱 토큰은 기존 `saveSession`에서 저장한다. `CurrentUserProvider`가 사용자 정보를 확인하면 홈으로 이동한다. Google 토큰은 별도로 저장하지 않는다.
 
+현재 서버는 이미 연결된 Google 계정만 로그인시킨다. 기존 이메일 가입자도 Google 연결이 없으면 `GOOGLE_ACCOUNT_NOT_REGISTERED`가 발생할 수 있다. 앱은 이 경우 이메일·비밀번호 로그인을 안내한다. 별도 연결 API `POST /api/users/me/social/google`는 Bearer 토큰·현재 비밀번호·Google ID 토큰을 요구하며, 앱 연결 화면은 아직 구현하지 않았다. 상세 상태는 [API 연동 현황](api-integration.md#서버에는-있고-앱에서-사용할-수-없는-기능)을 참고한다.
+
 공개 Web Client ID는 `GET /auth/user/google-config`에서 가져온다. 앱에는 클라이언트 시크릿을 넣지 않는다.
 
 ## 로컬 환경
