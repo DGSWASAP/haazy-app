@@ -2,10 +2,10 @@ import { Image } from "react-native";
 import { getGoogleIdToken } from "../../services/googleSignIn";
 import { AuthButton } from "./AuthButton";
 
-export default function GoogleLoginButton({ onLogin, disabled, loading }) {
+export default function GoogleLoginButton({ onLogin, disabled, loading, forLinking = false }) {
   return (
     <AuthButton
-      title="Google로 로그인"
+      title={forLinking ? "Google 계정 연결" : "Google로 로그인"}
       icon={
         <Image
           source={require("../../../assets/images/google-logo.png")}

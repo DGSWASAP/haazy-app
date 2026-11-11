@@ -192,6 +192,13 @@ const cases = [
     { accessToken: "token", expiresIn: 3600 },
   ],
   ["GET", "/auth/user/google-config", () => auth.getGoogleConfig(), { clientId: "client" }],
+  [
+    "POST",
+    "/api/users/me/social/google",
+    () => auth.linkGoogleAccount({ currentPassword: "Password1!", googleIdToken: "google-token" }),
+    null,
+    204,
+  ],
   ["GET", "/community/posts", () => community.listPosts(), [post]],
   [
     "POST",
@@ -394,7 +401,6 @@ test("implemented APIs match deployed methods, authentication and request fields
   // 서버에만 있는 기능은 docs/api-integration.md에 기록하며 새 operation은 명시적으로 검토한다.
   assert.deepEqual(expected.filter(operation => !covered.has(operation)).sort(), [
     "POST /api/ai/post-drafts",
-    "POST /api/users/me/social/google",
   ]);
   const query = new URL(h.calls.find(c => c.url.includes("keyword=")).url);
   assert.equal(query.searchParams.get("keyword"), "학교 & coffee");

@@ -32,7 +32,7 @@ function loadGoogleSdk() {
   return sdkPromise;
 }
 
-export default function GoogleLoginButton({ onLogin, disabled, loading }) {
+export default function GoogleLoginButton({ onLogin, disabled, loading, forLinking = false }) {
   const isFocused = useIsFocused();
   const container = useRef(null);
   const onLoginRef = useRef(onLogin);
@@ -74,7 +74,7 @@ export default function GoogleLoginButton({ onLogin, disabled, loading }) {
           type: "standard",
           theme: "outline",
           size: "large",
-          text: "signin_with",
+          text: forLinking ? "continue_with" : "signin_with",
           shape: "pill",
           locale: "ko",
         });
@@ -90,7 +90,7 @@ export default function GoogleLoginButton({ onLogin, disabled, loading }) {
       controller.abort();
       node?.replaceChildren();
     };
-  }, [isFocused, attempt]);
+  }, [isFocused, attempt, forLinking]);
 
   return (
     <View style={{ alignItems: "center", minHeight: 48 }}>
