@@ -23,9 +23,9 @@ jobs:
       - run: npm run test:api
       - name: Check Expo dependency compatibility
         run: npx expo install --check
-      - name: Load the public production API address
-        run: node -e "console.log('EXPO_PUBLIC_API_BASE_URL=' + require('./eas.json').build.production.env.EXPO_PUBLIC_API_BASE_URL)" >> "$GITHUB_ENV"
       - name: Export Android, iOS and Web bundles
+        env:
+          EXPO_PUBLIC_API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL || 'https://haazy-aws.duckdns.org' }}
         run: npx expo export --platform all --max-workers 2
       - name: Block critical dependency vulnerabilities
         # Remaining SDK 54 advisories are tracked in docs/development-audit.md.
