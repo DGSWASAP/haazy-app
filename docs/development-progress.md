@@ -44,3 +44,16 @@
 - 선정 후 취소 요청은 48시간 미응답이면 운영자 검토로 넘긴다. 완료 요청의 48시간 이관과 함께 서버 작업으로 실행하며 지급 대기 포인트를 보관한다. 검토 이관 후에는 운영자만 정산을 확정하고 당사자는 의견을 제출한다. 같은 대기 요청의 중복 제출은 최초 서버 시각과 48시간 기한을 유지한다. 두 정책은 2026-11-08 사용자 답변으로 확정했으며 실제 API 연결은 서버 계약 대기다.
 - 개인정보·거래·신고·가입 중복 확인 기록의 보관 기간과 운영 책임은 미정이다. 해당 파괴적 탈퇴 처리는 확정 전 구현하지 않는다.
 - 랜덤 매칭 UI/UX는 사용자 설명을 기다린다. 비밀번호 재설정·유료 충전·현금 출금·지도는 이번 연결 범위 밖이다.
+
+## 2026-11-12 배포 API 정리 및 인증 회귀 검증 (#21)
+
+배포 주소 `https://haazy-aws.duckdns.org`의 그룹·전체 OpenAPI는 메서드·경로 기준으로 동일한 51개 operation을 제공한다. 공개 Google 설정 GET도 정상 응답을 확인했다. 제거된 이메일 중복 조회·Naver 4개 어댑터와 Naver 전용 HTML 성공 응답 처리를 삭제했다. 신규 Google 연결·AI 초안 2개는 미연동으로 명시하고, 구현된 49개 operation의 요청 계약을 검사한다. 상세 목록은 [API 연동 현황](api-integration.md)을 참고한다.
+
+- `npm run lint -- --no-cache`: 통과.
+- `npm test -- --runInBand`: 20 suites, 164 tests 통과.
+- `npm run test:api`: 98 tests 통과. 최신 snapshot으로 갱신한 직후 기존 이메일 중복 조회 계약 검사가 실패함을 확인한 뒤, 제거된 API와 테스트를 함께 정리해 통과했다.
+- `npx expo install --check`: 온라인 검사에서 `Dependencies are up to date` 확인. 최초 sandbox 실행은 offline 경고가 있어 온라인으로 다시 확인했다.
+- `EXPO_PUBLIC_API_BASE_URL=https://haazy-aws.duckdns.org npx expo export --platform all --output-dir /tmp/haazy-api-cleanup-export --max-workers 2`: Android/iOS/Web export 통과.
+- Google 오류 문구 [변경 전](screenshots/pr-21/google-error-before.png) / [변경 후](screenshots/pr-21/google-error-after.png): Web export를 별도 임시 Chrome 프로필에서 실행했다. Google SDK와 백엔드 404 응답은 fixture로 대체하고 실제 서버·계정 인증 요청을 차단했다. 변경 전은 임시 번들에 이전 오류 문구를 적용해 재현하고 캡처 후 복원했다. 렌더링된 `role=alert`의 실제 문구도 비교했다.
+
+이 검증은 실계정 Google 인증, 실제 기기 로그아웃, 관리자 권한, Google 연결 API, AI 외부 서비스 호출을 검증하지 않는다. 서버 데이터는 변경하지 않았다.

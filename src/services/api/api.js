@@ -152,7 +152,7 @@ export async function logoutCurrentSession() {
 async function sendRequest(
   path,
   token,
-  { method = "GET", body, signal, authenticated = true, query, responseType = "json" } = {}
+  { method = "GET", body, signal, authenticated = true, query } = {}
 ) {
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const url = apiUrl(path, query);
@@ -181,7 +181,7 @@ async function sendRequest(
       try {
         payload = JSON.parse(text);
       } catch {
-        if (response.ok && responseType !== "text")
+        if (response.ok)
           throw new ApiError(
             `서버 응답이 JSON 형식이 아닙니다. (HTTP ${response.status})`,
             response.status
@@ -207,7 +207,6 @@ async function sendRequest(
         payload
       );
     }
-    if (responseType === "text") return text;
     return payload && typeof payload === "object" && Object.hasOwn(payload, "data")
       ? payload.data
       : payload;

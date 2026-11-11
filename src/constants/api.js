@@ -11,9 +11,7 @@ export const API_ENDPOINTS = {
   LOGIN: {
     BASE: "/auth/user/login",
     GOOGLE: "/auth/user/google-login",
-    NAVER: "/auth/user/naver-login",
   },
-  CHECK_EMAIL: "/auth/user/check-email",
   VERIFY: {
     EMAIL_SEND: "/auth/user/email-verification/send",
     EMAIL_CONFIRM: "/auth/user/email-verification/confirm",

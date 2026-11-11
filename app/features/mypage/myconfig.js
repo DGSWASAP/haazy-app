@@ -77,7 +77,6 @@ export default function MyConfig() {
       try {
         const result = await logoutCurrentSession();
         if (!result.localCleared || (await getSession())) return;
-        router.replace(ROUTES.LOGIN);
         if (!result.remoteConfirmed) {
           showMessage(
             "로그아웃",

@@ -173,12 +173,6 @@ const cases = [
   ],
   ["POST", "/auth/user/signup", () => auth.signup(signup), { id: 1 }],
   [
-    "GET",
-    "/auth/user/check-email",
-    () => auth.checkEmail("user@example.com"),
-    { registered: false },
-  ],
-  [
     "POST",
     "/auth/user/email-verification/send",
     () => auth.sendEmailVerification("user@example.com"),
@@ -197,14 +191,7 @@ const cases = [
     () => auth.googleLogin("google-id-token"),
     { accessToken: "token", expiresIn: 3600 },
   ],
-  [
-    "POST",
-    "/auth/user/naver-login",
-    () => auth.naverLogin("naver-token"),
-    { accessToken: "token", expiresIn: 3600 },
-  ],
   ["GET", "/auth/user/google-config", () => auth.getGoogleConfig(), { clientId: "client" }],
-  ["GET", "/auth/user/naver/config", () => auth.getNaverConfig(), { enabled: true }],
   ["GET", "/community/posts", () => community.listPosts(), [post]],
   [
     "POST",
@@ -364,12 +351,12 @@ const cases = [
     { accessToken: "token", refreshToken: "b".repeat(43), expiresIn: 3600 },
   ],
 ];
-test("published_operations_equal_exercised_operations with schema_required_and_extra_fields", async () => {
+test("implemented APIs match deployed methods, authentication and request fields", async () => {
   const covered = new Set();
   h.storage.set("userToken", "token");
   for (const [method, template, call, response, status = 200] of cases) {
-    const operation = spec.paths[template][method.toLowerCase()];
-    assert.ok(operation);
+    const operation = spec.paths[template]?.[method.toLowerCase()];
+    assert.ok(operation, `${method} ${template} is not in the deployed API contract`);
     h.setReply(status, response);
     const before = h.calls.length;
     await call();
@@ -396,18 +383,19 @@ test("published_operations_equal_exercised_operations with schema_required_and_e
     }
     covered.add(`${method} ${template}`);
   }
-  assert.equal(new URL(auth.getNaverStartUrl()).pathname, "/auth/user/naver/start");
-  covered.add("GET /auth/user/naver/start");
-  const callback = new URL(auth.getNaverCallbackUrl({ code: "code +", state: "state/&" }));
-  assert.equal(callback.pathname, "/auth/user/naver/callback");
-  assert.equal(callback.searchParams.get("code"), "code +");
-  assert.equal(callback.searchParams.get("state"), "state/&");
-  covered.add("GET /auth/user/naver/callback");
   const expected = Object.entries(spec.paths).flatMap(([p, ops]) =>
     Object.keys(ops).map(m => `${m.toUpperCase()} ${p}`)
   );
-  assert.equal(covered.size, expected.length);
-  assert.deepEqual([...covered].sort(), expected.sort());
+  assert.equal(
+    covered.size,
+    cases.length,
+    "Every implemented operation has a distinct contract case"
+  );
+  // 서버에만 있는 기능은 docs/api-integration.md에 기록하며 새 operation은 명시적으로 검토한다.
+  assert.deepEqual(expected.filter(operation => !covered.has(operation)).sort(), [
+    "POST /api/ai/post-drafts",
+    "POST /api/users/me/social/google",
+  ]);
   const query = new URL(h.calls.find(c => c.url.includes("keyword=")).url);
   assert.equal(query.searchParams.get("keyword"), "학교 & coffee");
   assert.equal(query.searchParams.get("page"), "2");
@@ -434,10 +422,6 @@ test("HTTP handling: empty responses, validation errors, HTML, cancellation, exp
     e => e.status === 502
   );
   local.setReply(200, "<html>callback</html>");
-  assert.equal(
-    await api.request("/test", null, { authenticated: false, responseType: "text" }),
-    "<html>callback</html>"
-  );
   await assert.rejects(() => api.request("/test", "token"), /JSON/);
   const controller = new AbortController();
   local.setReply(200, {});
