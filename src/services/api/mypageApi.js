@@ -9,6 +9,14 @@ import { REGEX } from "../../constants/regex";
 export async function getMyProfile(token, signal) {
   return normalizeProfile(await request("/api/users/me", token, { signal }));
 }
+const PROFILE_TIERS = new Map([
+  ["BRONZE", "브론즈"],
+  ["SILVER", "실버"],
+  ["GOLD", "골드"],
+  ["VIP", "VIP"],
+  ["ADMIN", "관리자"],
+]);
+
 function normalizeProfile(res) {
   if (
     !Number.isSafeInteger(res?.id) ||
@@ -26,14 +34,7 @@ function normalizeProfile(res) {
     nickname: res.nickname,
     email: res.email,
     grade: res.grade || "미등급",
-    tier:
-      res.grade === "GOLD"
-        ? "골드"
-        : res.grade === "SILVER"
-          ? "실버"
-          : res.grade === "BRONZE"
-            ? "브론즈"
-            : "미등급",
+    tier: PROFILE_TIERS.get(res.grade) ?? "미등급",
     createdAt: res.createdAt,
   };
 }

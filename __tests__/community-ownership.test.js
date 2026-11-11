@@ -20,9 +20,10 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
     "../../services/api/community/communityApi": {
       listComments: async () => [
         { id: 1, authorId: 1, content: "내 댓글", parentId: null },
-        { id: 2, authorId: 2, content: "다른 댓글", parentId: null },
+        { id: 2, authorId: 2, authorNickname: "댓글 별명", content: "다른 댓글", parentId: null },
       ],
       getLikeCount: getCount,
+      createComment: async () => {},
       listReplies: async () => [
         { id: 3, authorId: 1, parentId: 2, content: "내 답글" },
         { id: 4, authorId: 2, parentId: 2, content: "다른 답글" },
@@ -74,6 +75,15 @@ async function feed(authorId, check, options = {}) {
   const updatePost = jest.fn(),
     deletePost = jest.fn();
   const listPosts = options.listPosts || jest.fn(async () => [post]);
+  const getPost = jest.fn(async () => post);
+  const params = { postId: options.postId };
+  let tree;
+  const router = {
+    setParams: jest.fn(next => {
+      Object.assign(params, next);
+      tree.update(React.createElement(Component));
+    }),
+  };
   const load = createLoader({
     "react-native": {
       ...hosts,
@@ -83,7 +93,8 @@ async function feed(authorId, check, options = {}) {
       FlatList: props => React.createElement("FlatList", props),
     },
     "expo-router": {
-      useRouter: () => ({}),
+      useRouter: () => router,
+      useLocalSearchParams: () => params,
       useFocusEffect: callback =>
         React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
     },
@@ -98,13 +109,12 @@ async function feed(authorId, check, options = {}) {
     },
     "../../services/api/community/communityApi": {
       listPosts,
-      getPost: async () => post,
+      getPost,
       updatePost,
       deletePost,
     },
   });
   const Component = load("src/screens/community/CommunityScreen.js").default;
-  let tree;
   try {
     await act(async () => {
       tree = create(React.createElement(Component));
@@ -116,7 +126,9 @@ async function feed(authorId, check, options = {}) {
     await check(tree.root, {
       updatePost,
       deletePost,
+      getPost,
       listPosts,
+      router,
       setToken: value => {
         accessToken = value;
       },
@@ -146,6 +158,91 @@ test("own_post_keeps_management_and_passes_verified_id_to_comments", () =>
     ).toHaveLength(2);
     expect(root.findByType("PostDetail").props.currentUserId).toBe(1);
   }));
+
+test("post_link_opens_detail_and_edit_back_returns_to_that_post", () =>
+  feed(
+    1,
+    async (root, { getPost }) => {
+      expect(getPost).toHaveBeenCalledWith("10", "token", expect.anything());
+      const action = label => root.findByProps({ label });
+      await act(async () => action("게시글 수정").props.onPress());
+      expect(root.findByType("PostEditor").props.editing).toBe(true);
+      await act(async () => action("게시글 상세로 돌아가기").props.onPress());
+      expect(root.findByType("PostDetail").props.post.id).toBe("10");
+      expect(getPost).toHaveBeenCalledTimes(1);
+    },
+    { open: false, postId: "10" }
+  ));
+
+test("saving_a_deep_linked_post_reloads_the_feed_once_after_clearing_the_link", () =>
+  feed(
+    1,
+    async (root, { listPosts, updatePost, router }) => {
+      const action = label => root.findByProps({ label });
+      expect(listPosts).not.toHaveBeenCalled();
+      await act(async () => action("게시글 수정").props.onPress());
+      await act(async () => action("게시글 저장").props.onPress());
+      expect(updatePost).toHaveBeenCalledWith("10", "게시글", "본문", "token");
+      expect(router.setParams).toHaveBeenCalledWith({ postId: undefined });
+      expect(listPosts).toHaveBeenCalledTimes(1);
+      expect(listPosts.mock.calls[0][1].aborted).toBe(false);
+      await act(async () => action("새 게시글 쓰기").props.onPress());
+      expect(root.findByType("PostEditor").props.editing).toBe(false);
+    },
+    { open: false, postId: "10" }
+  ));
+
+test.each([false, true])("editor_keeps_default_categories_with_or_without_posts (%s)", hasPosts =>
+  feed(
+    1,
+    async root => {
+      await act(async () => root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
+      const editor = root.findByType("PostEditor");
+      expect(editor.props.categoryId).toBe(4);
+      expect(editor.props.categories.map(category => category.id)).toEqual([4, 1, 2]);
+      if (hasPosts)
+        expect(editor.props.categories.find(category => category.id === 2).name).toBe("서버 분류");
+    },
+    {
+      open: false,
+      listPosts: async () =>
+        hasPosts ? [{ id: "20", title: "글", categoryId: 2, category: "서버 분류" }] : [],
+    }
+  )
+);
+
+test("comment_submission_keeps_open_replies_and_shows_server_nickname", () =>
+  detail(1, async root => {
+    const actions = label =>
+      root.findAllByType("Action").filter(node => node.props.label === label);
+    const text = () => root.findAllByType("Text").map(node => node.props.children);
+    await act(async () => actions("답글 보기")[1].props.onPress());
+    expect(text()).toContain("내 답글");
+    expect(text()).toContain("댓글 별명");
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "댓글 내용" }).props.onChangeText("새 댓글")
+    );
+    await act(async () => actions("댓글 저장")[0].props.onPress());
+    expect(text()).toContain("내 답글");
+  }));
+
+test("normalize_post_prefers_server_metadata_and_keeps_zero_counts", () => {
+  const { normalizePost } = createLoader()("src/services/api/community/communityApi.js");
+  expect(
+    normalizePost({
+      id: 10,
+      title: "게시글",
+      content: "본문",
+      authorId: 1,
+      authorName: "이름",
+      authorNickname: "별명",
+      categoryId: 4,
+      categoryName: "일상",
+      likeCount: 0,
+      commentsCount: 2,
+    })
+  ).toMatchObject({ name: "별명", category: "일상", likesCount: 0, commentsCount: 2 });
+});
 
 test("like_count_is_unknown_while_loading_and_zero_only_after_server_confirmation", async () => {
   let resolve;

@@ -188,6 +188,15 @@ export default function EmailVerification() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <AuthBackground />
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="로그인으로 돌아가기"
+        style={styles.backButton}
+        onPress={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOGIN))}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+      >
+        <Text style={[styles.backButtonText, { color: palette.textPrimary }]}>←</Text>
+      </TouchableOpacity>
       <View style={styles.logo_container}>
         <WordmarkD style={styles.logo} />
       </View>
