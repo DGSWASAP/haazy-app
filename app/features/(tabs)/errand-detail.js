@@ -14,7 +14,8 @@ import {
 } from "react-native";
 import { getErrandStatusLabel } from "../../../src/constants/errands";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
-import { getErrand } from "../../../src/services/api/errand/errandApi";
+import { ROUTES } from "../../../src/routes/routes";
+import { deleteErrand, getErrand, getErrandRole } from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
 
 function getImage(item) {
@@ -37,16 +38,22 @@ export default function ErrandDetail() {
   const { id } = useLocalSearchParams();
   const { profile } = useCurrentUser();
   const pending = useRef(null);
+  const deleting = useRef(false);
   const { height } = useWindowDimensions();
   const [item, setItem] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     setItem(null);
+    setConfirmDelete(false);
+    setDeleteError("");
     if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
       setError("게시물 정보를 찾을 수 없어요.");
       setLoading(false);
@@ -72,8 +79,31 @@ export default function ErrandDetail() {
   );
 
   const image = getImage(item);
-  const own = item?.requesterId === profile.id;
+  const own = getErrandRole(item || {}, profile?.id) === "requested";
+  const canManage = own && item.status === "MATCHING";
   const unavailable = item?.status !== "MATCHING" || own;
+
+  function back() {
+    if (router.canGoBack()) router.back();
+    else router.replace(ROUTES.ERRANDS);
+  }
+
+  async function remove() {
+    if (!canManage || deleting.current) return;
+    const controller = pending.current;
+    deleting.current = true;
+    setBusy(true);
+    setDeleteError("");
+    try {
+      await deleteErrand(item.id, await getAccessToken());
+      if (!controller?.signal.aborted) back();
+    } catch (error) {
+      if (!controller?.signal.aborted) setDeleteError(error.message || "삭제하지 못했어요.");
+    } finally {
+      deleting.current = false;
+      setBusy(false);
+    }
+  }
 
   return (
     <View style={styles.screen}>
@@ -90,7 +120,7 @@ export default function ErrandDetail() {
           <Pressable
             accessibilityLabel="뒤로 가기"
             accessibilityRole="button"
-            onPress={() => router.back()}
+            onPress={back}
             style={styles.backButton}
           >
             <Ionicons name="chevron-back" size={25} color="#45484D" />
@@ -123,7 +153,9 @@ export default function ErrandDetail() {
                   <Ionicons name="person" size={22} color="#777F8C" />
                 </View>
                 <View style={styles.authorInfo}>
-                  <Text style={styles.authorName}>심부름 작성자</Text>
+                  <Text style={styles.authorName}>
+                    {(own && profile?.nickname) || "심부름 작성자"}
+                  </Text>
                   <Text style={styles.authorSub}>프로필 정보 준비 중</Text>
                 </View>
                 <View style={styles.pointBadge}>
@@ -165,25 +197,59 @@ export default function ErrandDetail() {
       </ScrollView>
 
       <View style={styles.bottomAction}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="심부름 도움 신청"
-          disabled={loading || !item || unavailable}
-          onPress={() => Alert.alert("도움 신청", "도움 신청 기능은 아직 연결되지 않았어요.")}
-          style={({ pressed }) => [
-            styles.helpButton,
-            (loading || !item || unavailable) && styles.helpButtonDisabled,
-            pressed && styles.helpButtonPressed,
-          ]}
-        >
-          <Text style={styles.helpButtonText}>
-            {own
-              ? "내가 요청한 심부름"
-              : unavailable
-                ? getErrandStatusLabel(item?.status)
-                : "내가 도와주기"}
-          </Text>
-        </Pressable>
+        {canManage ? (
+          <>
+            {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
+            {confirmDelete ? <Text>이 심부름을 삭제할까요?</Text> : null}
+            <View style={styles.manageActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={confirmDelete ? "심부름 삭제 취소" : "심부름 수정"}
+                disabled={busy}
+                onPress={() => {
+                  if (confirmDelete) {
+                    setConfirmDelete(false);
+                    setDeleteError("");
+                  } else {
+                    router.push({ pathname: ROUTES.ERRAND_WRITE, params: { id: item.id } });
+                  }
+                }}
+                style={[styles.helpButton, styles.manageButton]}
+              >
+                <Text style={styles.helpButtonText}>{confirmDelete ? "취소" : "수정"}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={confirmDelete ? "심부름 삭제 확인" : "심부름 삭제"}
+                disabled={busy}
+                onPress={confirmDelete ? remove : () => setConfirmDelete(true)}
+                style={[styles.helpButton, styles.manageButton, styles.deleteButton]}
+              >
+                <Text style={styles.helpButtonText}>{busy ? "삭제 중…" : "삭제"}</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="심부름 도움 신청"
+            disabled={loading || !item || unavailable}
+            onPress={() => Alert.alert("도움 신청", "도움 신청 기능은 아직 연결되지 않았어요.")}
+            style={({ pressed }) => [
+              styles.helpButton,
+              (loading || !item || unavailable) && styles.helpButtonDisabled,
+              pressed && styles.helpButtonPressed,
+            ]}
+          >
+            <Text style={styles.helpButtonText}>
+              {own
+                ? "내가 요청한 심부름"
+                : unavailable
+                  ? getErrandStatusLabel(item?.status)
+                  : "내가 도와주기"}
+            </Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -304,6 +370,9 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     backgroundColor: "#F2F2F2",
   },
+  manageActions: { flexDirection: "row", gap: 12, marginTop: 8 },
+  manageButton: { flex: 1 },
+  deleteButton: { backgroundColor: "#B43C3C" },
   helpButton: {
     minHeight: 58,
     borderRadius: 32,

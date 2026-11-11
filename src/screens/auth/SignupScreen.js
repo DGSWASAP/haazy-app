@@ -1,5 +1,5 @@
-import { Redirect, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { Redirect, useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -39,10 +39,19 @@ export default function Signup() {
   const palette = Colors[scheme];
 
   const [verification, setVerification] = useState(getSignupVerification);
+  useFocusEffect(
+    useCallback(() => {
+      setVerification(getSignupVerification());
+    }, [])
+  );
   useEffect(() => {
-    const interval = setInterval(() => setVerification(getSignupVerification()), 1000);
-    return () => clearInterval(interval);
-  }, []);
+    if (!verification) return;
+    const timer = setTimeout(
+      () => setVerification(getSignupVerification()),
+      Math.min(2147483647, Math.max(0, verification.expiresAt - Date.now()))
+    );
+    return () => clearTimeout(timer);
+  }, [verification]);
   const { email = "", emailVerificationToken = "" } = verification || {};
 
   // Form state
@@ -130,11 +139,11 @@ export default function Signup() {
       <AuthBackground />
       {/* 뒤로가기 버튼 */}
       <TouchableOpacity
-        style={localStyles.backButton}
+        style={styles.backButton}
         onPress={() => router.dismissTo(ROUTES.EMAIL_VERIFICATION)}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
-        <Text style={[localStyles.backButtonText, { color: palette.textPrimary }]}>←</Text>
+        <Text style={[styles.backButtonText, { color: palette.textPrimary }]}>←</Text>
       </TouchableOpacity>
 
       <View style={styles.logo_container}>
@@ -181,7 +190,7 @@ export default function Signup() {
           />
         </View>
 
-        <View styles={styles.confirm_container}>
+        <View style={styles.confirm_container}>
           <View style={styles.error_container}>
             <ErrorText message={error} />
           </View>
@@ -211,17 +220,6 @@ export default function Signup() {
 }
 
 const localStyles = StyleSheet.create({
-  backButton: {
-    position: "absolute",
-    top: Platform.OS === "ios" ? 60 : 30,
-    left: 24,
-    zIndex: 10,
-    padding: 8,
-  },
-  backButtonText: {
-    fontSize: 24,
-    fontWeight: "600",
-  },
   verifiedBadge: {
     paddingHorizontal: 10,
     paddingVertical: 4,

@@ -14,9 +14,18 @@ export function normalizePost(post) {
     categoryId: post.categoryId,
     title: post.title,
     body: post.content,
-    name: post.authorId == null ? "작성자 미제공" : `사용자 ${post.authorId}`,
+    name:
+      post.authorNickname ||
+      post.author?.nickname ||
+      post.nickname ||
+      post.authorName ||
+      post.author?.name ||
+      post.name ||
+      (post.authorId == null ? "작성자 미제공" : `사용자 ${post.authorId}`),
     time: post.createdAt ? new Date(post.createdAt).toLocaleDateString("ko-KR") : "",
-    category: `카테고리 ${post.categoryId}`,
+    category: post.categoryName || post.category?.name || `카테고리 ${post.categoryId}`,
+    likesCount: post.likesCount ?? post.likeCount,
+    commentsCount: post.commentsCount ?? post.commentCount,
   };
 }
 export async function listPosts(token, signal) {

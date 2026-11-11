@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { launchImageLibraryAsync } from "expo-image-picker";
-import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
@@ -15,7 +16,14 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { createErrand } from "../../../src/services/api/errand/errandApi";
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
+import { ROUTES } from "../../../src/routes/routes";
+import {
+  createErrand,
+  getErrand,
+  getErrandRole,
+  updateErrand,
+} from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
 
 const MAX_POINT = 100000;
@@ -30,7 +38,14 @@ function FormField({ label, children }) {
 }
 
 export default function ErrandsWrite() {
+  const { id } = useLocalSearchParams();
+  const { profile } = useCurrentUser();
+  return <ErrandForm key={JSON.stringify([id, profile?.id])} id={id} userId={profile?.id} />;
+}
+
+function ErrandForm({ id, userId }) {
   const router = useRouter();
+  const editing = id !== undefined;
   const { width } = useWindowDimensions();
   const horizontalPadding = Math.min(24, Math.max(16, width * 0.055));
   const [title, setTitle] = useState("");
@@ -39,6 +54,48 @@ export default function ErrandsWrite() {
   const [photoUri, setPhotoUri] = useState(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const focusedView = useRef(null);
+  const [editItem, setEditItem] = useState(null);
+  const [loadError, setLoadError] = useState("");
+
+  useFocusEffect(
+    useCallback(() => {
+      const controller = new AbortController();
+      focusedView.current = controller;
+
+      async function load() {
+        setEditItem(null);
+        setLoadError("");
+        if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
+          setLoadError("심부름 정보를 찾을 수 없어요.");
+          return;
+        }
+        try {
+          const item = await getErrand(id, await getAccessToken(), controller.signal);
+          if (controller.signal.aborted) return;
+          if (getErrandRole(item, userId) !== "requested" || item.status !== "MATCHING") {
+            setLoadError("본인이 작성한 매칭대기 심부름만 수정할 수 있어요.");
+            return;
+          }
+          setTitle(item.title);
+          setDescription(item.content ?? "");
+          setPoint(String(item.price));
+          setEditItem(item);
+        } catch (error) {
+          if (!controller.signal.aborted)
+            setLoadError(error.message || "심부름을 불러오지 못했어요.");
+        }
+      }
+
+      if (editing) load();
+      return () => controller.abort();
+    }, [editing, id, userId])
+  );
+
+  function back() {
+    if (router.canGoBack()) router.back();
+    else router.replace(ROUTES.ERRANDS);
+  }
 
   function updatePoint(value) {
     const digits = value.replace(/[^0-9]/g, "");
@@ -55,31 +112,72 @@ export default function ErrandsWrite() {
   }
 
   async function submit() {
-    if (pending.current) return;
+    const view = focusedView.current;
+    if (!view || view.signal.aborted || pending.current || (editing && !editItem)) return;
     if (!title.trim()) return Alert.alert("제목을 입력해 주세요.");
     if (!description.trim()) return Alert.alert("자세한 설명을 입력해 주세요.");
     if (!point.trim()) return Alert.alert("포인트를 입력해 주세요.");
     pending.current = true;
     setBusy(true);
     try {
-      await createErrand(
-        {
-          categoryId: 1,
-          title: title.trim(),
-          content: description.trim(),
-          price: Number(point),
-        },
-        await getAccessToken()
-      );
-      Alert.alert("작성 완료", "게시물이 등록되었습니다.", [
-        { text: "확인", onPress: () => router.back() },
-      ]);
-    } catch {
-      Alert.alert("등록 실패", "서버 연결 또는 게시물 등록에 실패했습니다.");
+      const body = {
+        categoryId: editItem?.categoryId ?? 1,
+        title: title.trim(),
+        content: description.trim(),
+        price: Number(point),
+      };
+      const token = await getAccessToken();
+      if (view.signal.aborted) return;
+      if (editing) {
+        await updateErrand(id, body, token);
+        if (!view.signal.aborted) back();
+      } else {
+        await createErrand(body, token);
+        if (!view.signal.aborted)
+          Alert.alert("작성 완료", "게시물이 등록되었습니다.", [
+            { text: "확인", onPress: () => !view.signal.aborted && back() },
+          ]);
+      }
+    } catch (error) {
+      if (view.signal.aborted) return;
+      if (editing) Alert.alert("수정 실패", error.message || "심부름을 수정하지 못했어요.");
+      else Alert.alert("등록 실패", "서버 연결 또는 게시물 등록에 실패했습니다.");
     } finally {
       pending.current = false;
       setBusy(false);
     }
+  }
+
+  const header = (
+    <View style={form.header}>
+      <Pressable
+        accessibilityLabel="뒤로 가기"
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={back}
+        style={form.backButton}
+      >
+        <Ionicons color="#202124" name="chevron-back" size={25} />
+        <Text style={form.backText}>뒤로</Text>
+      </Pressable>
+      <Text style={form.headerTitle}>{editing ? "내 심부름 수정" : "내 심부름 올리기"}</Text>
+      <View style={form.headerBalance} />
+    </View>
+  );
+
+  if (editing && !editItem) {
+    return (
+      <View style={form.safeArea}>
+        {header}
+        {loadError ? (
+          <Text accessibilityRole="alert" style={{ padding: horizontalPadding }}>
+            {loadError}
+          </Text>
+        ) : (
+          <ActivityIndicator accessibilityLabel="심부름 불러오는 중" />
+        )}
+      </View>
+    );
   }
 
   return (
@@ -88,19 +186,7 @@ export default function ErrandsWrite() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={form.flex}
       >
-        <View style={form.header}>
-          <Pressable
-            accessibilityLabel="뒤로 가기"
-            accessibilityRole="button"
-            onPress={() => router.back()}
-            style={form.backButton}
-          >
-            <Ionicons color="#202124" name="chevron-back" size={25} />
-            <Text style={form.backText}>뒤로</Text>
-          </Pressable>
-          <Text style={form.headerTitle}>내 심부름 올리기</Text>
-          <View style={form.headerBalance} />
-        </View>
+        {header}
         <ScrollView
           contentContainerStyle={[form.content, { paddingHorizontal: horizontalPadding }]}
           keyboardShouldPersistTaps="handled"
@@ -182,7 +268,9 @@ export default function ErrandsWrite() {
             onPress={submit}
             style={({ pressed }) => [form.submitButton, pressed && form.pressed]}
           >
-            <Text style={form.submitText}>{busy ? "등록 중..." : "작성 완료"}</Text>
+            <Text style={form.submitText}>
+              {busy ? "저장 중..." : editing ? "수정 완료" : "작성 완료"}
+            </Text>
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>

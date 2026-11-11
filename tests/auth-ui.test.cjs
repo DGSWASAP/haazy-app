@@ -31,6 +31,8 @@ function evaluate(file, requireMock, globals = {}) {
     console,
     AbortController,
     process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://api.example.com" } },
+    setTimeout,
+    clearTimeout,
     setInterval: () => 1,
     clearInterval: () => {},
     ...globals,
@@ -45,11 +47,12 @@ function screen(file, options = {}) {
   const backHandlers = new Set();
   let focused = true;
   const router = Object.fromEntries(
-    ["push", "replace", "dismissTo", "dismissAll"].map(method => [
+    ["back", "push", "replace", "dismissTo", "dismissAll"].map(method => [
       method,
       href => navigations.push({ method, href }),
     ])
   );
+  router.canGoBack = () => options.canGoBack ?? false;
   router.canDismiss = () => options.canDismiss ?? false;
   router.dismissAll = () => {
     assert.ok(router.canDismiss(), "POP_TO_TOP cannot be handled by a single-screen stack");
@@ -253,6 +256,23 @@ for (const canDismiss of [false, true]) {
     assert.deepEqual(ui.navigations, []);
     assert.equal(ui.tree.root.findByType("Redirect").props.href, ROUTES.HOME);
     await ui.unmount();
+  });
+}
+
+for (const canGoBack of [true, false]) {
+  test(`email verification returns to login (canGoBack=${canGoBack})`, async () => {
+    const ui = screen("features/auth/EmailVerification.js", { canGoBack });
+    await ui.mount();
+    try {
+      await act(async () =>
+        ui.tree.root.findByProps({ accessibilityLabel: "로그인으로 돌아가기" }).props.onPress()
+      );
+      assert.deepEqual(ui.navigations, [
+        canGoBack ? { method: "back", href: undefined } : { method: "replace", href: ROUTES.LOGIN },
+      ]);
+    } finally {
+      await ui.unmount();
+    }
   });
 }
 

@@ -1,4 +1,4 @@
-import { ScrollView, Text, TextInput } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { styles } from "./CommunityUI";
 
 export default function PostEditor({
@@ -7,6 +7,7 @@ export default function PostEditor({
   onTitleChange,
   onBodyChange,
   disabled,
+  categories,
   categoryId,
   onCategoryChange,
   editing,
@@ -14,15 +15,23 @@ export default function PostEditor({
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editor}>
       {!editing && (
-        <TextInput
-          accessibilityLabel="카테고리 ID"
-          placeholder="카테고리 ID"
-          keyboardType="numeric"
-          value={categoryId}
-          onChangeText={onCategoryChange}
-          editable={!disabled}
-          style={styles.searchInput}
-        />
+        <View style={[styles.filters, { flexWrap: "wrap" }]}>
+          {categories.map(({ id, name }) => {
+            const selected = categoryId === id;
+            return (
+              <Pressable
+                key={id}
+                accessibilityRole="button"
+                accessibilityState={{ selected, disabled }}
+                disabled={disabled}
+                onPress={() => onCategoryChange(id)}
+                style={[styles.chip, selected && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, selected && styles.chipTextActive]}>{name}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       )}
       <TextInput
         editable={!disabled}
