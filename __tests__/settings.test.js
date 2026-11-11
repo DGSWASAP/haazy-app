@@ -3,7 +3,7 @@ const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-async function screen(check) {
+async function screen(check, openURL = jest.fn().mockResolvedValue(undefined)) {
   const alerts = jest.fn();
   const load = createLoader({
     "react-native": {
@@ -23,6 +23,7 @@ async function screen(check) {
       StyleSheet: { create: value => value },
       Platform: { OS: "ios", select: values => values.ios || values.default },
       Alert: { alert: alerts },
+      Linking: { openURL },
     },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "@expo/vector-icons": {
@@ -46,7 +47,7 @@ async function screen(check) {
     await act(async () => {
       tree = create(React.createElement(load("app/features/mypage/myconfig.js").default));
     });
-    await check(tree.root, alerts);
+    await check(tree.root, alerts, openURL);
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
@@ -66,14 +67,37 @@ test("withdrawal_does_not_fake_support_submission_or_deletion", () =>
     expect(alerts.mock.calls.at(-1)[2]).toBeUndefined();
     expect(JSON.stringify(alerts.mock.calls)).not.toMatch(/접수되었|모든 활동 데이터|support@/);
   }));
-test.each(["공지사항", "서비스 이용약관", "개인정보 처리방침"])(
-  "unavailable_document_is_honest (%s)",
-  title =>
-    screen(async (root, alerts) => {
-      await act(async () => root.findByProps({ accessibilityLabel: title }).props.onPress());
-      expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
-    })
+test.each(["공지사항", "서비스 이용약관"])("unavailable_document_is_honest (%s)", title =>
+  screen(async (root, alerts) => {
+    await act(async () => root.findByProps({ accessibilityLabel: title }).props.onPress());
+    expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
+  })
 );
+test("privacy_policy_opens_the_requested_url", () =>
+  screen(async (root, alerts, openURL) => {
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "개인정보 처리방침" }).props.onPress()
+    );
+    expect(openURL).toHaveBeenCalledWith(
+      "https://dgswasap.github.io/haazy-privacy/index.html"
+    );
+    expect(alerts).not.toHaveBeenCalled();
+  }));
+
+test("privacy_policy_shows_an_error_only_when_opening_fails", () =>
+  screen(
+    async (root, alerts) => {
+      await act(async () =>
+        root.findByProps({ accessibilityLabel: "개인정보 처리방침" }).props.onPress()
+      );
+      expect(alerts).toHaveBeenCalledWith(
+        "개인정보 처리방침",
+        "개인정보 처리방침 페이지를 열지 못했습니다."
+      );
+    },
+    jest.fn().mockRejectedValue(new Error("Cannot open URL"))
+  ));
+
 test("version_is_configured_version_without_latest_claim", () =>
   screen(root => {
     const text = root.findAllByType("Text").map(node => node.props.children);

@@ -1,11 +1,22 @@
 /* 로그인/회원가입(Auth) 공통 Style */
 
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { LAYOUT } from "../../constants/layout/layout";
 import { SEMANTIC } from "../../constants/theme/color";
 import { Fonts } from "../../constants/theme/typography";
 
 export const styles = StyleSheet.create({
+  backButton: {
+    position: "absolute",
+    top: Platform.OS === "ios" ? 60 : 30,
+    left: 24,
+    zIndex: 10,
+    padding: 8,
+  },
+  backButtonText: {
+    fontSize: 24,
+    fontWeight: "600",
+  },
   container: {
     flex: 1,
     paddingHorizontal: 50,
