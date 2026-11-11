@@ -60,7 +60,7 @@ Web은 기존 localStorage accessToken을 유지한다. refreshToken은 현재 �
 
 기능 탭은 `/features/(tabs)/home/Home`, `/features/(tabs)/errands`, `/features/(tabs)/chat`, `/features/(tabs)/lost-found`, `/features/(tabs)/mypage`다. 심부름 상세는 ID로 열고, 채팅방은 `/chat`, 분실물 상세/작성은 `/features/lost-found/detail`, `/features/lost-found/write`다. 보호 화면은 본인 정보 복원·오류·재시도를 구분한다.
 
-소셜 공급자 SDK 버튼은 연결하지 않았다. `googleLogin`에는 공급자의 ID 토큰을, `naverLogin`에는 공급자의 access token을 전달한다. Naver `/start`와 `/callback`은 JSON API가 아니라 브라우저 이동/HTML 콜백이며 URL helper로 검사한다. 미확인 팝업 메시지 형식이나 state를 추측해 인증하지 않는다. 모바일 공급자 연결은 별도 검증이 필요하다.
+Google 로그인 버튼은 Android/iOS의 Google Sign-In SDK와 Web의 Google Identity Services를 사용한다. `googleLogin`에 공급자의 ID 토큰을 전달하고 기존 세션 저장과 프로필 확인을 거쳐 홈으로 이동한다. 설정과 실기기 확인 절차는 [Google 로그인 설정](google-login.md)에 정리했다. `naverLogin`에는 공급자의 access token을 전달하며 Naver 버튼 연결은 후속 범위다. Naver `/start`와 `/callback`은 JSON API가 아니라 브라우저 이동/HTML 콜백이며 URL helper로 검사한다. 미확인 팝업 메시지 형식이나 state를 추측해 인증하지 않는다. 모바일 공급자 연결은 별도 검증이 필요하다.
 
 ## 검증의 범위
 

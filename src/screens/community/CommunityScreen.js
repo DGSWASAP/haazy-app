@@ -1,4 +1,6 @@
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import BoardSwitch, { BoardSearchButton } from "../../components/BoardSwitch";
+import { boardLayout } from "../../constants/theme/boardLayout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -25,11 +27,15 @@ import {
 import { getAccessToken } from "../../services/session";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 
+// Category 4 is the create API example; 1 and 2 are used by existing posts.
+const DEFAULT_CATEGORY_IDS = [4, 1, 2];
+
 export default function CommunityScreen() {
   const router = useRouter();
+  const { postId } = useLocalSearchParams();
   const { profile } = useCurrentUser();
   const [token, setToken] = useState("");
-  const [categoryId, setCategoryId] = useState("");
+  const [categoryId, setCategoryId] = useState(null);
   const [posts, setPosts] = useState([]);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -66,14 +72,6 @@ export default function CommunityScreen() {
       if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
-  useFocusEffect(
-    useCallback(() => {
-      if (!profile?.id) return;
-      load();
-      return () => activeRequest.current?.abort();
-    }, [load, profile?.id])
-  );
-
   useEffect(() => {
     setToken("");
     setPosts([]);
@@ -90,10 +88,16 @@ export default function CommunityScreen() {
     if (mutation.current) return;
     activeRequest.current?.abort();
     setLoading(false);
-    setScreen("feed");
     setConfirmDelete(false);
     setError("");
-  }, []);
+    if (screen === "compose" && editingId) {
+      setEditingId(null);
+      setScreen("detail");
+      return;
+    }
+    setScreen("feed");
+    if (postId) router.setParams({ postId: undefined });
+  }, [editingId, postId, router, screen]);
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -105,7 +109,7 @@ export default function CommunityScreen() {
     }, [screen, back])
   );
 
-  async function openPost(id) {
+  const openPost = useCallback(async id => {
     if (mutation.current) return;
     activeRequest.current?.abort();
     const controller = new AbortController();
@@ -117,22 +121,43 @@ export default function CommunityScreen() {
     setNotice("");
     setConfirmDelete(false);
     try {
-      const post = await getPost(id, token, controller.signal);
+      const accessToken = await getAccessToken();
+      if (controller.signal.aborted) return;
+      if (!accessToken) throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
+      setToken(accessToken);
+      const post = await getPost(id, accessToken, controller.signal);
       if (!controller.signal.aborted) setSelected(post);
     } catch (e) {
       if (!controller.signal.aborted) setError(e.message);
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!profile?.id) return;
+      if (typeof postId === "string" && /^[1-9]\d*$/.test(postId)) openPost(postId);
+      else load();
+      return () => activeRequest.current?.abort();
+    }, [load, openPost, postId, profile?.id])
+  );
+
+  const categoriesById = new Map(
+    DEFAULT_CATEGORY_IDS.map(id => [id, { id, name: `카테고리 ${id}` }])
+  );
+  for (const post of posts) {
+    if (Number.isSafeInteger(post.categoryId) && post.categoryId >= 0)
+      categoriesById.set(post.categoryId, {
+        id: post.categoryId,
+        name: post.category || `카테고리 ${post.categoryId}`,
+      });
   }
+  const categories = [...categoriesById.values()];
+  const selectedCategory = categoriesById.get(categoryId) ?? categories[0];
+
   async function publish() {
-    if (
-      mutation.current ||
-      !title.trim() ||
-      !body.trim() ||
-      (!editingId && !/^\d+$/.test(categoryId))
-    )
-      return;
+    if (mutation.current || !title.trim() || !body.trim()) return;
     if (editingId && !canManageSelected) {
       setError("작성자만 게시글을 수정할 수 있습니다.");
       return;
@@ -145,14 +170,17 @@ export default function CommunityScreen() {
       if (editingId) {
         await updatePost(editingId, title.trim(), body.trim(), token);
       } else {
-        await createPost(title.trim(), body.trim(), token, Number(categoryId));
+        await createPost(title.trim(), body.trim(), token, selectedCategory.id);
       }
+      setEditingId(null);
       setTitle("");
       setBody("");
       setScreen("feed");
       setQuery("");
       setNotice(editingId ? "게시글을 수정했습니다." : "게시글을 등록했습니다.");
-      await load();
+      // Clearing the deep link lets the focus effect reload the list.
+      if (postId) router.setParams({ postId: undefined });
+      else await load();
     } catch (e) {
       setError(e.message);
     } finally {
@@ -172,6 +200,7 @@ export default function CommunityScreen() {
       setScreen("feed");
       setConfirmDelete(false);
       setNotice("게시글을 삭제했습니다.");
+      if (postId) router.setParams({ postId: undefined });
     } catch (e) {
       setError(e.message);
     } finally {
@@ -184,42 +213,49 @@ export default function CommunityScreen() {
   );
   return (
     <KeyboardAvoidingView
-      style={styles.root}
+      style={boardLayout.root}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
+      enabled={Platform.OS === "ios" || screen !== "feed"}
     >
       {screen === "feed" ? (
         <>
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.eyebrow}>HAAZY · OUR SCHOOL</Text>
-              <Text style={styles.heading}>
-                커뮤니티<Text style={{ color: BLUE }}>.</Text>
-              </Text>
-            </View>
-            <Action
-              label="게시글 검색"
+          <View style={boardLayout.header}>
+            <BoardSwitch community onChange={() => router.navigate(ROUTES.ERRANDS)} />
+            <BoardSearchButton
+              label={searching ? "게시글 검색 닫기" : "게시글 검색"}
+              active={searching}
               onPress={() => {
                 setSearching(!searching);
                 setQuery("");
               }}
-              style={styles.searchButton}
-            >
-              <Icon name="search-outline" />
-            </Action>
+            />
           </View>
           {searching && (
-            <TextInput
-              accessibilityLabel="게시글 검색어"
-              placeholder="제목, 내용, 이름으로 검색"
-              value={query}
-              onChangeText={setQuery}
-              style={styles.searchInput}
-            />
+            <View style={boardLayout.searchBox}>
+              <Icon name="search-outline" size={19} />
+              <TextInput
+                autoFocus
+                accessibilityLabel="게시글 검색어"
+                placeholder="제목, 내용, 이름으로 검색"
+                placeholderTextColor="#9AA0AC"
+                value={query}
+                onChangeText={setQuery}
+                style={boardLayout.searchInput}
+              />
+            </View>
           )}
         </>
       ) : (
         <View style={styles.detailHeader}>
-          <Action label="게시글 목록으로 돌아가기" disabled={busy} onPress={back}>
+          <Action
+            label={
+              screen === "compose" && editingId
+                ? "게시글 상세로 돌아가기"
+                : "게시글 목록으로 돌아가기"
+            }
+            disabled={busy}
+            onPress={back}
+          >
             <Icon name="arrow-back" />
           </Action>
           <Text style={styles.sectionTitle}>
@@ -228,9 +264,7 @@ export default function CommunityScreen() {
           {screen === "compose" ? (
             <Action
               label="게시글 저장"
-              disabled={
-                busy || !title.trim() || !body.trim() || (!editingId && !/^\d+$/.test(categoryId))
-              }
+              disabled={busy || !title.trim() || !body.trim()}
               onPress={publish}
             >
               <Text style={styles.link}>{busy ? "저장 중" : "저장"}</Text>
@@ -257,7 +291,7 @@ export default function CommunityScreen() {
           {notice}
         </Text>
       ) : null}
-      {loading && (
+      {loading && screen !== "feed" && (
         <ActivityIndicator
           accessibilityLabel="게시글 불러오는 중"
           color={BLUE}
@@ -270,29 +304,31 @@ export default function CommunityScreen() {
             data={filtered}
             keyExtractor={item => item.id}
             contentContainerStyle={styles.feed}
-            refreshing={loading}
+            refreshing={loading && posts.length > 0}
             onRefresh={() => load()}
             keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
-              <>
-                <View style={styles.banner}>
-                  <View>
-                    <Text style={styles.bannerTitle}>우리 학교, 우리 이야기</Text>
-                    <Text style={styles.bannerBody}>작은 일상부터 고마웠던 순간까지.</Text>
-                    <Text style={styles.school}>대구소프트웨어마이스터고등학교</Text>
-                  </View>
-                </View>
-                <View style={styles.listHeading}>
-                  <Text style={styles.sectionTitle}>친구들의 이야기 {filtered.length}</Text>
-                  <Action label="새로고침" disabled={loading || busy} onPress={() => load()}>
-                    <Icon name="refresh-outline" />
-                  </Action>
-                </View>
-              </>
+              <View style={boardLayout.listHeading}>
+                <Text style={boardLayout.sectionTitle}>친구들의 이야기 {filtered.length}</Text>
+                <Action
+                  label="새로고침"
+                  disabled={loading || busy}
+                  onPress={() => load()}
+                  style={boardLayout.refreshButton}
+                >
+                  <Icon name="refresh-outline" />
+                </Action>
+              </View>
             }
             renderItem={({ item }) => <PostCard post={item} onOpen={openPost} />}
             ListEmptyComponent={
-              !loading && !error ? (
+              loading && posts.length === 0 ? (
+                <ActivityIndicator
+                  accessibilityLabel="게시글 불러오는 중"
+                  color={BLUE}
+                  style={styles.empty}
+                />
+              ) : !loading && !error ? (
                 <View style={styles.empty}>
                   <Text style={styles.meta}>
                     {!token
@@ -315,16 +351,17 @@ export default function CommunityScreen() {
             disabled={!token || loading || busy}
             onPress={() => {
               setEditingId(null);
+              setCategoryId(null);
               setTitle("");
               setBody("");
               setError("");
               setNotice("");
               setScreen("compose");
             }}
-            style={styles.writeButton}
+            style={boardLayout.writeButton}
           >
-            <Icon name="create-outline" color="#fff" />
-            <Text style={styles.whiteText}>글쓰기</Text>
+            <Icon name="create-outline" color="#fff" size={21} />
+            <Text style={boardLayout.writeText}>글쓰기</Text>
           </Action>
         </>
       ) : screen === "compose" ? (
@@ -333,7 +370,8 @@ export default function CommunityScreen() {
           body={body}
           onTitleChange={setTitle}
           onBodyChange={setBody}
-          categoryId={categoryId}
+          categories={categories}
+          categoryId={selectedCategory.id}
           onCategoryChange={setCategoryId}
           editing={!!editingId}
           disabled={busy}

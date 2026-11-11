@@ -1,12 +1,12 @@
 import { Tabs } from "expo-router";
 import BottomMenuBar from "../../../src/components/BottomMenuBar";
 
-export const unstable_settings = { initialRouteName: "errands" };
+export const unstable_settings = { initialRouteName: "home/Home" };
 
 export default function MainTabs() {
   return (
     <Tabs
-      initialRouteName="errands"
+      initialRouteName={unstable_settings.initialRouteName}
       backBehavior="history"
       tabBar={props => <BottomMenuBar {...props} />}
       screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: "#F8F8F8" } }}

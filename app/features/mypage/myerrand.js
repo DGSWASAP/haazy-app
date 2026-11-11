@@ -30,7 +30,7 @@ export default function MyErrand() {
   const [activeTab, setActiveTab] = useState(
     params.tab === "registered" ? "registered" : "history"
   );
-  const [statusFilter, setStatusFilter] = useState("ALL"); // ALL | IN_PROGRESS | COMPLETED
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [errands, setErrands] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -46,6 +46,10 @@ export default function MyErrand() {
       setActiveTab("history");
     }
   }, [params.tab]);
+
+  useEffect(() => {
+    setStatusFilter("ALL");
+  }, [activeTab]);
 
   const loadData = useCallback(
     async (nextPage = 0, append = false) => {
@@ -146,12 +150,12 @@ export default function MyErrand() {
       <View style={styles.filterRow}>
         {[
           { id: "ALL", label: "전체" },
-          { id: "IN_PROGRESS", label: "진행중" },
-          { id: "COMPLETED", label: "완료됨" },
+          ...Object.entries(STATUS_MAP).map(([id, { label }]) => ({ id, label })),
         ].map(chip => (
           <Pressable
             key={chip.id}
             accessibilityRole="button"
+            accessibilityState={{ selected: statusFilter === chip.id }}
             onPress={() => setStatusFilter(chip.id)}
             style={[styles.statusChip, statusFilter === chip.id && styles.statusChipActive]}
           >
@@ -336,6 +340,7 @@ const styles = StyleSheet.create({
   },
   filterRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     paddingHorizontal: 20,
     paddingBottom: 8,

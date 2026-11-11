@@ -1,5 +1,5 @@
-import { useRouter } from "expo-router";
-import { useState } from "react";
+import { Redirect, useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -13,13 +13,15 @@ import AuthBackground from "../../components/auth/AuthBackground";
 import { AuthButton } from "../../components/auth/AuthButton";
 import { AuthTitle } from "../../components/auth/AuthTitle";
 import { ErrorText } from "../../components/auth/ErrorText";
+import GoogleLoginButton from "../../components/auth/GoogleLoginButton";
 import { FormField } from "../../components/auth/FormField";
 import { styles } from "../../components/auth/styles";
 import { REGEX } from "../../constants/regex";
 import { Colors } from "../../constants/theme/color";
 import { useColorScheme } from "../../hooks/useColorScheme";
 import { ROUTES } from "../../routes/routes";
-import { login } from "../../services/api/auth/auth";
+import { useCurrentUser } from "../../providers/CurrentUserProvider";
+import { googleLogin, login } from "../../services/api/auth/auth";
 
 // Validation constants
 const PASSWORD_MIN_LENGTH = 8;
@@ -33,13 +35,25 @@ const EMAIL_REGEX = REGEX.EMAIL; // 이메일 형식 조건 example1234@exam.com
  */
 export default function Login() {
   const router = useRouter();
+  const { status, error: profileError } = useCurrentUser();
+  const restoring = status === "restoring" && !profileError;
   const scheme = useColorScheme() ?? "light";
   const palette = Colors[scheme];
 
   // Form state
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState(null);
+  const pending = useRef(false);
+  const focus = useRef(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      const controller = new AbortController();
+      focus.current = controller;
+      return () => controller.abort();
+    }, [])
+  );
   const [error, setError] = useState(null);
 
   // Form validation errors
@@ -58,26 +72,50 @@ export default function Login() {
    * 사용자 인증 후 토큰을 SecureStore에 저장합니다.
    */
   const handleSubmit = async () => {
-    if (!isValid || submitting) return;
+    if (!isValid || pending.current || restoring) return;
+    pending.current = true;
+    const controller = focus.current;
     setError(null);
-    setSubmitting(true);
+    setSubmitting("password");
 
     try {
       await login(email, password);
-      if (router.canDismiss()) {
-        router.dismissAll();
-      }
-      router.replace(ROUTES.HOME);
     } catch (error) {
+      if (controller.signal.aborted) return;
       // 에러 처리
       if (error.status === 401) {
         setError("이메일 또는 비밀번호가 일치하지 않습니다");
       } else {
         setError(error.message || "로그인에 실패했습니다");
       }
-      console.error("Login error:", error);
     } finally {
-      setSubmitting(false);
+      pending.current = false;
+      setSubmitting(null);
+    }
+  };
+
+  if (status === "authenticated") return <Redirect href={ROUTES.HOME} />;
+
+  const handleGoogleLogin = async getIdToken => {
+    if (pending.current || restoring) return;
+    pending.current = true;
+    const controller = focus.current;
+    setError(null);
+    setSubmitting("google");
+    try {
+      const idToken = await getIdToken(controller.signal);
+      if (controller.signal.aborted || idToken === null) return;
+      if (typeof idToken !== "string" || !idToken.trim()) {
+        throw new Error("Google 인증 토큰을 받지 못했습니다. 다시 시도해주세요.");
+      }
+      await googleLogin(idToken);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setError(error.message || "Google 로그인에 실패했습니다. 다시 시도해주세요.");
+      }
+    } finally {
+      pending.current = false;
+      setSubmitting(null);
     }
   };
 
@@ -91,7 +129,7 @@ export default function Login() {
       <View style={styles.logo_container}>
         <WordmarkD style={styles.logo} />
       </View>
-      <View>
+      <View style={{ flex: 1 }}>
         <View style={styles.title_container}>
           <AuthTitle>Sign in to your account.</AuthTitle>
         </View>
@@ -118,14 +156,22 @@ export default function Login() {
 
           <View style={styles.confirm_container}>
             <View style={styles.error_container}>
-              <ErrorText message={error} />
+              <ErrorText message={error || profileError?.message} />
             </View>
             <AuthButton
               title="로그인"
               onPress={handleSubmit}
-              loading={submitting}
-              disabled={!isValid}
+              loading={submitting === "password" || restoring}
+              disabled={!isValid || submitting !== null || restoring}
             />
+
+            <View style={{ marginTop: 16 }}>
+              <GoogleLoginButton
+                onLogin={handleGoogleLogin}
+                disabled={submitting !== null || restoring}
+                loading={submitting === "google"}
+              />
+            </View>
 
             <View style={styles.footer}>
               <Text style={[styles.footerText, { color: palette.textPrimary }]}>

@@ -229,8 +229,10 @@ export default function MyPost() {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
+                  const postId = selectedPost?.id;
+                  if (postId == null) return;
                   setSelectedPost(null);
-                  router.navigate(ROUTES.HOME);
+                  router.push({ pathname: ROUTES.HOME, params: { postId } });
                 }}
                 style={styles.communityLinkBtn}
               >

@@ -28,6 +28,7 @@ async function mount(file, api, initialParams = {}) {
   let params = initialParams;
   const router = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), canGoBack: () => true };
   const alerts = jest.fn();
+  const launchImageLibraryAsync = jest.fn();
   const { getErrandRole } = createLoader()("src/services/api/errand/errandApi.js");
   const load = createLoader({
     "react-native": {
@@ -68,16 +69,18 @@ async function mount(file, api, initialParams = {}) {
       useLocalSearchParams: () => params,
       useFocusEffect: callback => React.useEffect(callback, [callback]),
     },
-    "expo-image-picker": {},
+    "expo-image-picker": { launchImageLibraryAsync },
     "../../../src/services/session": { getAccessToken: async () => "token" },
     "@services/session": { getAccessToken: async () => "token" },
-    "../../../src/services/api/errand/errandApi": api,
+    "../../../src/services/api/errand/errandApi": { ...api, getErrandRole },
     "@services/api/errand/errandApi": { ...api, getErrandRole },
     "@services/api/mypageApi": {
       getMyErrandsHistory: async (...args) => (await api.listMyErrandsHistory(...args)).content,
       getMyErrands: async (...args) => (await api.listMyErrands(...args)).content,
     },
-    "@/providers/CurrentUserProvider": { useCurrentUser: () => ({ profile: { id: 1 } }) },
+    "@/providers/CurrentUserProvider": {
+      useCurrentUser: () => ({ profile: { id: 1, nickname: "내 닉네임" } }),
+    },
   });
   const Screen = load(file).default;
   let tree;
@@ -88,6 +91,7 @@ async function mount(file, api, initialParams = {}) {
     tree,
     router,
     alerts,
+    launchImageLibraryAsync,
     async params(next) {
       params = next;
       await act(async () => tree.update(React.createElement(Screen)));
@@ -112,6 +116,9 @@ test("late_search_page_is_ignored_and_duplicate_load_more_merges_once", async ()
   );
   const h = await mount("app/features/(tabs)/errands.js", { listErrands });
   try {
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색 열기" }).props.onPress()
+    );
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("새 검색")
     );
@@ -144,6 +151,9 @@ test("failed_replacement_search_requires_page_zero_retry_before_automatic_append
   const h = await mount("app/features/(tabs)/errands.js", { listErrands });
   try {
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색 열기" }).props.onPress()
+    );
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("새 검색")
     );
@@ -193,10 +203,26 @@ test("missing_server_time_is_not_reported_as_a_new_errand", async () => {
   }
 });
 
-test("photo_upload_is_shown_as_pending_instead_of_discarding_selected_files", async () => {
+test("errand_photo_picker_previews_one_image_and_keeps_it_when_selection_is_canceled", async () => {
   const h = await mount("app/features/(tabs)/errands-write.js", {});
+  const uri = "file:///photo.jpg";
+  h.launchImageLibraryAsync
+    .mockResolvedValueOnce({ canceled: false, assets: [{ uri }] })
+    .mockResolvedValueOnce({ canceled: true, assets: null });
   try {
-    expect(texts(h.tree)).toContain("사진 첨부 준비 중");
+    const press = label =>
+      act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
+
+    await press("사진 선택");
+    expect(h.launchImageLibraryAsync).toHaveBeenCalledWith({ mediaTypes: ["images"] });
+    expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
+    expect(texts(h.tree)).toContain("미리보기용 사진은 게시물에 저장되지 않아요.");
+
+    await press("사진 변경");
+    expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
+
+    await press("선택한 사진 제거");
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
   } finally {
     await h.dispose();
   }
@@ -218,6 +244,8 @@ test("my_history_links_to_detail_id_and_does_not_accept_a_previous_tabs_late_pag
       params: { id: "15" },
     });
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
+    await act(async () => card(h.tree, "완료됨").props.onPress());
+    expect(ids(h.tree)).toEqual([]);
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "내가 등록한 일" }).props.onPress()
     );
@@ -243,11 +271,66 @@ test("detail_route_change_ignores_old_result_and_requester_cannot_apply", async 
     await act(async () => old.resolve(errand(15)));
     expect(texts(h.tree)).toContain("심부름 16");
     expect(texts(h.tree)).not.toContain("심부름 15");
-    expect(h.tree.root.findByProps({ accessibilityLabel: "심부름 도움 신청" }).props.disabled).toBe(
-      true
-    );
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "심부름 도움 신청" })).toHaveLength(0);
+    expect(h.tree.root.findByProps({ accessibilityLabel: "심부름 수정" })).toBeDefined();
   } finally {
     old.resolve(errand(15));
+    await h.dispose();
+  }
+});
+
+test("owner_can_open_the_editor_and_confirm_deletion_for_a_matching_errand", async () => {
+  const deleteErrand = jest.fn();
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    { getErrand: async () => errand(15), deleteErrand },
+    { id: "15" }
+  );
+  try {
+    const press = label =>
+      act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
+    expect(texts(h.tree)).toContain("내 닉네임");
+    await press("심부름 수정");
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/features/(tabs)/errands-write",
+      params: { id: "15" },
+    });
+    await press("심부름 삭제");
+    expect(deleteErrand).not.toHaveBeenCalled();
+    await press("심부름 삭제 확인");
+    expect(deleteErrand).toHaveBeenCalledWith("15", "token");
+    expect(h.router.back).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("edit_prefills_existing_errand_and_updates_its_original_category", async () => {
+  const updateErrand = jest.fn();
+  const h = await mount(
+    "app/features/(tabs)/errands-write.js",
+    { getErrand: async () => errand(15, { categoryId: 3 }), updateErrand },
+    { id: "15" }
+  );
+  try {
+    const fields = h.tree.root.findAllByType("TextInput");
+    expect(fields.map(field => field.props.value)).toEqual(["심부름 15", "본관 앞", "20"]);
+    await act(async () => fields[1].props.onChangeText("  "));
+    await act(async () => card(h.tree, "수정 완료").props.onPress());
+    expect(h.alerts).toHaveBeenCalledWith("자세한 설명을 입력해 주세요.");
+    expect(updateErrand).not.toHaveBeenCalled();
+    await act(async () => {
+      fields[0].props.onChangeText("수정한 제목");
+      fields[1].props.onChangeText("본관 앞");
+    });
+    await act(async () => card(h.tree, "수정 완료").props.onPress());
+    expect(updateErrand).toHaveBeenCalledWith(
+      "15",
+      { categoryId: 3, title: "수정한 제목", content: "본관 앞", price: 20 },
+      "token"
+    );
+    expect(h.router.back).toHaveBeenCalledTimes(1);
+  } finally {
     await h.dispose();
   }
 });
