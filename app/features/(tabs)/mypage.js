@@ -4,7 +4,8 @@ import { IMAGES } from "@constants/images";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -18,6 +19,11 @@ export default function MyPage({
   const router = useRouter();
 
   const { profile, stats, error, refreshProfile } = useCurrentUser();
+  useFocusEffect(
+    useCallback(() => {
+      refreshProfile();
+    }, [refreshProfile])
+  );
 
   const handleMyPosts = onPressMyPosts || (() => router.push(ROUTES.MYPOST));
   const handleMyApplications = onPressMyApplications || (() => router.push(ROUTES.MYERRAND));
