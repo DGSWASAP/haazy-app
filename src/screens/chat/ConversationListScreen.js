@@ -7,6 +7,7 @@ import {
   FlatList,
   StyleSheet,
   Pressable,
+  ScrollView,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -15,6 +16,7 @@ import { fetchConversations } from "../../services/api/chat/chatApi";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ConversationRow from "../../components/chat/ConversationRow";
 import LiquidGlass from "../../components/LiquidGlass";
+import ChatManagementForm from "./ChatManagementForm";
 
 const REFRESH_INTERVAL_MS = 15000;
 const SCREEN_BACKGROUND = "#F4F4F6";
@@ -24,6 +26,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [creating, setCreating] = useState(false);
   const active = useRef(false);
   const pending = useRef(null);
 
@@ -87,43 +90,72 @@ export default function ConversationListScreen({ onSelectConversation }) {
               style={styles.searchInput}
             />
           </LiquidGlass>
-          <LiquidGlass style={styles.listPanel} intensity={55}>
-            {isLoading && <ActivityIndicator size="large" color="#00AEFF" style={styles.loader} />}
-            {!!error && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="채팅방 다시 불러오기"
-                onPress={() => loadConversations({ showLoader: true })}
-              >
-                <Text accessibilityRole="alert" style={styles.error}>
-                  {error} 다시 시도
-                </Text>
-              </Pressable>
-            )}
-            {!isLoading && (
-              <FlatList
-                data={visibleConversations}
-                keyExtractor={item => item.id}
-                renderItem={({ item }) => (
-                  <ConversationRow
-                    conversation={item}
-                    onPress={() => onSelectConversation?.(item)}
-                  />
-                )}
-                ListEmptyComponent={
-                  !error ? (
-                    <Text style={styles.empty}>
-                      {normalizedQuery ? "검색 결과가 없습니다." : "아직 대화가 없습니다."}
-                    </Text>
-                  ) : null
-                }
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.list}
-                refreshing={isLoading}
-                onRefresh={() => loadConversations({ showLoader: true })}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={creating ? "채팅방 만들기 닫기" : "새 채팅방 만들기"}
+            onPress={() => setCreating(value => !value)}
+            style={styles.createButton}
+          >
+            <Text style={styles.createLabel}>{creating ? "닫기" : "+ 새 채팅방"}</Text>
+          </Pressable>
+          {creating ? (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+              contentContainerStyle={{ paddingBottom: 30 }}
+            >
+              <ChatManagementForm
+                onSuccess={room => {
+                  setCreating(false);
+                  setConversations(previous => [
+                    room,
+                    ...previous.filter(item => item.id !== room.id),
+                  ]);
+                  onSelectConversation?.(room);
+                }}
               />
-            )}
-          </LiquidGlass>
+            </ScrollView>
+          ) : (
+            <LiquidGlass style={styles.listPanel} intensity={55}>
+              {isLoading && (
+                <ActivityIndicator size="large" color="#00AEFF" style={styles.loader} />
+              )}
+              {!!error && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="채팅방 다시 불러오기"
+                  onPress={() => loadConversations({ showLoader: true })}
+                >
+                  <Text accessibilityRole="alert" style={styles.error}>
+                    {error} 다시 시도
+                  </Text>
+                </Pressable>
+              )}
+              {!isLoading && (
+                <FlatList
+                  data={visibleConversations}
+                  keyExtractor={item => item.id}
+                  renderItem={({ item }) => (
+                    <ConversationRow
+                      conversation={item}
+                      onPress={() => onSelectConversation?.(item)}
+                    />
+                  )}
+                  ListEmptyComponent={
+                    !error ? (
+                      <Text style={styles.empty}>
+                        {normalizedQuery ? "검색 결과가 없습니다." : "아직 대화가 없습니다."}
+                      </Text>
+                    ) : null
+                  }
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.list}
+                  refreshing={isLoading}
+                  onRefresh={() => loadConversations({ showLoader: true })}
+                />
+              )}
+            </LiquidGlass>
+          )}
         </View>
       </View>
     </SafeAreaView>
@@ -144,6 +176,8 @@ const styles = StyleSheet.create({
     borderRadius: 24,
   },
   searchInput: { flex: 1, height: "100%", marginLeft: 10, color: "#1A1A1A", fontSize: 18 },
+  createButton: { alignSelf: "flex-end", padding: 12 },
+  createLabel: { color: "#007CB5", fontSize: 16, fontWeight: "600" },
   listPanel: { flex: 1, marginBottom: 14, borderRadius: 48, paddingHorizontal: 25 },
   list: { paddingTop: 54, paddingBottom: 30 },
   loader: { marginTop: 40 },

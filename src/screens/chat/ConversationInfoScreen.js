@@ -1,9 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
+import ChatManagementForm from "./ChatManagementForm";
 import { getChatRoom } from "../../services/api/chat/chatApi";
 
 export default function ConversationInfoScreen({ conversationId }) {
@@ -58,33 +59,49 @@ export default function ConversationInfoScreen({ conversationId }) {
         <Text style={styles.headerTitle}>대화 정보</Text>
         <View style={styles.backButton} />
       </View>
-      <View style={styles.profile}>
-        <View style={[styles.avatar, styles.avatarFallback]}>
-          <Text style={styles.initial}>{initial}</Text>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+        <View style={styles.profile}>
+          <View style={[styles.avatar, styles.avatarFallback]}>
+            <Text style={styles.initial}>{initial}</Text>
+          </View>
+          <Text style={styles.name}>{conversationName}</Text>
+          <Text style={styles.note}>상대 프로필 정보는 준비 중입니다.</Text>
         </View>
-        <Text style={styles.name}>{conversationName}</Text>
-        <Text style={styles.note}>상대 프로필 정보는 준비 중입니다.</Text>
-      </View>
-      <View style={styles.section}>
-        {loading ? (
-          <Text>대화 정보를 불러오는 중...</Text>
-        ) : error ? (
-          <Pressable accessibilityRole="button" onPress={load}>
-            <Text accessibilityRole="alert">{error} 다시 시도</Text>
-          </Pressable>
-        ) : (
-          <Text style={styles.item}>
-            {room?.participants
-              ? `참여자 ${room.participants.length}명`
-              : "참여자 정보를 확인할 수 없습니다."}
-          </Text>
-        )}
-      </View>
+        <View style={styles.section}>
+          {loading ? (
+            <Text>대화 정보를 불러오는 중...</Text>
+          ) : error ? (
+            <Pressable accessibilityRole="button" onPress={load}>
+              <Text accessibilityRole="alert">{error} 다시 시도</Text>
+            </Pressable>
+          ) : (
+            <View>
+              <Text style={styles.item}>
+                {room?.participants
+                  ? `참여자 ${room.participants.length}명`
+                  : "참여자 정보를 확인할 수 없습니다."}
+              </Text>
+              {room?.participants?.map(email => (
+                <Text key={email} style={styles.participant}>
+                  {email}
+                </Text>
+              ))}
+              {room && <ChatManagementForm key={room.id} room={room} onSuccess={setRoom} />}
+            </View>
+          )}
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  scroll: { paddingBottom: 40 },
+  participant: { color: "#444444", fontSize: 15, marginBottom: 10 },
   safeArea: { flex: 1, backgroundColor: "#FFFFFF" },
   header: {
     height: 56,
