@@ -5,6 +5,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 test("point_history_error_is_visible_and_charge_preview_never_changes_server_balance", async () => {
   const alerts = jest.fn();
+  const refreshProfile = jest.fn(async () => {});
   let current;
   const load = createLoader({
     "react-native": {
@@ -34,6 +35,7 @@ test("point_history_error_is_visible_and_charge_preview_never_changes_server_bal
         current = {
           profile: { id: 1 },
           stats: { points: null },
+          refreshProfile,
           previewPointsDelta: delta,
           updatePreviewPoints: async value => setDelta(value),
         };

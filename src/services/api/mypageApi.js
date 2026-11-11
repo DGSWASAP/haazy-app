@@ -28,6 +28,8 @@ function normalizeProfile(res) {
   ) {
     throw new Error("사용자 정보를 확인하지 못했습니다. 다시 시도해주세요.");
   }
+  if (res.pointBalance != null && !Number.isSafeInteger(res.pointBalance))
+    throw new Error("포인트 잔액 응답이 올바르지 않습니다. 다시 확인해주세요.");
   return {
     id: res.id,
     name: res.name,
@@ -36,6 +38,7 @@ function normalizeProfile(res) {
     grade: res.grade || "미등급",
     tier: PROFILE_TIERS.get(res.grade) ?? "미등급",
     createdAt: res.createdAt,
+    pointBalance: res.pointBalance ?? null,
   };
 }
 
