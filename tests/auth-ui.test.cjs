@@ -127,6 +127,8 @@ function screen(file, options = {}) {
       return evaluate(`src/constants/${name.split("/constants/")[1]}.js`, requireMock);
     if (name.endsWith("/styles")) return { styles: {} };
     if (name.endsWith("/FormField")) return { FormField: mock("input") };
+    if (name.endsWith("/GoogleLoginButton"))
+      return { default: mock("GoogleLoginButton"), __esModule: true };
     if (name.endsWith("/AuthButton")) return { AuthButton: mock("button") };
     if (name.endsWith("/PrimaryButton")) return { PrimaryButton: mock("button") };
     if (name.endsWith("/ErrorText")) return { ErrorText: mock("error") };
@@ -529,3 +531,164 @@ test("signup rechecks verification at submit time", async () => {
   assert.equal(ui.tree.root.findByType("Redirect").props.href, ROUTES.EMAIL_VERIFICATION);
   await ui.unmount();
 });
+
+const googleButton = ui => ui.tree.root.findByType("GoogleLoginButton");
+
+test("Google login exchanges the provider ID token and waits for the server before navigation", async () => {
+  const calls = [];
+  let complete;
+  const currentUser = { status: "anonymous", error: null };
+  const ui = screen("features/auth/Login.js", {
+    currentUser,
+    auth: {
+      googleLogin: token => {
+        calls.push(token);
+        return new Promise(resolve => {
+          complete = resolve;
+        });
+      },
+    },
+  });
+  await ui.mount();
+  assert.equal(googleButton(ui).props.disabled, false);
+  let pending;
+  await act(async () => {
+    pending = googleButton(ui).props.onLogin(async () => "google-id-token");
+  });
+  assert.deepEqual(calls, ["google-id-token"]);
+  assert.equal(ui.navigations.length, 0);
+  assert.equal(googleButton(ui).props.disabled, true);
+  assert.equal(button(ui, "로그인").props.disabled, true);
+  await act(async () => {
+    complete();
+    await pending;
+  });
+  assert.deepEqual(ui.navigations, []);
+  currentUser.status = "restoring";
+  await ui.update();
+  assert.equal(googleButton(ui).props.disabled, true);
+  assert.equal(ui.tree.root.findAllByType("Redirect").length, 0);
+  currentUser.error = new Error("사용자 정보 확인 실패");
+  await ui.update();
+  assert.equal(googleButton(ui).props.disabled, false);
+  currentUser.status = "authenticated";
+  currentUser.error = null;
+  await ui.update();
+  assert.equal(ui.tree.root.findByType("Redirect").props.href, ROUTES.HOME);
+  await ui.unmount();
+});
+
+test("Google cancellation and failure allow retry without creating a session", async () => {
+  const calls = [];
+  const ui = screen("features/auth/Login.js", {
+    auth: {
+      googleLogin: async token => {
+        calls.push(token);
+        throw new Error("서버 인증 실패");
+      },
+    },
+  });
+  await ui.mount();
+  await act(async () => googleButton(ui).props.onLogin(async () => null));
+  assert.equal(calls.length, 0);
+  assert.ok(!ui.tree.root.findByType("error").props.message);
+  await act(async () =>
+    googleButton(ui).props.onLogin(async () => {
+      throw new Error("Google 인증 실패");
+    })
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(ui.tree.root.findByType("error").props.message, "Google 인증 실패");
+  await act(async () => googleButton(ui).props.onLogin(async () => "google-id-token"));
+  assert.deepEqual(calls, ["google-id-token"]);
+  assert.equal(ui.tree.root.findByType("error").props.message, "서버 인증 실패");
+  assert.equal(ui.navigations.length, 0);
+  assert.equal(googleButton(ui).props.disabled, false);
+  await ui.unmount();
+});
+
+test("Google login blocks same-tick duplicate and password submissions", async () => {
+  let resolveToken;
+  let providerCalls = 0;
+  let passwordCalls = 0;
+  const tokens = [];
+  const ui = screen("features/auth/Login.js", {
+    auth: {
+      googleLogin: async token => tokens.push(token),
+      login: async () => {
+        passwordCalls++;
+      },
+    },
+  });
+  await ui.mount();
+  await act(async () => {
+    field(ui, "이메일").props.onChangeText("user@dgsw.hs.kr");
+    field(ui, "비밀번호").props.onChangeText("Password1!");
+  });
+  const getToken = () => {
+    providerCalls++;
+    return new Promise(resolve => {
+      resolveToken = resolve;
+    });
+  };
+  let pending;
+  await act(async () => {
+    pending = googleButton(ui).props.onLogin(getToken);
+    googleButton(ui).props.onLogin(getToken);
+    button(ui, "로그인").props.onPress();
+  });
+  assert.equal(providerCalls, 1);
+  assert.equal(passwordCalls, 0);
+  await act(async () => {
+    resolveToken("google-id-token");
+    await pending;
+  });
+  assert.deepEqual(tokens, ["google-id-token"]);
+  await ui.unmount();
+});
+
+for (const leave of ["blur", "unmount"]) {
+  test(`Google response after ${leave} cannot authenticate or navigate`, async () => {
+    let resolveToken;
+    const tokens = [];
+    const ui = screen("features/auth/Login.js", {
+      auth: { googleLogin: async token => tokens.push(token) },
+    });
+    await ui.mount();
+    let pending;
+    await act(async () => {
+      pending = googleButton(ui).props.onLogin(
+        () =>
+          new Promise(resolve => {
+            resolveToken = resolve;
+          })
+      );
+    });
+    if (leave === "blur") {
+      await ui.focus(false);
+      await ui.focus(true);
+    } else await ui.unmount();
+    await act(async () => {
+      resolveToken("late-token");
+      await pending;
+    });
+    assert.equal(tokens.length, 0);
+    assert.equal(ui.navigations.length, 0);
+    if (leave === "blur") await ui.unmount();
+  });
+}
+
+for (const token of [undefined, "", " ", 123]) {
+  test(`Google rejects malformed credentials (${JSON.stringify(token)}) before server authentication`, async () => {
+    const tokens = [];
+    const ui = screen("features/auth/Login.js", {
+      auth: { googleLogin: async value => tokens.push(value) },
+    });
+    await ui.mount();
+    await act(async () => googleButton(ui).props.onLogin(async () => token));
+    assert.equal(tokens.length, 0);
+    assert.ok(ui.tree.root.findByType("error").props.message);
+    assert.equal(googleButton(ui).props.disabled, false);
+    await ui.unmount();
+  });
+}

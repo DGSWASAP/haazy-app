@@ -18,11 +18,12 @@
     "test:api": "node --test tests/*.test.cjs"
   },
   "dependencies": {
-    "@expo-google-fonts/oxygen": "^0.4.1",
     "@babel/core": "^7.26.0",
     "@expo-google-fonts/archivo-black": "^0.4.1",
+    "@expo-google-fonts/oxygen": "^0.4.1",
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-google-signin/google-signin": "^17.0.0",
     "@react-native-masked-view/masked-view": "0.3.2",
     "@react-navigation/bottom-tabs": "^7.4.0",
     "@react-navigation/elements": "^2.6.3",
