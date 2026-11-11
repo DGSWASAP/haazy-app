@@ -19,11 +19,6 @@ export default function MyPage({
   const router = useRouter();
 
   const { profile, stats, error, refreshProfile } = useCurrentUser();
-  useFocusEffect(
-    useCallback(() => {
-      refreshProfile();
-    }, [refreshProfile])
-  );
 
   const handleMyPosts = onPressMyPosts || (() => router.push(ROUTES.MYPOST));
   const handleMyApplications = onPressMyApplications || (() => router.push(ROUTES.MYERRAND));
@@ -31,6 +26,12 @@ export default function MyPage({
   const handleSettings = onPressSettings || (() => router.push(ROUTES.MYCONFIG));
 
   const profileImageSource = avatarSource || IMAGES.PROFILE_DEFAULT;
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshProfile();
+    }, [refreshProfile])
+  );
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
