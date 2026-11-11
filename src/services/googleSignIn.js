@@ -20,6 +20,9 @@ export async function getGoogleIdToken(signal) {
   try {
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
     if (signal?.aborted) return null;
+    // 서버 인증 실패 후에도 계정을 다시 선택할 수 있도록 SDK의 이전 계정을 해제합니다.
+    await GoogleSignin.signOut();
+    if (signal?.aborted) return null;
     const result = await GoogleSignin.signIn();
     if (result.type === "cancelled") return null;
     const token = result.data?.idToken;

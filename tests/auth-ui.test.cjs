@@ -21,6 +21,9 @@ function evaluate(file, requireMock, globals = {}) {
   }).code;
   const module = { exports: {} };
   const requireModule = name => {
+    if (name.startsWith("@screens/")) {
+      return evaluate(`${name.replace("@screens/", "src/screens/")}.js`, requireMock, globals);
+    }
     if (name.startsWith(".") && name.includes("/screens/")) {
       const target = path.resolve(root, path.dirname(file), `${name}.js`);
       return evaluate(path.relative(root, target), requireMock, globals);
@@ -622,6 +625,32 @@ test("Google cancellation and failure allow retry without creating a session", a
   await act(async () => googleButton(ui).props.onLogin(async () => "google-id-token"));
   assert.deepEqual(calls, ["google-id-token"]);
   assert.equal(ui.tree.root.findByType("error").props.message, "서버 인증 실패");
+  assert.equal(ui.navigations.length, 0);
+  assert.equal(googleButton(ui).props.disabled, false);
+  await ui.unmount();
+});
+
+test("Google account not linked error does not label an existing email as unregistered", async () => {
+  const response = {
+    timestamp: "2026-11-12T00:00:00",
+    status: 404,
+    code: "GOOGLE_ACCOUNT_NOT_REGISTERED",
+    message: "가입된 이메일이 아닙니다. 먼저 회원가입을 해주세요.",
+    path: "/auth/user/google-login",
+  };
+  const ui = screen("features/auth/Login.js", {
+    auth: {
+      googleLogin: async () => {
+        throw Object.assign(new Error(response.message), { status: 404, data: response });
+      },
+    },
+  });
+  await ui.mount();
+  await act(async () => googleButton(ui).props.onLogin(async () => "google-id-token"));
+  const message = ui.tree.root.findByType("error").props.message;
+  assert.match(message, /Google 계정.*연결/);
+  assert.match(message, /이메일과 비밀번호/);
+  assert.doesNotMatch(message, /가입된 이메일이 아닙니다|회원가입/);
   assert.equal(ui.navigations.length, 0);
   assert.equal(googleButton(ui).props.disabled, false);
   await ui.unmount();
