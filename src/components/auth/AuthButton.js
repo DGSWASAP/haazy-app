@@ -6,7 +6,6 @@ import { FONT_SIZE } from "../../constants/theme/typography";
 /**
  * 메인 CTA 버튼. 로딩 상태와 비활성 상태를 지원합니다.
  *
- * @param {Object} props
  * @param {string} props.title - 버튼에 표시할 텍스트
  * @param {() => void} props.onPress - 버튼 클릭 시 실행할 함수
  * @param {boolean} [props.loading=false] - 로딩 상태 표시 여부
