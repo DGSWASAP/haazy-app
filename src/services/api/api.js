@@ -152,7 +152,7 @@ export async function logoutCurrentSession() {
 async function sendRequest(
   path,
   token,
-  { method = "GET", body, signal, authenticated = true, query } = {}
+  { method = "GET", body, signal, authenticated = true, query, timeoutMs = 10000 } = {}
 ) {
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const url = apiUrl(path, query);
@@ -164,7 +164,7 @@ async function sendRequest(
   const timeout = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 10000);
+  }, timeoutMs);
   try {
     const response = await fetch(url, {
       method,

@@ -1,11 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
-import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,6 +15,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
+import PhotoPostDraft from "../../../src/components/PhotoPostDraft";
 import { ROUTES } from "../../../src/routes/routes";
 import {
   createErrand,
@@ -51,7 +50,6 @@ function ErrandForm({ id, userId }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [point, setPoint] = useState("");
-  const [photoUri, setPhotoUri] = useState(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const focusedView = useRef(null);
@@ -100,15 +98,6 @@ function ErrandForm({ id, userId }) {
   function updatePoint(value) {
     const digits = value.replace(/[^0-9]/g, "");
     setPoint(digits ? String(Math.min(Number(digits), MAX_POINT)) : "");
-  }
-
-  async function pickPhoto() {
-    try {
-      const result = await launchImageLibraryAsync({ mediaTypes: ["images"] });
-      if (!result.canceled) setPhotoUri(result.assets[0].uri);
-    } catch {
-      Alert.alert("사진 선택 실패", "사진을 다시 선택해 주세요.");
-    }
   }
 
   async function submit() {
@@ -193,37 +182,18 @@ function ErrandForm({ id, userId }) {
           removeClippedSubviews={false}
           showsVerticalScrollIndicator={false}
         >
-          <View style={form.photoPicker}>
-            <View style={form.photoRow}>
-              <Pressable
-                accessibilityLabel={photoUri ? "사진 변경" : "사진 선택"}
-                accessibilityRole="button"
-                onPress={pickPhoto}
-                style={form.addPhoto}
-              >
-                <Ionicons color="#7a7a7a" name="camera" size={29} />
-              </Pressable>
-              {photoUri && (
-                <View style={form.previewWrap}>
-                  <Image
-                    accessibilityLabel="선택한 사진 미리보기"
-                    source={{ uri: photoUri }}
-                    style={form.preview}
-                  />
-                  <Pressable
-                    accessibilityLabel="선택한 사진 제거"
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() => setPhotoUri(null)}
-                    style={form.removePhoto}
-                  >
-                    <Text style={form.removeText}>×</Text>
-                  </Pressable>
-                </View>
-              )}
-            </View>
-            <Text style={form.photoHint}>미리보기용 사진은 게시물에 저장되지 않아요.</Text>
-          </View>
+          {!editing ? (
+            <PhotoPostDraft
+              postType="ERRAND"
+              title={title}
+              content={description}
+              disabled={busy}
+              onApply={draft => {
+                setTitle(draft.title);
+                setDescription(draft.content);
+              }}
+            />
+          ) : null}
           <FormField label="제목">
             <TextInput
               allowFontScaling={false}
@@ -239,7 +209,7 @@ function ErrandForm({ id, userId }) {
           <FormField label="자세한 설명">
             <TextInput
               allowFontScaling={false}
-              maxLength={500}
+              maxLength={2000}
               multiline
               onChangeText={setDescription}
               placeholder={
@@ -304,32 +274,6 @@ const form = StyleSheet.create({
   },
   headerBalance: { width: 76 },
   content: { flexGrow: 1, paddingTop: 20, paddingBottom: 36 },
-  photoPicker: { minHeight: 96, marginBottom: 24 },
-  photoRow: { flexDirection: "row", gap: 12, paddingTop: 3, paddingBottom: 8 },
-  addPhoto: {
-    alignItems: "center",
-    borderColor: "#9f9f9f",
-    borderRadius: 15,
-    borderWidth: 1,
-    height: 72,
-    justifyContent: "center",
-    width: 72,
-  },
-  photoHint: { color: "#929292", fontSize: 12, marginTop: 2 },
-  previewWrap: { height: 72, width: 72 },
-  preview: { borderRadius: 15, height: 72, width: 72, overflow: "hidden" },
-  removePhoto: {
-    alignItems: "center",
-    backgroundColor: "#333",
-    borderRadius: 10,
-    height: 20,
-    justifyContent: "center",
-    position: "absolute",
-    right: -5,
-    top: -5,
-    width: 20,
-  },
-  removeText: { color: "#fff", fontSize: 18, lineHeight: 20 },
   field: { marginBottom: 26 },
   label: { color: "#171717", fontSize: 16, fontWeight: "600", marginBottom: 11 },
   input: {

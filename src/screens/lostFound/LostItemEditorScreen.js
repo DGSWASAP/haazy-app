@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import PhotoPostDraft from "../../components/PhotoPostDraft";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
 import { FormField } from "../../components/auth/FormField";
 import { PrimaryButton } from "../../components/PrimaryButton";
@@ -158,7 +159,7 @@ export default function LostItemEditorScreen() {
           <PrimaryButton title="작성 정보 다시 불러오기" onPress={load} />
         ) : null}
         <Text style={styles.note}>
-          사진 첨부는 준비 중입니다. 포인트는 사용하거나 지급하지 않습니다.
+          사진은 AI 초안 작성에만 사용합니다. 포인트는 사용하거나 지급하지 않습니다.
         </Text>
         <View style={styles.row}>
           {LOST_TYPES.map(option => (
@@ -196,6 +197,15 @@ export default function LostItemEditorScreen() {
             <Text style={styles.note}>등록 가능한 분류가 없습니다.</Text>
             <PrimaryButton title="분류 다시 불러오기" onPress={load} />
           </View>
+        ) : null}
+        {!id ? (
+          <PhotoPostDraft
+            postType={draft.type}
+            title={draft.title}
+            content={draft.content}
+            disabled={disabled}
+            onApply={result => setDraft(previous => ({ ...previous, ...result }))}
+          />
         ) : null}
         <FormField
           label="제목"
