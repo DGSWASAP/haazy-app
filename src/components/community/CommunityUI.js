@@ -34,47 +34,11 @@ export function Avatar({ name }) {
 }
 
 export const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: "#F7F8FA",
-    width: "100%",
-    maxWidth: 600,
-    alignSelf: "center",
-  },
   action: {
     minWidth: 44,
     minHeight: 44,
     justifyContent: "center",
     alignItems: "center",
-  },
-  header: {
-    paddingHorizontal: 24,
-    paddingTop: 22,
-    paddingBottom: 22,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  eyebrow: {
-    fontSize: 10,
-    letterSpacing: 2,
-    fontWeight: "800",
-    color: "#858C9B",
-    marginBottom: 7,
-  },
-  heading: {
-    fontSize: 30,
-    fontWeight: "800",
-    letterSpacing: -1.2,
-    color: "#20242C",
-  },
-  searchButton: {
-    backgroundColor: "white",
-    borderRadius: 17,
-    width: 46,
-    height: 46,
-    borderWidth: 1,
-    borderColor: "#ECEEF2",
   },
   searchInput: {
     marginHorizontal: 22,
@@ -86,27 +50,6 @@ export const styles = StyleSheet.create({
     color: "#20242C",
   },
   feed: { paddingHorizontal: 22, paddingBottom: 90 },
-  banner: {
-    padding: 20,
-    backgroundColor: "#EAF0FF",
-    borderRadius: 24,
-    flexDirection: "row",
-    alignItems: "center",
-    overflow: "hidden",
-  },
-  bannerTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#293D6C",
-    marginBottom: 7,
-  },
-  bannerBody: { fontSize: 12, lineHeight: 19, color: "#647595" },
-  school: {
-    marginTop: 16,
-    fontSize: 10,
-    color: "#637DAD",
-    fontWeight: "500",
-  },
   bubble: {
     width: 58,
     height: 66,
@@ -131,12 +74,6 @@ export const styles = StyleSheet.create({
   chipActive: { backgroundColor: "#282B33", borderColor: "#282B33" },
   chipText: { color: "#7C8392", fontSize: 13, fontWeight: "600" },
   chipTextActive: { color: "white" },
-  listHeading: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 8,
-  },
   sectionTitle: { fontSize: 15, fontWeight: "700", color: "#292E39" },
   sort: { flexDirection: "row", gap: 5 },
   card: {
@@ -189,23 +126,6 @@ export const styles = StyleSheet.create({
   stats: { flexDirection: "row", gap: 13, marginTop: 7 },
   stat: { flexDirection: "row", gap: 5 },
   meta: { fontSize: 11, color: "#8A91A0" },
-  writeButton: {
-    position: "absolute",
-    bottom: 18,
-    right: 22,
-    flexDirection: "row",
-    gap: 8,
-    borderRadius: 28,
-    paddingHorizontal: 21,
-    height: 54,
-    backgroundColor: BLUE,
-    elevation: 5,
-    shadowColor: BLUE,
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-  },
-  whiteText: { color: "#fff", fontWeight: "700", fontSize: 14 },
   footer: {
     textAlign: "center",
     fontSize: 10,
