@@ -12,7 +12,7 @@ afterEach(async () => {
 function screenLoader(apiMocks, { token = "token-a", platform = "ios", confirm } = {}) {
   let focused = true;
   const alerts = jest.fn();
-  const router = { back: jest.fn(), navigate: jest.fn(), canGoBack: () => true };
+  const router = { back: jest.fn(), navigate: jest.fn(), push: jest.fn(), canGoBack: () => true };
   const load = createLoader(
     {
       "react-native": {
@@ -310,6 +310,26 @@ const confirmDeletion = alerts =>
     .at(-1)[2]
     .find(button => button.text === "삭제")
     .onPress();
+
+test("community_link_uses_the_selected_post_and_ignores_a_closed_modal", async () => {
+  const { renderer, router, load } = await mountMyPosts(jest.fn());
+  const openCommunity = () =>
+    renderer.root
+      .findAllByType("Pressable")
+      .find(node =>
+        node.findAllByType("Text").some(text => text.props.children === "커뮤니티에서 보기")
+      )
+      .props.onPress();
+
+  await act(async () => openCommunity());
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: load("src/routes/routes.js").ROUTES.HOME,
+    params: { postId: "post-1" },
+  });
+  expect(renderer.root.findByType("Modal").props.visible).toBe(false);
+  await act(async () => openCommunity());
+  expect(router.push).toHaveBeenCalledTimes(1);
+});
 
 test.each([401, 403])("post_delete_rejection_keeps_row_and_selection (%s)", async status => {
   const { renderer, alerts } = await mountMyPosts(async () => {

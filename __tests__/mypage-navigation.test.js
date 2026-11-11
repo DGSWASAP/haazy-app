@@ -61,7 +61,7 @@ describe("MyPage Navigation and Subscreens", () => {
       },
       "expo-router": {
         useRouter: () => ({
-          navigate: route => calls.push(route),
+          push: route => calls.push(route),
         }),
         useFocusEffect: fn => {
           React.useEffect(fn, []);

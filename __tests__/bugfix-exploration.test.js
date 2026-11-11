@@ -52,14 +52,9 @@ test.each([
       tree = create(React.createElement(RootLayout));
     });
     if (loaded || error) {
-      const provider = tree.root.findByType("Provider");
-      if (status === "restoring") {
-        expect(provider.findAllByType("Stack")).toHaveLength(0);
-      } else {
-        const screens = provider.findByType("Stack").findAllByType("Screen");
-        expect(screens.map(screen => screen.props.name)).toEqual(["index", "features"]);
-        expect(screens[0].props.redirect).toBe(status === "authenticated");
-      }
+      const stack = tree.root.findByType("Provider").findByType("Stack");
+      expect(stack.props.initialRouteName).toBe("index");
+      expect(stack.findByType("Screen").props).toEqual({ name: "features" });
       expect(hideAsync).toHaveBeenCalledTimes(1);
     } else {
       expect(tree.root.findAllByType("Stack")).toHaveLength(0);

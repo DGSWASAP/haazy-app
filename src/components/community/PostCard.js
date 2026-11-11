@@ -6,7 +6,7 @@ export default function PostCard({ post, onOpen }) {
     <View style={styles.card}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${post.name}, ${post.title}, 게시글 보기`}
+        accessibilityLabel={`${post.name}, ${post.category}, ${post.title}, 게시글 보기`}
         onPress={() => onOpen(post.id)}
       >
         <View style={styles.authorRow}>
