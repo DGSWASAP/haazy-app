@@ -1,0 +1,37 @@
+import Constants from "expo-constants";
+import { Platform } from "react-native";
+import { getGoogleConfig } from "./api/auth/auth";
+
+export async function getGoogleIdToken(signal) {
+  if (Constants.executionEnvironment === "storeClient") {
+    throw new Error("Google 로그인은 개발 빌드 또는 설치된 앱에서 사용할 수 있습니다.");
+  }
+  const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
+  if (Platform.OS === "ios" && !iosClientId) {
+    throw new Error("iOS Google 로그인 설정이 필요합니다.");
+  }
+  const config = await getGoogleConfig(signal);
+  if (signal?.aborted) return null;
+  const webClientId = typeof config?.clientId === "string" ? config.clientId.trim() : "";
+  if (!webClientId) throw new Error("Google 로그인이 아직 설정되지 않았습니다.");
+  // Expo Go에는 네이티브 모듈이 없으므로 로그인 시점에 불러옵니다.
+  const { GoogleSignin, statusCodes } = require("@react-native-google-signin/google-signin");
+  GoogleSignin.configure({ webClientId, iosClientId });
+  try {
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    if (signal?.aborted) return null;
+    const result = await GoogleSignin.signIn();
+    if (result.type === "cancelled") return null;
+    const token = result.data?.idToken;
+    if (typeof token !== "string" || !token.trim()) {
+      throw new Error("Missing Google ID token");
+    }
+    return token;
+  } catch (error) {
+    if (error.code === statusCodes.SIGN_IN_CANCELLED) return null;
+    if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+      throw new Error("Google Play 서비스를 업데이트한 뒤 다시 시도해주세요.");
+    }
+    throw new Error("Google 로그인에 실패했습니다. 네트워크와 앱의 Google 설정을 확인해주세요.");
+  }
+}
