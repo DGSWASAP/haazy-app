@@ -14,6 +14,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -24,6 +25,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+
+const PRIVACY_POLICY_URL = "https://dgswasap.github.io/haazy-privacy/index.html";
 
 export default function MyConfig() {
   const router = useRouter();
@@ -135,8 +138,13 @@ export default function MyConfig() {
 
   const handleOpenNotice = () => Alert.alert("공지사항", "공지사항 연결은 준비 중입니다.");
   const handleOpenTerms = () => Alert.alert("이용약관", "이용약관 문서 연결은 준비 중입니다.");
-  const handleOpenPrivacy = () =>
-    Alert.alert("개인정보 처리방침", "개인정보 처리방침 문서 연결은 준비 중입니다.");
+  const handleOpenPrivacy = async () => {
+    try {
+      await Linking.openURL(PRIVACY_POLICY_URL);
+    } catch {
+      Alert.alert("개인정보 처리방침", "개인정보 처리방침 페이지를 열지 못했습니다.");
+    }
+  };
   const handleWithdraw = () =>
     Alert.alert("회원 탈퇴", "회원 탈퇴는 준비 중입니다. 현재는 탈퇴나 문의가 접수되지 않습니다.");
 
@@ -162,7 +170,7 @@ export default function MyConfig() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="프로필 수정하기"
-              onPress={() => router.navigate(ROUTES.PROFILE_EDIT)}
+              onPress={() => router.push(ROUTES.PROFILE_EDIT)}
               style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}
             >
               <Text style={styles.editBtnText}>수정</Text>

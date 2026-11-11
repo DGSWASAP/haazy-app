@@ -19,10 +19,10 @@ export default function MyPage({
 
   const { profile, stats, error, refreshProfile } = useCurrentUser();
 
-  const handleMyPosts = onPressMyPosts || (() => router.navigate(ROUTES.MYPOST));
-  const handleMyApplications = onPressMyApplications || (() => router.navigate(ROUTES.MYERRAND));
-  const handlePoints = onPressPoints || (() => router.navigate(ROUTES.MYPOINT));
-  const handleSettings = onPressSettings || (() => router.navigate(ROUTES.MYCONFIG));
+  const handleMyPosts = onPressMyPosts || (() => router.push(ROUTES.MYPOST));
+  const handleMyApplications = onPressMyApplications || (() => router.push(ROUTES.MYERRAND));
+  const handlePoints = onPressPoints || (() => router.push(ROUTES.MYPOINT));
+  const handleSettings = onPressSettings || (() => router.push(ROUTES.MYCONFIG));
 
   const profileImageSource = avatarSource || IMAGES.PROFILE_DEFAULT;
 
@@ -85,7 +85,6 @@ export default function MyPage({
             <Text accessibilityRole="alert">사용자 정보를 새로 불러오지 못했습니다. 다시 시도</Text>
           </Pressable>
         ) : null}
-        <Text>활동 정보는 준비 중입니다.</Text>
 
         {/* 메뉴 리스트 카드들 */}
         <View style={styles.menuSection}>

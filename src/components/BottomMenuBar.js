@@ -44,8 +44,8 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
   }, []);
 
   const currentRoute = state.routes[state.index]?.name;
-  if (keyboardVisible && currentRoute !== "errands-write") return null;
-  if (currentRoute === "errand-detail") return null;
+  if (keyboardVisible || currentRoute === "errand-detail" || currentRoute === "errands-write")
+    return null;
 
   const visibleRoutes = state.routes.filter(
     route =>

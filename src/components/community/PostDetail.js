@@ -65,10 +65,6 @@ export default function PostDetail({ post, token, currentUserId }) {
       setBusy(false);
     }
   }
-  async function refresh() {
-    setComments(await listComments(post.id, token));
-    if (target) setReplies(current => ({ ...current, [target]: undefined }));
-  }
   function publish() {
     if (!content.trim() || content.length > 1000) return;
     if (editing && !isAuthor(editing)) return;
@@ -81,7 +77,7 @@ export default function PostDetail({ post, token, currentUserId }) {
       if (target) {
         const items = await listReplies(post.id, target, token);
         setReplies(current => ({ ...current, [target]: items }));
-      } else await refresh();
+      } else setComments(await listComments(post.id, token));
     });
   }
   function loadReplies(commentId) {
@@ -132,7 +128,14 @@ export default function PostDetail({ post, token, currentUserId }) {
           borderColor: "#eee",
         }}
       >
-        <Text>사용자 {comment.authorId}</Text>
+        <Text>
+          {comment.authorNickname ||
+            comment.author?.nickname ||
+            comment.nickname ||
+            comment.authorName ||
+            comment.author?.name ||
+            `사용자 ${comment.authorId}`}
+        </Text>
         <Text style={{ marginVertical: 8 }}>{comment.content}</Text>
         <View style={{ flexDirection: "row", gap: 16 }}>
           {!parent && (
