@@ -1,3 +1,4 @@
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import Shift from "@components/mypage/myconfig/Shift";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { IMAGES } from "@constants/images";
@@ -5,10 +6,9 @@ import { PALETTE } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
-import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { getSession } from "@services/session";
-import { useFocusEffect, useRouter } from "expo-router";
 import Constants from "expo-constants";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -208,7 +208,7 @@ export default function MyConfig() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <SubPageHeader title="설정" large />
+      <SubPageHeader title="설정" />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
           <Pressable
@@ -428,7 +428,7 @@ export default function MyConfig() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#F2F2F2" },
+  safeArea: { flex: 1, backgroundColor: "#F7F8FA" },
   scrollContent: {
     paddingHorizontal: 10,
     paddingTop: 10,
