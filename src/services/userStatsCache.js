@@ -135,8 +135,9 @@ async function removeItem(key) {
     const storage = getStorageClient();
     await storage.removeItem(key);
   } catch {
-    memoryStore.delete(key);
+    // 저장소를 사용할 수 없어도 메모리 사본은 정리한다.
   }
+  memoryStore.delete(key);
 }
 
 const cacheKey = ownerId => `${STORAGE_KEYS.USER_STATS_CACHE}.v2.${ownerId}`;
