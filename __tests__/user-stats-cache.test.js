@@ -1,5 +1,44 @@
 const createLoader = require("../tests/helpers/load-module.cjs");
 
+test("display_cache_clear_propagates_storage_failure", async () => {
+  let fail = false;
+  const store = new Map();
+  const { cache, revision } = await harness({
+    "react-native": { Platform: { OS: "ios" } },
+    "expo-secure-store": {
+      getItemAsync: async key => store.get(key) || null,
+      setItemAsync: async (key, value) => {
+        if (fail) throw new Error("storage failed");
+        store.set(key, value);
+      },
+      deleteItemAsync: async key => store.delete(key),
+    },
+  });
+  await cache.setPreviewPointsDelta(1, 500, revision);
+  fail = true;
+  await expect(cache.clearDisplayCache(1, revision)).rejects.toThrow("storage failed");
+  expect(await cache.getCachedUserStats(1, revision)).toMatchObject({ previewPointsDelta: 500 });
+});
+
+test("display_cache_clear_preserves_session_preview_and_other_accounts", async () => {
+  const { cache, session, revision } = await harness();
+  await cache.setCachedUserStats(1, { points: 99, postsCount: 2 }, revision);
+  await cache.setPreviewPointsDelta(1, 500, revision);
+  await cache.setCachedUserStats(2, { points: 77 }, revision);
+  await cache.clearDisplayCache(1, revision);
+  expect(await cache.getCachedUserStats(1, revision)).toMatchObject({
+    points: null,
+    postsCount: null,
+    previewPointsDelta: 500,
+  });
+  expect(await cache.getCachedUserStats(2, revision)).toMatchObject({ points: 77 });
+  expect((await session.getSession()).accessToken).toBe("account-a");
+  await session.saveSession({ accessToken: "account-b" });
+  await expect(cache.clearDisplayCache(1, revision)).rejects.toMatchObject({
+    code: "SESSION_CHANGED",
+  });
+});
+
 async function harness(mocks = {}) {
   const load = createLoader(mocks);
   const session = load("src/services/session.js");
