@@ -216,3 +216,19 @@ export function clearCachedUserStats(ownerId) {
     await removeItem(STORAGE_KEYS.USER_STATS_CACHE);
   });
 }
+
+export function clearDisplayCache(ownerId, identityRevision) {
+  if (!validOwner(ownerId)) return Promise.reject(new Error("사용자를 확인해주세요."));
+  return withCurrentSession(identityRevision, async () => {
+    const previous = await readOwned(ownerId);
+    if (!previous) return;
+    // 체험 포인트는 사용자 입력이므로 표시용 캐시를 지워도 보존한다.
+    const payload = JSON.stringify({
+      version: 2,
+      ownerId,
+      previewPointsDelta: previous.previewPointsDelta,
+    });
+    await getStorageClient().setItem(cacheKey(ownerId), payload);
+    memoryStore.set(cacheKey(ownerId), payload);
+  });
+}
