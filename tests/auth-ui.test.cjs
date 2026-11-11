@@ -125,6 +125,7 @@ function screen(file, options = {}) {
     if (name.endsWith("/useColorScheme")) return { useColorScheme: () => "light" };
     if (name.endsWith("/images")) return { IMAGES: {} };
     if (name.endsWith("/routes/routes")) return { ROUTES };
+    if (name.endsWith("/boardLayout")) return { boardLayout: {} };
     if (name.includes("/constants/"))
       return evaluate(`src/constants/${name.split("/constants/")[1]}.js`, requireMock);
     if (name.endsWith("/styles")) return { styles: {} };
@@ -132,6 +133,12 @@ function screen(file, options = {}) {
     if (name.endsWith("/AuthButton")) return { AuthButton: mock("button") };
     if (name.endsWith("/PrimaryButton")) return { PrimaryButton: mock("button") };
     if (name.endsWith("/ErrorText")) return { ErrorText: mock("error") };
+    if (name.endsWith("/BoardSwitch"))
+      return {
+        default: mock("BoardSwitch"),
+        BoardSearchButton: mock("BoardSearchButton"),
+        __esModule: true,
+      };
     if (name.endsWith("/CommunityUI"))
       return { Action: mock("action"), Icon: mock("icon"), styles: {} };
     if (name.endsWith(".svg") || name.endsWith(".png"))
