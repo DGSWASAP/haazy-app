@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { ErrorText } from "../components/auth/ErrorText";
-import { FormField } from "../components/auth/FormField";
-import { PrimaryButton } from "../components/PrimaryButton";
+import { ErrorText } from "../../components/auth/ErrorText";
+import { FormField } from "../../components/auth/FormField";
+import { PrimaryButton } from "../../components/PrimaryButton";
 import {
   createErrand,
   deleteErrand,
@@ -10,7 +10,7 @@ import {
   listErrands,
   listMyErrands,
   updateErrand,
-} from "../services/api/errand/errandApi";
+} from "../../services/api/errand/errandApi";
 export default function Errands() {
   const [items, setItems] = useState([]);
   const [page, setPage] = useState(0);
