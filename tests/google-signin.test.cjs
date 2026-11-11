@@ -24,9 +24,21 @@ function setup(options = {}) {
             if (options.playError) throw { code: "unavailable" };
             return true;
           },
+          signOut: async () => {
+            calls.push(["signOut"]);
+            await Promise.resolve();
+            if (options.signOutError) throw options.signOutError;
+            options.onSignOut?.();
+            if (options.accountState) options.accountState.selectedToken = null;
+          },
           signIn: async () => {
             calls.push(["signIn"]);
             if (options.signInError) throw options.signInError;
+            if (options.accountState) {
+              const account = options.accountState;
+              account.selectedToken ||= account.nextToken;
+              return { type: "success", data: { idToken: account.selectedToken } };
+            }
             return options.result || { type: "success", data: { idToken: "google-id-token" } };
           },
         },
@@ -49,8 +61,36 @@ test("native Google login requests an ID token for the backend client", async ()
   assert.equal(calls[1][1].iosClientId, "ios-client.apps.googleusercontent.com");
   assert.deepEqual(
     calls.map(call => call[0]),
-    ["config", "configure", "play", "signIn"]
+    ["config", "configure", "play", "signOut", "signIn"]
   );
+});
+
+for (const platform of ["android", "ios"]) {
+  test(`${platform} login can select another account after a rejected account`, async () => {
+    const accountState = { selectedToken: null, nextToken: "unregistered-account-token" };
+    const { signIn } = setup({
+      platform,
+      iosClientId: "ios-client.apps.googleusercontent.com",
+      accountState,
+    });
+    assert.equal(await signIn(), "unregistered-account-token");
+    // 서버가 거절해도 Google SDK에는 선택한 계정이 남아 있습니다.
+    accountState.nextToken = "registered-account-token";
+    assert.equal(await signIn(), "registered-account-token");
+  });
+}
+
+test("aborting while clearing the Google account does not open account selection", async () => {
+  const controller = new AbortController();
+  const { signIn, calls } = setup({ onSignOut: () => controller.abort() });
+  assert.equal(await signIn(controller.signal), null);
+  assert.ok(!calls.some(call => call[0] === "signIn"));
+});
+
+test("Google account reset failure stops before account selection", async () => {
+  const { signIn, calls } = setup({ signOutError: new Error("sign out failed") });
+  await assert.rejects(signIn(), /Google 로그인에 실패/);
+  assert.ok(!calls.some(call => call[0] === "signIn"));
 });
 
 for (const options of [
