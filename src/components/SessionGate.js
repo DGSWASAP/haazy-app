@@ -6,7 +6,6 @@ import { ROUTES } from "../routes/routes";
 export default function SessionGate({ children }) {
   const segments = useSegments();
   const { status, error, refreshProfile } = useCurrentUser();
-  if (segments[0] === "features" && segments[1] === "auth") return children;
   if (status === "anonymous") return <Redirect href={ROUTES.LOGIN} />;
   if (status === "restoring") {
     return error ? (

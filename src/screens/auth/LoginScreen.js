@@ -111,7 +111,11 @@ export default function Login() {
       await googleLogin(idToken);
     } catch (error) {
       if (!controller.signal.aborted) {
-        setError(error.message || "Google 로그인에 실패했습니다. 다시 시도해주세요.");
+        setError(
+          error.data?.code === "GOOGLE_ACCOUNT_NOT_REGISTERED"
+            ? "이 Google 계정이 아직 Haazy 계정에 연결되지 않았습니다. 이메일과 비밀번호로 로그인해주세요."
+            : error.message || "Google 로그인에 실패했습니다. 다시 시도해주세요."
+        );
       }
     } finally {
       pending.current = false;

@@ -80,13 +80,8 @@ test.each(["confirmed", "offline", "new-login", "storage-error"])(
           .onPress();
       });
       expect(logout).toHaveBeenCalledTimes(1);
-      if (["confirmed", "offline"].includes(outcome)) {
-        expect(replace).toHaveBeenCalledWith(load("src/routes/routes.js").ROUTES.LOGIN);
-        expect(clearCache).not.toHaveBeenCalled();
-      } else {
-        expect(replace).not.toHaveBeenCalled();
-        expect(clearCache).not.toHaveBeenCalled();
-      }
+      expect(replace).not.toHaveBeenCalled();
+      expect(clearCache).not.toHaveBeenCalled();
       if (outcome === "offline")
         expect(alerts.mock.calls.some(([, message]) => message?.includes("서버"))).toBe(true);
       if (outcome === "storage-error") expect(alerts.mock.calls.at(-1)[0]).toBe("로그아웃 실패");
