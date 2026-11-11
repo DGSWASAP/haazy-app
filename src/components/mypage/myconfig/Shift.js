@@ -14,13 +14,17 @@ export default function Shift({
   onValueChange,
   showChevron = true,
   destructive = false,
+  titleNote,
 }) {
   const content = (
     <View style={styles.container}>
       <View style={styles.leftContainer}>
         {icon && <View style={styles.iconWrap}>{icon}</View>}
         <View style={styles.textContainer}>
-          <Text style={[styles.title, destructive && styles.destructiveText]}>{title}</Text>
+          <Text style={[styles.title, destructive && styles.destructiveText]}>
+            {title}
+            {titleNote ? <Text style={styles.titleNote}> {titleNote}</Text> : null}
+          </Text>
           {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
         </View>
       </View>
@@ -66,6 +70,7 @@ export default function Shift({
 const styles = StyleSheet.create({
   pressable: {
     width: "100%",
+    minHeight: 48,
     paddingVertical: 12,
   },
   pressed: {
@@ -80,7 +85,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 8,
   },
   iconWrap: {
     width: 32,
@@ -91,13 +96,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: FONT_SIZE.md || 16,
-    fontWeight: "500",
+    fontSize: 18,
+    fontWeight: "400",
     color: "#111111",
   },
   destructiveText: {
     color: "#FF4D4F",
     fontWeight: "600",
+  },
+  titleNote: {
+    fontSize: 11,
+    fontWeight: "400",
+    color: "#737373",
   },
   subtitle: {
     fontSize: FONT_SIZE.xs || 12,

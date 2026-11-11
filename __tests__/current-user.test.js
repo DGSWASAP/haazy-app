@@ -19,7 +19,13 @@ const pending = () => {
   return { promise, resolve };
 };
 
-async function mount({ getProfile, updateProfile, changePassword, cacheValue = null } = {}) {
+async function mount({
+  getProfile,
+  updateProfile,
+  changePassword,
+  clearDisplayCache,
+  cacheValue = null,
+} = {}) {
   let snapshot = { accessToken: "a", revision: 1, identityRevision: 1 };
   let listener;
   const readCache = jest.fn(async () => cacheValue);
@@ -41,6 +47,7 @@ async function mount({ getProfile, updateProfile, changePassword, cacheValue = n
     "../services/userStatsCache": {
       getCachedUserStats: readCache,
       clearCachedUserStats: async () => {},
+      clearDisplayCache,
       setPreviewPointsDelta: async () => true,
     },
   });
@@ -73,6 +80,20 @@ async function mount({ getProfile, updateProfile, changePassword, cacheValue = n
     },
   };
 }
+
+test("cache_clear_uses_verified_owner_and_rejects_after_logout", async () => {
+  const clearDisplayCache = jest.fn().mockResolvedValue(undefined);
+  const h = await mount({ clearDisplayCache });
+  try {
+    await h.value.clearLocalCache();
+    expect(clearDisplayCache).toHaveBeenCalledWith(1, 1);
+    await h.change(null, "logout");
+    await expect(h.value.clearLocalCache()).rejects.toThrow("로그인 정보를 다시 확인해주세요.");
+    expect(clearDisplayCache).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
 
 test("cache_is_opened_only_after_valid_identity_and_never_supplies_unverified_statistics", async () => {
   const request = pending();
