@@ -7,6 +7,7 @@ import { FONT_SIZE } from "../../constants/theme/typography";
  * 메인 CTA 버튼. 로딩 상태와 비활성 상태를 지원합니다.
  *
  * @param {Object} props
+ * @param {import("react").ReactNode} [props.icon] - 버튼 텍스트 앞의 아이콘
  * @param {string} props.title - 버튼에 표시할 텍스트
  * @param {() => void} props.onPress - 버튼 클릭 시 실행할 함수
  * @param {boolean} [props.loading=false] - 로딩 상태 표시 여부
@@ -16,6 +17,7 @@ import { FONT_SIZE } from "../../constants/theme/typography";
  */
 export function AuthButton({
   title,
+  icon,
   onPress,
   loading = false,
   disabled = false,
@@ -38,9 +40,15 @@ export function AuthButton({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={SEMANTIC.textInverse} size="small" />
+        <ActivityIndicator
+          color={StyleSheet.flatten(textStyle)?.color || SEMANTIC.textInverse}
+          size="small"
+        />
       ) : (
-        <Text style={[styles.title, isInactive && styles.disabledTitle, textStyle]}>{title}</Text>
+        <>
+          {icon}
+          <Text style={[styles.title, isInactive && styles.disabledTitle, textStyle]}>{title}</Text>
+        </>
       )}
     </Pressable>
   );
@@ -53,6 +61,8 @@ const styles = StyleSheet.create({
     height: LAYOUT.buttonHeight,
     backgroundColor: SEMANTIC.secondary,
     borderRadius: 50,
+    flexDirection: "row",
+    gap: 12,
     alignItems: "center",
     justifyContent: "center",
     alignSelf: "center",
