@@ -151,3 +151,38 @@ test("a chat 401 clears only the session used by that request", async () => {
   await assert.rejects(h.api.fetchConversations(), error => error.status === 401);
   assert.deepEqual(h.clearedSessions, ["signed-in-token"]);
 });
+
+test("chat_management_rejects_blank_fields_and_cross_room_invitation_responses", async () => {
+  const h = harness();
+  await assert.rejects(() =>
+    h.api.createChatRoom({ name: "   ", participants: ["friend@dgsw.hs.kr"] })
+  );
+  await assert.rejects(() => h.api.addChatParticipant(15, { username: " " }));
+  await assert.rejects(() => h.api.addChatParticipant(15, { username: "a".repeat(255) }));
+  assert.equal(h.calls.length, 0);
+  h.reply({ ...room, id: 16 });
+  await assert.rejects(
+    () => h.api.addChatParticipant(15, { username: "friend@dgsw.hs.kr" }),
+    /다른 채팅방/
+  );
+});
+
+test("chat_management_mutations_forward_abort_signals", async () => {
+  const h = harness();
+  h.reply(room);
+  const controller = new AbortController();
+  controller.abort();
+  await h.api.createChatRoom(
+    { name: "과제 모임", participants: ["friend@dgsw.hs.kr"] },
+    undefined,
+    controller.signal
+  );
+  await h.api.addChatParticipant(
+    15,
+    { username: "second@dgsw.hs.kr" },
+    undefined,
+    controller.signal
+  );
+  controller.abort();
+  assert.ok(h.calls.every(call => call.options.signal.aborted));
+});
