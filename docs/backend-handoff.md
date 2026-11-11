@@ -51,3 +51,7 @@
 - 채팅 재연결·첨부와 Android/iOS 백그라운드/종료 상태 푸시의 실제 검증 결과.
 
 분야별 상세 승인 조건은 [계약 게이트](superpowers/plans/2026-11-07-contract-gates.md), 전체 순서는 [구현 로드맵](superpowers/plans/2026-11-07-implementation-roadmap.md)을 따른다.
+
+## 마이페이지 설정 화면 (2026-11-12)
+
+설정 UI 작업 이슈 #23에서 추가로 확인한 PAY·알림·방해금지·사용자 관리·공지사항·탈퇴 계약 요청과 앱에서 처리하는 범위는 [설정 화면 서버 요청사항](mypage-settings-backend.md)에 정리했다. 두 공개 OpenAPI를 확인했으며 미공개 API 경로를 추정해 호출하지 않는다.
