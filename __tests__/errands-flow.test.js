@@ -31,6 +31,7 @@ async function mount(file, api, initialParams = {}) {
   const launchImageLibraryAsync = jest.fn();
   const { getErrandRole } = createLoader()("src/services/api/errand/errandApi.js");
   const load = createLoader({
+    "../services/session": { subscribeSession: () => () => {} },
     "react-native": {
       ...Object.fromEntries(
         [
@@ -207,21 +208,27 @@ test("errand_photo_picker_previews_one_image_and_keeps_it_when_selection_is_canc
   const h = await mount("app/features/(tabs)/errands-write.js", {});
   const uri = "file:///photo.jpg";
   h.launchImageLibraryAsync
-    .mockResolvedValueOnce({ canceled: false, assets: [{ uri }] })
+    .mockResolvedValueOnce({
+      canceled: false,
+      assets: [{ uri, mimeType: "image/jpeg", fileSize: 1024 }],
+    })
     .mockResolvedValueOnce({ canceled: true, assets: null });
   try {
     const press = label =>
       act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
 
-    await press("사진 선택");
-    expect(h.launchImageLibraryAsync).toHaveBeenCalledWith({ mediaTypes: ["images"] });
+    await press("AI 초안 사진 선택");
+    expect(h.launchImageLibraryAsync).toHaveBeenCalledWith({
+      mediaTypes: ["images"],
+      allowsMultipleSelection: false,
+    });
     expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
-    expect(texts(h.tree)).toContain("미리보기용 사진은 게시물에 저장되지 않아요.");
+    expect(texts(h.tree)).toContain("JPEG·PNG, 최대 5MiB. 초안은 자동 게시되지 않습니다.");
 
-    await press("사진 변경");
+    await press("AI 초안 사진 변경");
     expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
 
-    await press("선택한 사진 제거");
+    await press("AI 초안 취소");
     expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
   } finally {
     await h.dispose();
