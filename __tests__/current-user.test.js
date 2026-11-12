@@ -261,3 +261,38 @@ test("late_password_completion_cannot_confirm_for_another_login", async () => {
     await h.dispose();
   }
 });
+
+test("server balance including zero is authoritative and never includes local preview points", async () => {
+  let balance = 3800;
+  const h = await mount({
+    getProfile: async () => ({ ...profile(1), pointBalance: balance }),
+    cacheValue: { points: 99999, previewPointsDelta: 700 },
+  });
+  try {
+    expect(h.value.stats.points).toBe(3800);
+    expect(h.value.previewPointsDelta).toBe(700);
+    balance = 0;
+    await act(async () => h.value.refreshStats());
+    expect(h.value.stats.points).toBe(0);
+    expect(h.value.stats.errandsCount).toBeNull();
+    await h.change(null, "logout");
+    expect(h.value.stats.points).toBeNull();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("late balance from another account cannot replace the current owner's balance", async () => {
+  const first = pending();
+  const h = await mount({
+    getProfile: token =>
+      token === "a" ? first.promise : Promise.resolve({ ...profile(2), pointBalance: 90 }),
+  });
+  try {
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    await act(async () => first.resolve({ ...profile(1), pointBalance: 9999 }));
+    expect(h.value.stats.points).toBe(90);
+  } finally {
+    await h.dispose();
+  }
+});

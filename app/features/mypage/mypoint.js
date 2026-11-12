@@ -25,7 +25,14 @@ const FILTERS = [
 ];
 
 export default function MyPoint() {
-  const { profile, stats, previewPointsDelta, updatePreviewPoints } = useCurrentUser();
+  const {
+    profile,
+    stats,
+    error: profileError,
+    refreshProfile,
+    previewPointsDelta,
+    updatePreviewPoints,
+  } = useCurrentUser();
   const points = stats.points;
   const [historyError, setHistoryError] = useState(null);
   const [page, setPage] = useState(0);
@@ -44,6 +51,7 @@ export default function MyPoint() {
   const loadHistory = useCallback(
     async (nextPage = 0, append = false) => {
       if (append && pending.current) return;
+      if (!append) refreshProfile();
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
@@ -83,7 +91,7 @@ export default function MyPoint() {
         }
       }
     },
-    [profile.id]
+    [profile.id, refreshProfile]
   );
   useFocusEffect(
     useCallback(() => {
@@ -156,6 +164,8 @@ export default function MyPoint() {
 
       <FlatList
         data={filteredTransactions}
+        refreshing={loading}
+        onRefresh={() => loadHistory()}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
@@ -180,6 +190,17 @@ export default function MyPoint() {
               </Text>
 
               <Text>충전 체험 포인트: {previewPointsDelta.toLocaleString()} P</Text>
+              {profileError ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="포인트 잔액 다시 확인"
+                  onPress={() => refreshProfile()}
+                >
+                  <Text accessibilityRole="alert">
+                    잔액을 최신 정보로 갱신하지 못했습니다. 다시 확인
+                  </Text>
+                </Pressable>
+              ) : null}
               {historyError ? (
                 <Pressable
                   accessibilityRole="button"
