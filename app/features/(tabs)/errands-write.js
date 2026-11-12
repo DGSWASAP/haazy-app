@@ -1,4 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
+import BackIcon from "../../../src/components/BackIcon";
+import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -143,7 +145,7 @@ function ErrandForm({ id, userId }) {
         onPress={back}
         style={form.backButton}
       >
-        <Ionicons color="#202124" name="chevron-back" size={25} />
+        <BackIcon />
         <Text style={form.backText}>뒤로</Text>
       </Pressable>
       <Text style={form.headerTitle}>{editing ? "내 심부름 수정" : "내 심부름 올리기"}</Text>

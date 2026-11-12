@@ -1,5 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import BoardSwitch, { BoardSearchButton } from "../../components/BoardSwitch";
+import BackIcon from "../../components/BackIcon";
 import { boardLayout } from "../../constants/theme/boardLayout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -256,7 +257,7 @@ export default function CommunityScreen() {
             disabled={busy}
             onPress={back}
           >
-            <Icon name="arrow-back" />
+            <BackIcon />
           </Action>
           <Text style={styles.sectionTitle}>
             {screen === "compose" ? (editingId ? "이야기 수정" : "이야기 쓰기") : "자유게시판"}
