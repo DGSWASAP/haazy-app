@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import BackIcon from "../../components/BackIcon";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -295,7 +296,7 @@ export default function ChatScreen({
             onPress={() => (onBack ? onBack() : router.back())}
             style={styles.headerControl}
           >
-            <Ionicons name="chevron-back" size={29} color="#8A8A8A" />
+            <BackIcon />
           </Pressable>
           <View style={styles.profileArea}>
             {renderAvatar(40)}
