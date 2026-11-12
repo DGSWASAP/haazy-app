@@ -173,17 +173,64 @@ test("chat_list_search_and_show_all_keep_server_data_and_open_selected_room", as
   }
 });
 
-test("chat_header_opens_notification_settings_and_existing_settings_screen", async () => {
+test("chat_header_opens_notification_settings_and_toggles_room_settings", async () => {
   const h = await mount("src/screens/chat/ConversationListScreen.js", {
-    fetchConversations: async () => [],
+    fetchConversations: async () => [room(15), room(16)],
   });
   try {
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress()
     );
     expect(h.openNotificationSettings).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 15 설정" })).toHaveLength(0);
     await act(async () => h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.onPress());
-    expect(h.router.push).toHaveBeenCalledWith("/features/mypage/myconfig");
+    expect(h.router.push).not.toHaveBeenCalled();
+    expect(
+      h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.accessibilityState.expanded
+    ).toBe(true);
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 15 설정" })).toHaveLength(1);
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 16 설정" })).toHaveLength(1);
+    await act(async () => h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.onPress());
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 15 설정" })).toHaveLength(0);
+    expect(
+      h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.accessibilityState.expanded
+    ).toBe(false);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("room_settings_are_separate_buttons_and_open_only_the_selected_rooms_info", async () => {
+  const select = jest.fn();
+  const h = await mount(
+    "src/screens/chat/ConversationListScreen.js",
+    {
+      fetchConversations: async () => [room(15), room(16)],
+    },
+    { onSelectConversation: select }
+  );
+  try {
+    await act(async () => h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.onPress());
+    const settings = h.tree.root.findByProps({ accessibilityLabel: "채팅방 16 설정" });
+    expect(settings.parent.type).toBe("View");
+    expect(settings.parent.children.at(-1)).toBe(settings);
+    await act(async () => settings.props.onPress());
+    expect(select).not.toHaveBeenCalled();
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/info",
+      params: { conversationId: "16" },
+    });
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "대화 검색" }).props.onChangeText("15")
+    );
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 16 설정" })).toHaveLength(0);
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 15 설정" })).toHaveLength(1);
+    await h.tick();
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 15 설정" })).toHaveLength(1);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "채팅방 15 대화 열기" }).props.onPress()
+    );
+    expect(select).toHaveBeenCalledWith(room(15));
   } finally {
     await h.dispose();
   }
