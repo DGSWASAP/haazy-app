@@ -10,6 +10,10 @@ import {
 
 const CurrentUserContext = createContext(null);
 const unavailableStats = { points: null, heldPoints: null, errandsCount: null, postsCount: null };
+const statsFromProfile = profile => ({
+  ...unavailableStats,
+  points: Number.isSafeInteger(profile?.pointBalance) ? profile.pointBalance : null,
+});
 const initialState = { status: "restoring", profile: null, error: null, previewPointsDelta: 0 };
 
 export function CurrentUserProvider({ children }) {
@@ -116,8 +120,11 @@ export function CurrentUserProvider({ children }) {
       throw new Error("로그인 세션이 변경되었습니다. 다시 확인해주세요.");
   }, []);
 
-  // shortcut: 잔액·완료 건수 API 계약 확정 전에는 캐시나 거래 합계로 실제 수치를 추정하지 않는다.
-  const refreshStats = useCallback(async () => unavailableStats, []);
+  // shortcut: 미제공 활동 건수·보관액은 거래 합계나 캐시로 추정하지 않는다.
+  const refreshStats = useCallback(
+    async () => statsFromProfile(await refreshProfile()),
+    [refreshProfile]
+  );
   const clearLocalCache = useCallback(async () => {
     const owner = verified.current;
     const snapshot = await getSession();
@@ -129,7 +136,7 @@ export function CurrentUserProvider({ children }) {
     <CurrentUserContext.Provider
       value={{
         ...state,
-        stats: unavailableStats,
+        stats: statsFromProfile(state.profile),
         refreshProfile,
         refreshStats,
         updatePreviewPoints,

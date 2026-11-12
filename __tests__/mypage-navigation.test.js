@@ -60,6 +60,7 @@ describe("MyPage Navigation and Subscreens", () => {
         Platform: { select: values => values.web, OS: "web" },
       },
       "expo-router": {
+        useFocusEffect: callback => React.useEffect(callback, [callback]),
         useRouter: () => ({
           push: route => calls.push(route),
         }),
@@ -152,8 +153,8 @@ describe("MyPage Navigation and Subscreens", () => {
         Platform: { select: values => values.web, OS: "web" },
       },
       "expo-router": {
+        useFocusEffect: callback => React.useEffect(callback, [callback]),
         useRouter: () => ({ navigate: () => {} }),
-        useFocusEffect: fn => React.useEffect(fn, []),
       },
       "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "@expo/vector-icons": {

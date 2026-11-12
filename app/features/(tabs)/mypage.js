@@ -4,7 +4,8 @@ import { IMAGES } from "@constants/images";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -25,6 +26,12 @@ export default function MyPage({
   const handleSettings = onPressSettings || (() => router.push(ROUTES.MYCONFIG));
 
   const profileImageSource = avatarSource || IMAGES.PROFILE_DEFAULT;
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshProfile();
+    }, [refreshProfile])
+  );
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
