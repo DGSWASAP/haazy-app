@@ -1,4 +1,5 @@
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import PhotoPostDraft from "../PhotoPostDraft";
 import { styles } from "./CommunityUI";
 
 export default function PostEditor({
@@ -33,6 +34,18 @@ export default function PostEditor({
           })}
         </View>
       )}
+      {!editing ? (
+        <PhotoPostDraft
+          postType="COMMUNITY"
+          title={title}
+          content={body}
+          disabled={disabled}
+          onApply={draft => {
+            onTitleChange(draft.title);
+            onBodyChange(draft.content);
+          }}
+        />
+      ) : null}
       <TextInput
         editable={!disabled}
         accessibilityLabel="게시글 제목"

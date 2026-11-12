@@ -1,5 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export const BLUE = "#608EFF";
 export const CATEGORIES = ["전체", "일상", "질문", "심부름 후기"];
@@ -66,6 +66,7 @@ export const styles = StyleSheet.create({
   filters: { flexDirection: "row", gap: 8, paddingVertical: 22 },
   chip: {
     paddingHorizontal: 17,
+    paddingVertical: 10,
     backgroundColor: "#FFFFFF",
     borderRadius: 24,
     borderWidth: 1,
