@@ -31,6 +31,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [creating, setCreating] = useState(false);
+  const [showRoomSettings, setShowRoomSettings] = useState(false);
   const active = useRef(false);
   const pending = useRef(null);
 
@@ -94,7 +95,12 @@ export default function ConversationListScreen({ onSelectConversation }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="설정"
-              onPress={() => router.push(ROUTES.MYCONFIG)}
+              accessibilityHint="채팅방별 설정 버튼을 표시하거나 숨깁니다"
+              accessibilityState={{ expanded: showRoomSettings }}
+              onPress={() => {
+                setCreating(false);
+                setShowRoomSettings(value => !value);
+              }}
               style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
             >
               <Ionicons name="settings-sharp" size={23} color="#484848" />
@@ -196,6 +202,15 @@ export default function ConversationListScreen({ onSelectConversation }) {
                     <ConversationRow
                       conversation={item}
                       onPress={() => onSelectConversation?.(item)}
+                      onOpenSettings={
+                        showRoomSettings
+                          ? () =>
+                              router.push({
+                                pathname: ROUTES.CONVERSATION_INFO,
+                                params: { conversationId: item.id },
+                              })
+                          : undefined
+                      }
                     />
                   )}
                   ListEmptyComponent={
