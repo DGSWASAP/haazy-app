@@ -12,16 +12,20 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import { fetchConversations } from "../../services/api/chat/chatApi";
+import { openNotificationSettings } from "../../services/notificationSettings";
+import { ROUTES } from "../../routes/routes";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ConversationRow from "../../components/chat/ConversationRow";
-import LiquidGlass from "../../components/LiquidGlass";
 import ChatManagementForm from "./ChatManagementForm";
 
 const REFRESH_INTERVAL_MS = 15000;
-const SCREEN_BACKGROUND = "#F4F4F6";
+const SCREEN_BACKGROUND = "#F2F2F2";
 
 export default function ConversationListScreen({ onSelectConversation }) {
+  const router = useRouter();
+  const listRef = useRef(null);
   const [conversations, setConversations] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -68,7 +72,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
   const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
   const visibleConversations = normalizedQuery
     ? conversations.filter(conversation =>
-        `${conversation.name} ${conversation.lastMessage}`
+        `${conversation.name} ${conversation.lastMessage || ""}`
           .toLocaleLowerCase()
           .includes(normalizedQuery)
       )
@@ -78,8 +82,26 @@ export default function ConversationListScreen({ onSelectConversation }) {
       <StatusBar style="dark" backgroundColor={SCREEN_BACKGROUND} translucent={false} />
       <View style={styles.backdrop}>
         <View style={styles.content}>
-          <LiquidGlass style={styles.searchBox} intensity={35}>
-            <Ionicons name="search" size={22} color="#4D4D4D" />
+          <View style={styles.toolbar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="알림 설정"
+              onPress={openNotificationSettings}
+              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            >
+              <Ionicons name="notifications" size={24} color="#484848" />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="설정"
+              onPress={() => router.push(ROUTES.MYCONFIG)}
+              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            >
+              <Ionicons name="settings-sharp" size={23} color="#484848" />
+            </Pressable>
+          </View>
+          <View style={styles.searchBox}>
+            <Ionicons name="search-outline" size={24} color="#606060" />
             <TextInput
               accessibilityLabel="대화 검색"
               value={searchQuery}
@@ -89,20 +111,54 @@ export default function ConversationListScreen({ onSelectConversation }) {
               returnKeyType="search"
               style={styles.searchInput}
             />
-          </LiquidGlass>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={creating ? "채팅방 만들기 닫기" : "새 채팅방 만들기"}
-            onPress={() => setCreating(value => !value)}
-            style={styles.createButton}
-          >
-            <Text style={styles.createLabel}>{creating ? "닫기" : "+ 새 채팅방"}</Text>
-          </Pressable>
+            {!!searchQuery && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="검색어 지우기"
+                onPress={() => setSearchQuery("")}
+                style={styles.clearButton}
+              >
+                <Ionicons name="close-circle" size={20} color="#606060" />
+              </Pressable>
+            )}
+          </View>
+          <View style={styles.sectionHeader}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>
+              {creating ? "새 채팅방" : "메시지"}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={creating ? "채팅방 만들기 닫기" : "새 채팅방 만들기"}
+              accessibilityState={{ expanded: creating }}
+              onPress={() => setCreating(value => !value)}
+              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            >
+              <Ionicons
+                name={creating ? "close-outline" : "add-outline"}
+                size={24}
+                color="#555555"
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="전체 메시지 보기"
+              onPress={() => {
+                setSearchQuery("");
+                setCreating(false);
+                listRef.current?.scrollToOffset({ offset: 0, animated: true });
+                loadConversations();
+              }}
+              style={({ pressed }) => [styles.showAll, pressed && styles.pressed]}
+            >
+              <Text style={styles.showAllLabel}>전체</Text>
+              <Ionicons name="chevron-forward" size={20} color="#555555" />
+            </Pressable>
+          </View>
           {creating ? (
             <ScrollView
               keyboardShouldPersistTaps="handled"
               automaticallyAdjustKeyboardInsets
-              contentContainerStyle={{ paddingBottom: 30 }}
+              contentContainerStyle={styles.form}
             >
               <ChatManagementForm
                 onSuccess={room => {
@@ -116,8 +172,8 @@ export default function ConversationListScreen({ onSelectConversation }) {
               />
             </ScrollView>
           ) : (
-            <LiquidGlass style={styles.listPanel} intensity={55}>
-              {isLoading && (
+            <View style={styles.listPanel}>
+              {isLoading && !conversations.length && (
                 <ActivityIndicator size="large" color="#00AEFF" style={styles.loader} />
               )}
               {!!error && (
@@ -131,8 +187,9 @@ export default function ConversationListScreen({ onSelectConversation }) {
                   </Text>
                 </Pressable>
               )}
-              {!isLoading && (
+              {(!isLoading || !!conversations.length) && (
                 <FlatList
+                  ref={listRef}
                   data={visibleConversations}
                   keyExtractor={item => item.id}
                   renderItem={({ item }) => (
@@ -154,7 +211,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
                   onRefresh={() => loadConversations({ showLoader: true })}
                 />
               )}
-            </LiquidGlass>
+            </View>
           )}
         </View>
       </View>
@@ -165,21 +222,48 @@ export default function ConversationListScreen({ onSelectConversation }) {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: SCREEN_BACKGROUND },
   backdrop: { flex: 1, backgroundColor: SCREEN_BACKGROUND },
-  content: { flex: 1, paddingHorizontal: 20, paddingTop: 30 },
+  content: { flex: 1 },
+  toolbar: {
+    height: 60,
+    paddingHorizontal: 4,
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "center",
+  },
+  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  pressed: { opacity: 0.55 },
   searchBox: {
     height: 48,
-    marginHorizontal: 24,
-    marginBottom: 16,
+    marginTop: 14,
+    marginHorizontal: 16,
     paddingHorizontal: 22,
     flexDirection: "row",
     alignItems: "center",
     borderRadius: 24,
+    backgroundColor: "#E8E8E8",
   },
   searchInput: { flex: 1, height: "100%", marginLeft: 10, color: "#1A1A1A", fontSize: 18 },
-  createButton: { alignSelf: "flex-end", padding: 12 },
-  createLabel: { color: "#007CB5", fontSize: 16, fontWeight: "600" },
-  listPanel: { flex: 1, marginBottom: 14, borderRadius: 48, paddingHorizontal: 25 },
-  list: { paddingTop: 54, paddingBottom: 30 },
+  clearButton: {
+    width: 40,
+    height: 44,
+    marginRight: -16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sectionHeader: {
+    marginTop: 24,
+    paddingLeft: 24,
+    paddingRight: 16,
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  sectionTitle: { flex: 1, fontSize: 20, color: "#111111" },
+  showAll: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 3 },
+  showAllLabel: { fontSize: 16, color: "#555555" },
+  listPanel: { flex: 1 },
+  list: { paddingHorizontal: 32, paddingBottom: 100, flexGrow: 1 },
+  form: { paddingHorizontal: 24, paddingBottom: 100 },
   loader: { marginTop: 40 },
   error: { textAlign: "center", color: "#B42318", marginTop: 40 },
   empty: { paddingTop: 40, textAlign: "center", color: "#6B6B6B", fontSize: 15 },
