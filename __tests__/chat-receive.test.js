@@ -27,6 +27,7 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
   const intervals = new Map(),
     appListeners = new Set();
   const router = { push: jest.fn(), back: jest.fn() };
+  const openNotificationSettings = jest.fn();
   const load = createLoader(
     {
       "react-native": {
@@ -91,6 +92,7 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
         default: ({ children }) => React.createElement("Glass", null, children),
         __esModule: true,
       },
+      "../../services/notificationSettings": { openNotificationSettings },
       "expo-blur": {},
       "expo-image-picker": {},
       "expo-linear-gradient": {},
@@ -114,6 +116,7 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
     tree,
     intervals,
     router,
+    openNotificationSettings,
     async tick() {
       await act(async () => Promise.all([...intervals.values()].map(callback => callback())));
     },
@@ -133,6 +136,77 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
     },
   };
 }
+
+test("chat_list_search_and_show_all_keep_server_data_and_open_selected_room", async () => {
+  const rooms = [room(15), { ...room(16), name: "분실물 문의", lastMessage: "파란 우산" }];
+  const select = jest.fn();
+  const h = await mount(
+    "src/screens/chat/ConversationListScreen.js",
+    { fetchConversations: async () => rooms },
+    { onSelectConversation: select }
+  );
+  try {
+    const search = h.tree.root.findByProps({ accessibilityLabel: "대화 검색" });
+    await act(async () => search.props.onChangeText("  우산  "));
+    expect(h.tree.root.findByType("FlatList").props.data).toEqual([rooms[1]]);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "분실물 문의 대화 열기" }).props.onPress()
+    );
+    expect(select).toHaveBeenCalledWith(rooms[1]);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "전체 메시지 보기" }).props.onPress()
+    );
+    expect(h.tree.root.findByProps({ accessibilityLabel: "대화 검색" }).props.value).toBe("");
+    expect(h.tree.root.findByType("FlatList").props.data).toEqual(rooms);
+    await act(async () => search.props.onChangeText("없는 방"));
+    expect(
+      h.tree.root
+        .findAllByType("Text")
+        .some(node => node.props.children === "검색 결과가 없습니다.")
+    ).toBe(true);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "검색어 지우기" }).props.onPress()
+    );
+    expect(h.tree.root.findByType("FlatList").props.data).toEqual(rooms);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("chat_header_opens_notification_settings_and_existing_settings_screen", async () => {
+  const h = await mount("src/screens/chat/ConversationListScreen.js", {
+    fetchConversations: async () => [],
+  });
+  try {
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress()
+    );
+    expect(h.openNotificationSettings).toHaveBeenCalledTimes(1);
+    await act(async () => h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.onPress());
+    expect(h.router.push).toHaveBeenCalledWith("/features/mypage/myconfig");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("conversation_row_only_marks_server_confirmed_unread_messages", async () => {
+  const h = await mount("src/screens/chat/ConversationListScreen.js", {
+    fetchConversations: async () => [
+      room(15),
+      { ...room(16), unread: true, lastMessage: "새 메시지" },
+    ],
+  });
+  try {
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "읽지 않은 메시지" })).toHaveLength(1);
+    expect(
+      h.tree.root
+        .findAllByType("Text")
+        .some(node => node.props.children === "대화 내용을 확인하세요")
+    ).toBe(true);
+  } finally {
+    await h.dispose();
+  }
+});
 
 test("authoritative_room_list_removes_missing_rooms_and_polling_stops_offscreen", async () => {
   let response = [room(15), room(16)];
