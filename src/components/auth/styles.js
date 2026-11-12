@@ -13,10 +13,6 @@ export const styles = StyleSheet.create({
     zIndex: 10,
     padding: 8,
   },
-  backButtonText: {
-    fontSize: 24,
-    fontWeight: "600",
-  },
   container: {
     flex: 1,
     paddingHorizontal: 50,

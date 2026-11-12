@@ -7,6 +7,7 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
 import { getSession } from "@services/session";
+import { openNotificationSettings } from "@services/notificationSettings";
 import Constants from "expo-constants";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -155,23 +156,6 @@ export default function MyConfig() {
   const handleWithdraw = () =>
     showMessage("회원 탈퇴", "회원 탈퇴는 준비 중입니다. 현재는 탈퇴나 문의가 접수되지 않습니다.");
 
-  const openDeviceSettings = async () => {
-    if (Platform.OS === "web") {
-      showMessage(
-        "알림 설정",
-        "브라우저의 사이트 설정에서 알림 권한을 관리해주세요. 앱 푸시 알림은 준비 중입니다."
-      );
-      return;
-    }
-    try {
-      await Linking.openSettings();
-    } catch {
-      showMessage(
-        "알림 설정",
-        "기기 설정을 열지 못했습니다. 기기 설정에서 직접 권한을 확인해주세요."
-      );
-    }
-  };
   const showUnavailable = title =>
     showMessage(title, "서비스 준비 중입니다. 지원되면 이용할 수 있습니다.");
   const handleClearCache = () => {
@@ -247,7 +231,7 @@ export default function MyConfig() {
           <Shift
             icon={<Ionicons name="notifications" size={22} color={PALETTE.green} />}
             title="알림 설정"
-            onPress={openDeviceSettings}
+            onPress={openNotificationSettings}
           />
           <Shift
             icon={<Ionicons name="bed" size={22} color="#FF9827" />}

@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import BackIcon from "../BackIcon";
 import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ROUTES } from "../../routes/routes";
@@ -29,7 +29,7 @@ export default function SubPageHeader({ title, onBack, rightAction, large = fals
           pressed && styles.pressed,
         ]}
       >
-        <Ionicons name="chevron-back" size={24} color="#111111" />
+        <BackIcon />
       </Pressable>
       <Text
         accessibilityRole="header"

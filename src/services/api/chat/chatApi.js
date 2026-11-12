@@ -23,7 +23,9 @@ function toConversation(raw) {
     typeof raw.name !== "string" ||
     (raw.participants != null &&
       (!Array.isArray(raw.participants) ||
-        raw.participants.some(value => typeof value !== "string")))
+        raw.participants.some(
+          value => typeof value !== "string" || !value.trim() || value.length > 254
+        )))
   )
     throw new Error("채팅방 응답이 올바르지 않습니다.");
   return {
@@ -78,32 +80,40 @@ export async function fetchChatMessages({ conversationId, accessToken, signal })
   if (!Array.isArray(response)) throw new Error("메시지 목록 응답이 올바르지 않습니다.");
   return response.map(message => toMessage(message, id));
 }
-export async function createChatRoom({ name, participants }, accessToken) {
+export async function createChatRoom({ name, participants }, accessToken, signal) {
   if (
     typeof name !== "string" ||
+    !name.trim() ||
     name.length > 100 ||
     (participants !== undefined &&
       (!Array.isArray(participants) ||
-        participants.some(value => typeof value !== "string") ||
+        participants.some(
+          value => typeof value !== "string" || !value.trim() || value.length > 254
+        ) ||
         new Set(participants).size !== participants.length))
   )
     throw new Error("채팅방 이름과 참가자 정보를 확인해주세요.");
   return toConversation(
     await request("/api/chat/rooms", accessToken, {
       method: "POST",
+      signal,
       body: { name, ...(participants === undefined ? {} : { participants }) },
     })
   );
 }
-export async function addChatParticipant(conversationId, { username }, accessToken) {
+export async function addChatParticipant(conversationId, { username }, accessToken, signal) {
   const id = roomId(conversationId);
-  if (typeof username !== "string" || !username) throw new Error("참가자 정보를 확인해주세요.");
-  return toConversation(
+  if (typeof username !== "string" || !username.trim() || username.length > 254)
+    throw new Error("참가자 정보를 확인해주세요.");
+  const room = toConversation(
     await request(`/api/chat/rooms/${id}/participants`, accessToken, {
       method: "POST",
+      signal,
       body: { username },
     })
   );
+  if (room.id !== id) throw new Error("다른 채팅방의 응답을 받았습니다.");
+  return room;
 }
 export async function createChatMessage() {
   // shortcut: 송신 프로토콜·저장 ACK 계약을 받으면 실제 전송으로 연결한다.
