@@ -71,9 +71,11 @@ function screen(file, options = {}) {
       "TouchableOpacity",
       "TextInput",
       "ActivityIndicator",
+      "Pressable",
       "FlatList",
     ].map(name => [name, name])
   );
+  native.useWindowDimensions = () => ({ width: 390, height: 844 });
   native.Platform = { OS: "web" };
   native.StyleSheet = { create: value => value };
   native.BackHandler = {
@@ -146,6 +148,7 @@ function screen(file, options = {}) {
       };
     if (name.endsWith("/CommunityUI"))
       return { Action: mock("action"), Icon: mock("icon"), styles: {} };
+    if (name.endsWith("/main-background.json")) return { heart: "heart", flower: "flower" };
     if (name.endsWith(".svg") || name.endsWith(".png"))
       return {
         default: mock(
@@ -208,6 +211,7 @@ test("all navigation targets exist and the root redirects to an application rout
     );
   const ui = screen("index.js");
   await ui.mount();
+  await act(async () => ui.tree.root.findByType("Pressable").props.onPress());
   assert.ok(Object.values(ROUTES).includes(ui.tree.root.findByType("Redirect").props.href));
   await ui.unmount();
 });
@@ -415,11 +419,13 @@ test("signup follows the server name and password constraints", async () => {
 });
 
 for (const token of [null, "valid-session"]) {
-  test(`startup routes according to the session (${token})`, async () => {
+  test(`entry page waits for Start before routing according to the session (${token})`, async () => {
     const ui = screen("index.js", {
       currentUser: { status: token ? "authenticated" : "anonymous" },
     });
     await ui.mount();
+    assert.equal(ui.tree.root.findAllByType("Redirect").length, 0);
+    await act(async () => ui.tree.root.findByType("Pressable").props.onPress());
     assert.equal(
       ui.tree.root.findByType("Redirect").props.href,
       token ? ROUTES.HOME : ROUTES.LOGIN
