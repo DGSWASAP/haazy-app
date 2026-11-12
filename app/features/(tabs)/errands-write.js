@@ -6,7 +6,6 @@ import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,9 +14,9 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from "react-native";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
+import PhotoPostDraft from "../../../src/components/PhotoPostDraft";
 import { ROUTES } from "../../../src/routes/routes";
 import {
   createErrand,
@@ -47,12 +46,9 @@ export default function ErrandsWrite() {
 function ErrandForm({ id, userId }) {
   const router = useRouter();
   const editing = id !== undefined;
-  const { width } = useWindowDimensions();
-  const horizontalPadding = Math.min(24, Math.max(16, width * 0.055));
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [point, setPoint] = useState("");
-  const [photoUri, setPhotoUri] = useState(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const focusedView = useRef(null);
@@ -101,15 +97,6 @@ function ErrandForm({ id, userId }) {
   function updatePoint(value) {
     const digits = value.replace(/[^0-9]/g, "");
     setPoint(digits ? String(Math.min(Number(digits), MAX_POINT)) : "");
-  }
-
-  async function pickPhoto() {
-    try {
-      const result = await launchImageLibraryAsync({ mediaTypes: ["images"] });
-      if (!result.canceled) setPhotoUri(result.assets[0].uri);
-    } catch {
-      Alert.alert("사진 선택 실패", "사진을 다시 선택해 주세요.");
-    }
   }
 
   async function submit() {
@@ -171,7 +158,7 @@ function ErrandForm({ id, userId }) {
       <View style={form.safeArea}>
         {header}
         {loadError ? (
-          <Text accessibilityRole="alert" style={{ padding: horizontalPadding }}>
+          <Text accessibilityRole="alert" style={{ padding: 16 }}>
             {loadError}
           </Text>
         ) : (
@@ -189,50 +176,35 @@ function ErrandForm({ id, userId }) {
       >
         {header}
         <ScrollView
-          contentContainerStyle={[form.content, { paddingHorizontal: horizontalPadding }]}
+          style={form.scroll}
+          contentContainerStyle={form.content}
           keyboardShouldPersistTaps="handled"
           removeClippedSubviews={false}
           showsVerticalScrollIndicator={false}
         >
-          <View style={form.photoPicker}>
-            <View style={form.photoRow}>
-              <Pressable
-                accessibilityLabel={photoUri ? "사진 변경" : "사진 선택"}
-                accessibilityRole="button"
-                onPress={pickPhoto}
-                style={form.addPhoto}
-              >
-                <Ionicons color="#7a7a7a" name="camera" size={29} />
-              </Pressable>
-              {photoUri && (
-                <View style={form.previewWrap}>
-                  <Image
-                    accessibilityLabel="선택한 사진 미리보기"
-                    source={{ uri: photoUri }}
-                    style={form.preview}
-                  />
-                  <Pressable
-                    accessibilityLabel="선택한 사진 제거"
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() => setPhotoUri(null)}
-                    style={form.removePhoto}
-                  >
-                    <Text style={form.removeText}>×</Text>
-                  </Pressable>
-                </View>
-              )}
+          {!editing ? (
+            <View style={form.photoPicker}>
+              <PhotoPostDraft
+                postType="ERRAND"
+                title={title}
+                content={description}
+                disabled={busy}
+                onApply={draft => {
+                  setTitle(draft.title);
+                  setDescription(draft.content);
+                }}
+              />
             </View>
-            <Text style={form.photoHint}>미리보기용 사진은 게시물에 저장되지 않아요.</Text>
-          </View>
+          ) : null}
           <FormField label="제목">
             <TextInput
               allowFontScaling={false}
+              accessibilityLabel="제목"
               autoCorrect
               maxLength={100}
               onChangeText={setTitle}
               placeholder="제목을 입력해주세요."
-              placeholderTextColor="#7a7a7a"
+              placeholderTextColor="#aaa"
               style={form.input}
               value={title}
             />
@@ -240,31 +212,36 @@ function ErrandForm({ id, userId }) {
           <FormField label="자세한 설명">
             <TextInput
               allowFontScaling={false}
-              maxLength={500}
+              accessibilityLabel="자세한 설명"
+              maxLength={2000}
               multiline
               onChangeText={setDescription}
               placeholder={
                 "사용자들에게 시킬 심부름 내용을 작성해주세요.\n(적절하지 않은 심부름은 게시가 제한될 수 있어요.)"
               }
-              placeholderTextColor="#7a7a7a"
+              placeholderTextColor="#aaa"
               style={[form.input, form.descriptionInput]}
               textAlignVertical="top"
               value={description}
             />
           </FormField>
-          <FormField label="포인트">
+          <FormField label="가격">
             <TextInput
               allowFontScaling={false}
+              accessibilityLabel="가격"
+              accessibilityHint="최대 100,000 포인트"
               keyboardType="number-pad"
               maxLength={6}
               onChangeText={updatePoint}
-              placeholder="포인트를 입력해주세요(최대 100,000 포인트)"
-              placeholderTextColor="#7a7a7a"
-              style={form.input}
+              placeholder="₩ 가격을 입력해주세요."
+              placeholderTextColor="#aaa"
+              style={[form.input, form.priceInput]}
               value={point}
             />
           </FormField>
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
             disabled={busy}
             onPress={submit}
             style={({ pressed }) => [form.submitButton, pressed && form.pressed]}
@@ -282,6 +259,7 @@ function ErrandForm({ id, userId }) {
 const form = StyleSheet.create({
   flex: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: "#fbfbfb" },
+  scroll: { backgroundColor: "#f2f2f2" },
   header: {
     alignItems: "center",
     flexDirection: "row",
@@ -304,58 +282,40 @@ const form = StyleSheet.create({
     textAlign: "center",
   },
   headerBalance: { width: 76 },
-  content: { flexGrow: 1, paddingTop: 20, paddingBottom: 36 },
-  photoPicker: { minHeight: 96, marginBottom: 24 },
-  photoRow: { flexDirection: "row", gap: 12, paddingTop: 3, paddingBottom: 8 },
-  addPhoto: {
-    alignItems: "center",
-    borderColor: "#9f9f9f",
-    borderRadius: 15,
-    borderWidth: 1,
-    height: 72,
-    justifyContent: "center",
-    width: 72,
+  content: { flexGrow: 1, paddingTop: 22, paddingBottom: 54, paddingHorizontal: 16 },
+  photoPicker: { marginHorizontal: 12 },
+  field: { marginBottom: 40 },
+  label: {
+    color: "#171717",
+    fontSize: 18,
+    fontWeight: "600",
+    marginBottom: 12,
+    marginHorizontal: 12,
   },
-  photoHint: { color: "#929292", fontSize: 12, marginTop: 2 },
-  previewWrap: { height: 72, width: 72 },
-  preview: { borderRadius: 15, height: 72, width: 72, overflow: "hidden" },
-  removePhoto: {
-    alignItems: "center",
-    backgroundColor: "#333",
-    borderRadius: 10,
-    height: 20,
-    justifyContent: "center",
-    position: "absolute",
-    right: -5,
-    top: -5,
-    width: 20,
-  },
-  removeText: { color: "#fff", fontSize: 18, lineHeight: 20 },
-  field: { marginBottom: 26 },
-  label: { color: "#171717", fontSize: 16, fontWeight: "600", marginBottom: 11 },
   input: {
-    backgroundColor: "#fff",
-    borderRadius: 20,
+    backgroundColor: "#fafafa",
+    borderRadius: 24,
     color: "#222",
     elevation: 3,
-    fontSize: 16,
-    height: 58,
+    fontSize: 20,
+    height: 62,
     includeFontPadding: false,
-    paddingHorizontal: 20,
+    paddingHorizontal: 24,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.14,
     shadowRadius: 6,
   },
-  descriptionInput: { height: 132, lineHeight: 23, paddingTop: 17 },
+  descriptionInput: { height: 170, fontSize: 16, lineHeight: 21, paddingTop: 18 },
+  priceInput: { height: 58 },
   submitButton: {
     alignItems: "center",
-    backgroundColor: "#6699f6",
+    backgroundColor: "#6699ff",
     borderRadius: 28,
     elevation: 4,
     height: 56,
     justifyContent: "center",
-    marginHorizontal: 32,
+    marginHorizontal: 48,
     marginTop: 20,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 3 },

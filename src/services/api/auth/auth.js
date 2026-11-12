@@ -67,3 +67,23 @@ export function googleLogin(googleIdToken) {
 export function getGoogleConfig(signal) {
   return publicRequest("/auth/user/google-config", { signal });
 }
+
+export async function linkGoogleAccount({ currentPassword, googleIdToken }, token, signal) {
+  let passwordBytes = Infinity;
+  if (typeof currentPassword === "string") {
+    try {
+      passwordBytes = encodeURIComponent(currentPassword).replace(/%[0-9A-F]{2}/g, "x").length;
+    } catch {
+      // 잘못된 서로게이트 문자는 비밀번호로 전송하지 않는다.
+    }
+  }
+  if (!currentPassword || passwordBytes > 72)
+    throw new Error("현재 비밀번호를 입력해주세요. UTF-8 기준 최대 72바이트입니다.");
+  if (typeof googleIdToken !== "string" || !googleIdToken.trim() || googleIdToken.length > 8192)
+    throw new Error("Google 인증을 다시 진행해주세요.");
+  return request("/api/users/me/social/google", token, {
+    method: "POST",
+    body: { currentPassword, googleIdToken },
+    signal,
+  });
+}

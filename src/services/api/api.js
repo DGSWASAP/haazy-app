@@ -29,6 +29,13 @@ function sessionChanged() {
     code: "SESSION_CHANGED",
   });
 }
+function isSessionUnauthorized(error) {
+  return (
+    error.status === 401 &&
+    error.code !== "SESSION_CHANGED" &&
+    !["INVALID_CREDENTIALS", "INVALID_GOOGLE_TOKEN"].includes(error.data?.code)
+  );
+}
 async function assertCurrent(snapshot) {
   const current = await getSession();
   if (
@@ -97,7 +104,7 @@ export async function request(path, token, options = {}) {
     await assertCurrent(snapshot);
     return result;
   } catch (error) {
-    if (error.status !== 401 || error.code === "SESSION_CHANGED") throw error;
+    if (!isSessionUnauthorized(error)) throw error;
     if (!refreshed && canRefresh(snapshot)) {
       const next = await refreshSession(snapshot);
       await assertCurrent(next);
@@ -106,8 +113,7 @@ export async function request(path, token, options = {}) {
         await assertCurrent(next);
         return result;
       } catch (retryError) {
-        if (retryError.status === 401 && retryError.code !== "SESSION_CHANGED")
-          await clearSessionIfCurrent(next.revision);
+        if (isSessionUnauthorized(retryError)) await clearSessionIfCurrent(next.revision);
         throw retryError;
       }
     }
@@ -152,7 +158,7 @@ export async function logoutCurrentSession() {
 async function sendRequest(
   path,
   token,
-  { method = "GET", body, signal, authenticated = true, query } = {}
+  { method = "GET", body, signal, authenticated = true, query, timeoutMs = 10000 } = {}
 ) {
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const url = apiUrl(path, query);
@@ -164,7 +170,7 @@ async function sendRequest(
   const timeout = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 10000);
+  }, timeoutMs);
   try {
     const response = await fetch(url, {
       method,

@@ -43,6 +43,8 @@ async function mount(file, api, initialParams = {}, scheme = "light") {
   };
   const alerts = jest.fn();
   const load = createLoader({
+    "expo-image-picker": { launchImageLibraryAsync: jest.fn() },
+    "../services/session": { subscribeSession: () => () => {} },
     "react-native": {
       ...Object.fromEntries(
         [
