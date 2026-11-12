@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 import { IMAGES } from "../constants/images";
-import LiquidGlass from "./LiquidGlass";
 
 const TAB_CONFIG = {
   "lost-found": {
@@ -25,7 +24,6 @@ const TAB_CONFIG = {
     isAvatar: true,
   },
 };
-const TAB_ORDER = Object.keys(TAB_CONFIG);
 
 export default function BottomMenuBar({ state, descriptors, navigation }) {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -46,22 +44,18 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
   }, []);
 
   const currentRoute = state.routes[state.index]?.name;
-  const isChat = currentRoute === "chat";
   if (keyboardVisible || currentRoute === "errand-detail" || currentRoute === "errands-write")
     return null;
 
-  const visibleRoutes = state.routes
-    .filter(
-      route =>
-        !["errands-write", "errand-detail"].includes(route.name) &&
-        descriptors[route.key].options.href !== null
-    )
-    .sort((first, second) => TAB_ORDER.indexOf(first.name) - TAB_ORDER.indexOf(second.name));
+  const visibleRoutes = state.routes.filter(
+    route =>
+      !["errands-write", "errand-detail"].includes(route.name) &&
+      descriptors[route.key].options.href !== null
+  );
 
   return (
-    <View style={[styles.container, isChat && styles.chatContainer]}>
-      <View style={[styles.bar, isChat && styles.chatBar]}>
-        {isChat && <LiquidGlass style={StyleSheet.absoluteFill} intensity={60} />}
+    <View style={styles.container}>
+      <View style={styles.bar}>
         {visibleRoutes
           .filter(route => descriptors[route.key]?.options?.href !== null)
           .map(route => {
@@ -94,12 +88,7 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
                 onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
                 style={({ pressed }) => [styles.item, pressed && styles.pressed]}
               >
-                <View
-                  style={[
-                    styles.indicator,
-                    isSelected && (isChat ? styles.chatActiveIndicator : styles.activeIndicator),
-                  ]}
-                >
+                <View style={[styles.indicator, isSelected && styles.activeIndicator]}>
                   {config.isAvatar ? (
                     <View style={[styles.avatarCircle, isSelected && styles.activeAvatarCircle]}>
                       <Image
@@ -111,7 +100,7 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
                     </View>
                   ) : (
                     <Ionicons
-                      name={config.icons[isSelected && !isChat ? 1 : 0]}
+                      name={config.icons[isSelected ? 1 : 0]}
                       size={config.size}
                       color="#000000"
                       accessible={false}
@@ -158,23 +147,6 @@ const styles = StyleSheet.create({
         }
       : {}),
   },
-  chatContainer: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 10,
-    backgroundColor: "transparent",
-  },
-  chatBar: {
-    backgroundColor: "rgba(255,255,255,0.72)",
-    borderColor: "#FFFFFF",
-    borderWidth: 1,
-    shadowOpacity: 0,
-    elevation: 0,
-    overflow: "hidden",
-  },
-  chatActiveIndicator: { backgroundColor: "#EAEAEA", width: "100%", height: 60, borderRadius: 30 },
   item: {
     flex: 1,
     height: "100%",
