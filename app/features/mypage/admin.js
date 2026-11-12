@@ -1,8 +1,11 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { Ionicons } from "@expo/vector-icons";
 import { createUser, deleteUser, getUser, updateUser } from "@services/api/admin/adminApi";
-import { getAccessToken } from "@services/session";
-import { useState } from "react";
+import { getSession, subscribeSession } from "@services/session";
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
+import { REGEX } from "@constants/regex";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -29,182 +32,305 @@ const GRADE_STYLES = {
 };
 
 export default function AdminScreen() {
+  const { status, profile, refreshProfile } = useCurrentUser();
   const [searchEmail, setSearchEmail] = useState("");
-  const [searching, setSearching] = useState(false);
   const [searchedUser, setSearchedUser] = useState(null);
   const [hasSearched, setHasSearched] = useState(false);
-
-  // 생성 모달 상태
+  const [notice, setNotice] = useState(null);
+  const [busy, setBusy] = useState(null);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [createEmail, setCreateEmail] = useState("");
   const [createPassword, setCreatePassword] = useState("");
   const [createName, setCreateName] = useState("");
   const [createNickname, setCreateNickname] = useState("");
   const [createGrade, setCreateGrade] = useState("BRONZE");
-  const [creating, setCreating] = useState(false);
-
-  // 수정 모달 상태
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editName, setEditName] = useState("");
   const [editNickname, setEditNickname] = useState("");
   const [editGrade, setEditGrade] = useState("BRONZE");
-  const [updating, setUpdating] = useState(false);
+  const active = useRef(false);
+  const generation = useRef(0);
+  const pending = useRef(null);
+  const searchVersion = useRef(0);
+  const searchController = useRef(null);
+  const selection = useRef(null);
+  selection.current = searchedUser;
+  const searching = busy === "search";
+  const creating = busy === "create";
+  const updating = busy === "update";
+  const isSelf =
+    searchedUser &&
+    (searchedUser.id === profile?.id ||
+      searchedUser.email.toLowerCase() === profile?.email?.toLowerCase());
 
-  // 사용자 조회 (GET /auth/admin/users/{email})
-  const handleSearch = async () => {
-    const email = searchEmail.trim();
-    if (!email) {
-      Alert.alert("알림", "조회할 사용자의 이메일을 입력해주세요.");
-      return;
-    }
-
-    setSearching(true);
-    setHasSearched(true);
-    try {
-      const token = await getAccessToken();
-      const user = await getUser(email, token);
-      setSearchedUser(user);
-    } catch (err) {
+  useFocusEffect(
+    useCallback(() => {
+      active.current =
+        status === "authenticated" &&
+        Number.isSafeInteger(profile?.id) &&
+        profile?.grade === "ADMIN";
+      generation.current += 1;
+      setBusy(pending.current?.kind ?? null);
       setSearchedUser(null);
-      const msg =
-        err?.status === 404
-          ? "해당 이메일의 사용자를 찾을 수 없습니다."
-          : err?.status === 403
-            ? "관리자 권한이 없습니다."
-            : err?.message || "사용자 조회 중 오류가 발생했습니다.";
-      Alert.alert("조회 실패", msg);
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  // 새 사용자 생성 (POST /auth/admin/users)
-  const handleCreateUser = async () => {
-    const email = createEmail.trim();
-    const password = createPassword;
-    const name = createName.trim();
-    const nickname = createNickname.trim();
-
-    if (!email || !password || !name || !nickname) {
-      Alert.alert("알림", "모든 필드를 입력해주세요.");
-      return;
-    }
-
-    const passwordRegex =
-      /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>_+\-=/;'[\]\\`~]).{8,72}$/;
-    if (!passwordRegex.test(password)) {
-      Alert.alert(
-        "비밀번호 정책 위반",
-        "비밀번호는 8~72자이며, 영문·숫자·특수문자를 각각 최소 1개 이상 포함해야 합니다."
-      );
-      return;
-    }
-
-    setCreating(true);
-    try {
-      const token = await getAccessToken();
-      const created = await createUser(
-        { email, password, name, nickname, grade: createGrade },
-        token
-      );
+      setSearchEmail("");
+      setHasSearched(false);
+      setNotice(null);
       setCreateModalVisible(false);
+      setEditModalVisible(false);
       setCreateEmail("");
       setCreatePassword("");
       setCreateName("");
       setCreateNickname("");
       setCreateGrade("BRONZE");
+      const invalidate = () => {
+        active.current = false;
+        generation.current += 1;
+        searchController.current?.abort();
+      };
+      const unsubscribe = subscribeSession((token, event) => {
+        if (event?.reason !== "refresh") {
+          invalidate();
+          setSearchedUser(null);
+          setCreateModalVisible(false);
+          setEditModalVisible(false);
+          setCreatePassword("");
+          setNotice(null);
+        }
+      });
+      return () => {
+        invalidate();
+        unsubscribe();
+      };
+    }, [status, profile?.id, profile?.grade])
+  );
 
-      Alert.alert("성공", "새 사용자가 생성되었습니다.");
-      if (created) {
-        setSearchedUser(created);
-        setSearchEmail(email);
-        setHasSearched(true);
-      }
-    } catch (err) {
-      const msg =
-        err?.status === 409
-          ? "이미 가입된 이메일입니다."
-          : err?.status === 403
-            ? "관리자 권한이 없습니다."
-            : err?.message || "사용자 생성에 실패했습니다.";
-      Alert.alert("생성 실패", msg);
+  const notify = (title, message) => {
+    setNotice({ title, message });
+    if (Platform.OS !== "web") Alert.alert(title, message);
+  };
+  const runOperation = async (kind, task, onSuccess, onError) => {
+    if (!active.current || pending.current) return;
+    const operation = {
+      kind,
+      generation: generation.current,
+      searchVersion: searchVersion.current,
+    };
+    const current = () =>
+      active.current &&
+      operation.generation === generation.current &&
+      (kind !== "search" || operation.searchVersion === searchVersion.current);
+    pending.current = operation;
+    setBusy(kind);
+    setNotice(null);
+    let snapshot;
+    try {
+      snapshot = await getSession();
+      if (!current()) return;
+      if (!snapshot) throw new Error("로그인 정보를 다시 확인해주세요.");
+      const result = await task(snapshot.accessToken);
+      const latest = await getSession();
+      if (current() && latest?.identityRevision === snapshot.identityRevision) onSuccess(result);
+    } catch (error) {
+      const latest = await getSession().catch(() => null);
+      if (current() && (!snapshot || latest?.identityRevision === snapshot.identityRevision))
+        onError(error);
     } finally {
-      setCreating(false);
+      if (pending.current === operation) {
+        pending.current = null;
+        if (active.current) setBusy(null);
+      }
     }
   };
+  const changeSearchEmail = value => {
+    searchVersion.current += 1;
+    searchController.current?.abort();
+    setSearchEmail(value);
+    setSearchedUser(null);
+    setHasSearched(false);
+    setNotice(null);
+  };
+  const validEmail = email => email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const openCreateModal = () => {
+    if (!active.current || pending.current) return;
+    setNotice(null);
+    setCreateModalVisible(true);
+  };
+  const closeCreate = () => {
+    if (!pending.current) setCreateModalVisible(false);
+  };
+  const closeEdit = () => {
+    if (!pending.current) setEditModalVisible(false);
+  };
 
-  // 사용자 수정 모달 열기
+  const handleSearch = () => {
+    if (!active.current || pending.current) return;
+    const email = searchEmail.trim();
+    if (!validEmail(email)) {
+      notify("알림", "254자 이내의 올바른 이메일을 입력해주세요.");
+      return;
+    }
+    setSearchedUser(null);
+    setHasSearched(false);
+    const controller = new AbortController();
+    searchController.current = controller;
+    return runOperation(
+      "search",
+      token => getUser(email, token, controller.signal),
+      user => {
+        setSearchedUser(user);
+      },
+      error => {
+        setHasSearched(error?.status === 404);
+        notify(
+          "조회 실패",
+          error?.status === 403
+            ? "관리자 권한이 없습니다."
+            : error?.message || "사용자 조회 중 오류가 발생했습니다."
+        );
+      }
+    );
+  };
+
+  const handleCreateUser = () => {
+    if (!active.current || pending.current || !createModalVisible) return;
+    const email = createEmail.trim(),
+      name = createName.trim(),
+      nickname = createNickname.trim();
+    if (
+      !validEmail(email) ||
+      !name ||
+      !nickname ||
+      name.length > 30 ||
+      nickname.length > 30 ||
+      !GRADES.includes(createGrade)
+    ) {
+      notify("입력 확인", "이메일은 254자 이내, 이름과 닉네임은 각각 1~30자로 입력해주세요.");
+      return;
+    }
+    if (
+      createPassword.length < 8 ||
+      createPassword.length > 72 ||
+      !REGEX.PASSWORD.test(createPassword)
+    ) {
+      notify(
+        "비밀번호 정책 위반",
+        "비밀번호는 8~72자이며, 영문·숫자·특수문자를 각각 최소 1개 이상 포함해야 합니다."
+      );
+      return;
+    }
+    return runOperation(
+      "create",
+      token =>
+        createUser({ email, password: createPassword, name, nickname, grade: createGrade }, token),
+      created => {
+        setCreateModalVisible(false);
+        setCreateEmail("");
+        setCreatePassword("");
+        setCreateName("");
+        setCreateNickname("");
+        setCreateGrade("BRONZE");
+        setSearchedUser(created);
+        setSearchEmail(created.email);
+        setHasSearched(false);
+        notify("성공", "새 사용자가 생성되었습니다.");
+      },
+      error =>
+        notify(
+          error?.code === "INVALID_ADMIN_USER_RESPONSE" ? "생성 결과 확인 필요" : "생성 실패",
+          error?.status === 409
+            ? "이미 가입된 이메일입니다."
+            : error?.status === 403
+              ? "관리자 권한이 없습니다."
+              : error?.message || "사용자 생성에 실패했습니다."
+        )
+    );
+  };
+
   const openEditModal = () => {
-    if (!searchedUser) return;
+    if (!active.current || pending.current || !searchedUser) return;
+    setNotice(null);
     setEditName(searchedUser.name || "");
     setEditNickname(searchedUser.nickname || "");
-    setEditGrade(searchedUser.grade || "BRONZE");
+    setEditGrade(searchedUser.grade);
     setEditModalVisible(true);
   };
-
-  // 사용자 정보 일부 수정 (PATCH /auth/admin/users/{email})
-  const handleUpdateUser = async () => {
-    if (!searchedUser) return;
-    setUpdating(true);
-    try {
-      const token = await getAccessToken();
-      const updated = await updateUser(
-        searchedUser.email,
-        {
-          name: editName.trim() || undefined,
-          nickname: editNickname.trim() || undefined,
-          grade: editGrade,
-        },
-        token
-      );
-      setEditModalVisible(false);
-      setSearchedUser(prev => ({ ...prev, ...(updated || {}), grade: editGrade }));
-      Alert.alert("완료", "사용자 정보가 성공적으로 수정되었습니다.");
-    } catch (err) {
-      const msg =
-        err?.status === 403
-          ? "관리자 권한이 없습니다."
-          : err?.message || "사용자 정보 수정에 실패했습니다.";
-      Alert.alert("수정 실패", msg);
-    } finally {
-      setUpdating(false);
+  const handleUpdateUser = () => {
+    if (!active.current || pending.current || !searchedUser || !editModalVisible) return;
+    const target = searchedUser;
+    const name = editName.trim(),
+      nickname = editNickname.trim();
+    if (name.length > 30 || nickname.length > 30 || !GRADES.includes(editGrade)) {
+      notify("입력 확인", "이름과 닉네임은 각각 30자 이내로 입력해주세요.");
+      return;
     }
+    const changes = { name: name || undefined, nickname: nickname || undefined, grade: editGrade };
+    return runOperation(
+      "update",
+      token => updateUser(target.email, changes, token),
+      updated => {
+        setEditModalVisible(false);
+        setSearchedUser(updated);
+        notify("완료", "사용자 정보가 성공적으로 수정되었습니다.");
+        if (target.id === profile.id) refreshProfile(true);
+      },
+      error =>
+        notify(
+          error?.code === "INVALID_ADMIN_USER_RESPONSE" ? "수정 결과 확인 필요" : "수정 실패",
+          error?.status === 403
+            ? "관리자 권한이 없습니다."
+            : error?.message || "사용자 정보 수정에 실패했습니다."
+        )
+    );
   };
 
-  // 사용자 삭제 (DELETE /auth/admin/users/{email})
   const handleDeleteUser = () => {
-    if (!searchedUser) return;
-
-    const doDelete = async () => {
-      try {
-        const token = await getAccessToken();
-        await deleteUser(searchedUser.email, token);
-        Alert.alert("완료", `${searchedUser.email} 사용자가 삭제되었습니다.`);
-        setSearchedUser(null);
-        setSearchEmail("");
-        setHasSearched(false);
-      } catch (err) {
-        const msg =
-          err?.status === 409
-            ? "로그인한 관리자 본인은 삭제할 수 없습니다."
-            : err?.status === 403
-              ? "관리자 권한이 없습니다."
-              : err?.message || "사용자 삭제에 실패했습니다.";
-        Alert.alert("삭제 실패", msg);
-      }
+    if (!active.current || pending.current || !searchedUser || isSelf) return;
+    const target = searchedUser;
+    const confirmationGeneration = generation.current;
+    const doDelete = () => {
+      if (confirmationGeneration !== generation.current || selection.current !== target) return;
+      return runOperation(
+        "delete",
+        token => deleteUser(target.email, token),
+        () => {
+          setSearchedUser(null);
+          setSearchEmail("");
+          setHasSearched(false);
+          notify("완료", `${target.email} 사용자가 삭제되었습니다.`);
+        },
+        error =>
+          notify(
+            "삭제 실패",
+            error?.data?.code === "SELF_DELETION_NOT_ALLOWED"
+              ? "로그인한 관리자 본인은 삭제할 수 없습니다."
+              : error?.status === 403
+                ? "관리자 권한이 없습니다."
+                : error?.message || "사용자 삭제에 실패했습니다."
+          )
+      );
     };
-
     if (Platform.OS === "web") {
-      if (window.confirm(`${searchedUser.email} 사용자를 정말 삭제하시겠습니까?`)) {
-        doDelete();
-      }
+      if (window.confirm(`${target.email} 사용자를 정말 삭제하시겠습니까?`)) return doDelete();
     } else {
-      Alert.alert("사용자 삭제", `${searchedUser.email} 사용자를 정말 삭제하시겠습니까?`, [
+      Alert.alert("사용자 삭제", `${target.email} 사용자를 정말 삭제하시겠습니까?`, [
         { text: "취소", style: "cancel" },
         { text: "삭제", style: "destructive", onPress: doDelete },
       ]);
     }
   };
+
+  const feedback = notice ? (
+    <Text
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      style={{ marginBottom: 16, color: "#334155" }}
+    >
+      {notice.title}: {notice.message}
+    </Text>
+  ) : null;
+
+  if (status !== "authenticated" || profile?.grade !== "ADMIN")
+    return <Text>관리자 권한이 필요합니다.</Text>;
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
@@ -214,7 +340,8 @@ export default function AdminScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="새 사용자 생성"
-            onPress={() => setCreateModalVisible(true)}
+            onPress={openCreateModal}
+            disabled={Boolean(busy)}
             style={({ pressed }) => [styles.headerAddBtn, pressed && styles.pressed]}
           >
             <Ionicons name="person-add" size={20} color="#4F46E5" />
@@ -231,6 +358,7 @@ export default function AdminScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {feedback}
           {/* 이메일 검색 카드 */}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>사용자 이메일 검색</Text>
@@ -242,17 +370,19 @@ export default function AdminScreen() {
                 autoCapitalize="none"
                 keyboardType="email-address"
                 value={searchEmail}
-                onChangeText={setSearchEmail}
+                onChangeText={changeSearchEmail}
+                editable={!busy}
+                accessibilityLabel="조회할 이메일"
                 onSubmitEditing={handleSearch}
               />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="사용자 조회하기"
                 onPress={handleSearch}
-                disabled={searching}
+                disabled={Boolean(busy)}
                 style={({ pressed }) => [
                   styles.searchBtn,
-                  searching && styles.disabledBtn,
+                  busy && styles.disabledBtn,
                   pressed && styles.pressed,
                 ]}
               >
@@ -313,6 +443,7 @@ export default function AdminScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="사용자 정보 수정"
                   onPress={openEditModal}
+                  disabled={Boolean(busy)}
                   style={({ pressed }) => [
                     styles.actionBtn,
                     styles.editActionBtn,
@@ -326,14 +457,18 @@ export default function AdminScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="사용자 삭제"
                   onPress={handleDeleteUser}
+                  disabled={Boolean(busy || isSelf)}
                   style={({ pressed }) => [
                     styles.actionBtn,
                     styles.deleteActionBtn,
+                    (busy || isSelf) && styles.disabledBtn,
                     pressed && styles.pressed,
                   ]}
                 >
                   <Ionicons name="trash-outline" size={16} color="#EF4444" />
-                  <Text style={styles.deleteActionText}>계정 삭제</Text>
+                  <Text style={styles.deleteActionText}>
+                    {busy === "delete" ? "삭제 중…" : isSelf ? "본인 삭제 불가" : "계정 삭제"}
+                  </Text>
                 </Pressable>
               </View>
             </View>
@@ -349,7 +484,8 @@ export default function AdminScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="새 사용자 생성 모달 열기"
-            onPress={() => setCreateModalVisible(true)}
+            onPress={openCreateModal}
+            disabled={Boolean(busy)}
             style={({ pressed }) => [styles.createPromptCard, pressed && styles.pressed]}
           >
             <View style={styles.createPromptLeft}>
@@ -373,20 +509,24 @@ export default function AdminScreen() {
         visible={createModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setCreateModalVisible(false)}
+        onRequestClose={closeCreate}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setCreateModalVisible(false)}>
+        <Pressable style={styles.modalOverlay} onPress={closeCreate}>
           <Pressable style={styles.modalCard} onPress={e => e.stopPropagation()}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>새 사용자 생성</Text>
               <Pressable
-                onPress={() => setCreateModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="생성 창 닫기"
+                disabled={Boolean(busy)}
+                onPress={closeCreate}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Ionicons name="close" size={24} color="#64748B" />
               </Pressable>
             </View>
 
+            {feedback}
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>이메일</Text>
@@ -396,6 +536,8 @@ export default function AdminScreen() {
                   placeholderTextColor="#94A3B8"
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  editable={!busy}
+                  accessibilityLabel="새 사용자 이메일"
                   value={createEmail}
                   onChangeText={setCreateEmail}
                 />
@@ -409,6 +551,8 @@ export default function AdminScreen() {
                   placeholderTextColor="#94A3B8"
                   secureTextEntry
                   autoCapitalize="none"
+                  editable={!busy}
+                  accessibilityLabel="초기 비밀번호"
                   value={createPassword}
                   onChangeText={setCreatePassword}
                 />
@@ -420,6 +564,8 @@ export default function AdminScreen() {
                   style={styles.modalInput}
                   placeholder="홍길동"
                   placeholderTextColor="#94A3B8"
+                  editable={!busy}
+                  accessibilityLabel="새 사용자 이름"
                   value={createName}
                   onChangeText={setCreateName}
                 />
@@ -431,6 +577,8 @@ export default function AdminScreen() {
                   style={styles.modalInput}
                   placeholder="길동"
                   placeholderTextColor="#94A3B8"
+                  editable={!busy}
+                  accessibilityLabel="새 사용자 닉네임"
                   value={createNickname}
                   onChangeText={setCreateNickname}
                 />
@@ -442,6 +590,10 @@ export default function AdminScreen() {
                   {GRADES.map(g => (
                     <Pressable
                       key={g}
+                      disabled={Boolean(busy)}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`${g} 등급`}
+                      accessibilityState={{ selected: createGrade === g }}
                       onPress={() => setCreateGrade(g)}
                       style={[
                         styles.gradeSelectChip,
@@ -464,12 +616,16 @@ export default function AdminScreen() {
 
             <View style={styles.modalButtons}>
               <Pressable
+                accessibilityRole="button"
+                disabled={Boolean(busy)}
                 style={[styles.modalBtn, styles.cancelBtn]}
-                onPress={() => setCreateModalVisible(false)}
+                onPress={closeCreate}
               >
                 <Text style={styles.cancelBtnText}>취소</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="사용자 생성하기"
                 style={[styles.modalBtn, styles.submitBtn, creating && styles.disabledBtn]}
                 onPress={handleCreateUser}
                 disabled={creating}
@@ -486,24 +642,23 @@ export default function AdminScreen() {
       </Modal>
 
       {/* 사용자 정보 수정 모달 */}
-      <Modal
-        visible={editModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setEditModalVisible(false)}
-      >
-        <Pressable style={styles.modalOverlay} onPress={() => setEditModalVisible(false)}>
+      <Modal visible={editModalVisible} transparent animationType="fade" onRequestClose={closeEdit}>
+        <Pressable style={styles.modalOverlay} onPress={closeEdit}>
           <Pressable style={styles.modalCard} onPress={e => e.stopPropagation()}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>사용자 정보 수정</Text>
               <Pressable
-                onPress={() => setEditModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="수정 창 닫기"
+                disabled={Boolean(busy)}
+                onPress={closeEdit}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
                 <Ionicons name="close" size={24} color="#64748B" />
               </Pressable>
             </View>
 
+            {feedback}
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>이메일 (수정 불가)</Text>
               <TextInput
@@ -519,6 +674,8 @@ export default function AdminScreen() {
                 style={styles.modalInput}
                 placeholder="이름 입력"
                 placeholderTextColor="#94A3B8"
+                editable={!busy}
+                accessibilityLabel="수정할 이름"
                 value={editName}
                 onChangeText={setEditName}
               />
@@ -530,6 +687,8 @@ export default function AdminScreen() {
                 style={styles.modalInput}
                 placeholder="닉네임 입력"
                 placeholderTextColor="#94A3B8"
+                editable={!busy}
+                accessibilityLabel="수정할 닉네임"
                 value={editNickname}
                 onChangeText={setEditNickname}
               />
@@ -541,6 +700,10 @@ export default function AdminScreen() {
                 {GRADES.map(g => (
                   <Pressable
                     key={g}
+                    disabled={Boolean(busy)}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${g} 등급`}
+                    accessibilityState={{ selected: editGrade === g }}
                     onPress={() => setEditGrade(g)}
                     style={[
                       styles.gradeSelectChip,
@@ -562,12 +725,16 @@ export default function AdminScreen() {
 
             <View style={styles.modalButtons}>
               <Pressable
+                accessibilityRole="button"
+                disabled={Boolean(busy)}
                 style={[styles.modalBtn, styles.cancelBtn]}
-                onPress={() => setEditModalVisible(false)}
+                onPress={closeEdit}
               >
                 <Text style={styles.cancelBtnText}>취소</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="사용자 수정 저장하기"
                 style={[styles.modalBtn, styles.submitBtn, updating && styles.disabledBtn]}
                 onPress={handleUpdateUser}
                 disabled={updating}
