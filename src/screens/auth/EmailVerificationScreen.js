@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import WordmarkD from "../../../assets/images/wordmark-deco.svg";
 import AuthBackground from "../../components/auth/AuthBackground";
+import BackIcon from "../../components/BackIcon";
 import { AuthButton } from "../../components/auth/AuthButton";
 import { ErrorText } from "../../components/auth/ErrorText";
 import { FormField } from "../../components/auth/FormField";
@@ -195,7 +196,7 @@ export default function EmailVerification() {
         onPress={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOGIN))}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
-        <Text style={[styles.backButtonText, { color: palette.textPrimary }]}>←</Text>
+        <BackIcon />
       </TouchableOpacity>
       <View style={styles.logo_container}>
         <WordmarkD style={styles.logo} />

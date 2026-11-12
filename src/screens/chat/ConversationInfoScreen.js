@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import BackIcon from "../../components/BackIcon";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -54,7 +54,7 @@ export default function ConversationInfoScreen({ conversationId }) {
           onPress={() => router.back()}
           style={styles.backButton}
         >
-          <Ionicons name="chevron-back" size={28} color="#222222" />
+          <BackIcon />
         </Pressable>
         <Text style={styles.headerTitle}>대화 정보</Text>
         <View style={styles.backButton} />

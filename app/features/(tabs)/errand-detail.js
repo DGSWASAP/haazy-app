@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import BackIcon from "../../../src/components/BackIcon";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -123,7 +124,7 @@ export default function ErrandDetail() {
             onPress={back}
             style={styles.backButton}
           >
-            <Ionicons name="chevron-back" size={25} color="#45484D" />
+            <BackIcon />
           </Pressable>
           {item?.status ? (
             <View style={styles.statusBadge}>
