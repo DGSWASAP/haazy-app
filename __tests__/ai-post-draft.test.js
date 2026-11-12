@@ -9,7 +9,7 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
-async function mount() {
+async function mount(postType = "COMMUNITY") {
   let focused = true,
     listener,
     identity = 1;
@@ -27,6 +27,7 @@ async function mount() {
       StyleSheet: { create: x => x },
     },
     "expo-image-picker": { launchImageLibraryAsync: pick },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
     "expo-router": {
       useFocusEffect: callback =>
         React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
@@ -53,7 +54,7 @@ async function mount() {
     },
   });
   const Component = load("src/components/PhotoPostDraft.js").default;
-  let props = { title: "기존 제목", content: "기존 내용", postType: "COMMUNITY", onApply: apply },
+  let props = { title: "기존 제목", content: "기존 내용", postType, onApply: apply },
     tree;
   await act(async () => {
     tree = create(React.createElement(Component, props));
@@ -92,6 +93,28 @@ const select = "AI 초안 사진 선택",
   consent = "외부 AI 전송에 동의하고 초안 생성",
   apply = "검토한 초안을 제목·내용에 적용",
   cancel = "AI 초안 취소";
+test.each(["ERRAND", "LOST", "FOUND", "COMMUNITY"])(
+  "%s uses the camera picker and updates its count on selection and cancellation",
+  async postType => {
+    const h = await mount(postType);
+    const texts = () => h.tree.root.findAllByType("Text").map(node => node.props.children);
+    try {
+      expect(h.button(select).props.accessibilityRole).toBe("button");
+      expect(h.tree.root.findByType("Ionicons").props.name).toBe("camera");
+      expect(texts()).toContain("0/10");
+      expect(texts()).not.toContain("사진으로 AI 초안 만들기");
+      expect(texts()).not.toContain(select);
+      await h.press(select);
+      expect(texts()).toContain("1/10");
+      expect(h.generate).not.toHaveBeenCalled();
+      await h.press(cancel);
+      expect(texts()).toContain("0/10");
+      expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
 test("selection needs explicit external-transfer consent, review and explicit apply", async () => {
   const h = await mount();
   try {

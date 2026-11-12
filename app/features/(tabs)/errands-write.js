@@ -12,7 +12,6 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from "react-native";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import PhotoPostDraft from "../../../src/components/PhotoPostDraft";
@@ -45,8 +44,6 @@ export default function ErrandsWrite() {
 function ErrandForm({ id, userId }) {
   const router = useRouter();
   const editing = id !== undefined;
-  const { width } = useWindowDimensions();
-  const horizontalPadding = Math.min(24, Math.max(16, width * 0.055));
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [point, setPoint] = useState("");
@@ -159,7 +156,7 @@ function ErrandForm({ id, userId }) {
       <View style={form.safeArea}>
         {header}
         {loadError ? (
-          <Text accessibilityRole="alert" style={{ padding: horizontalPadding }}>
+          <Text accessibilityRole="alert" style={{ padding: 16 }}>
             {loadError}
           </Text>
         ) : (
@@ -177,31 +174,35 @@ function ErrandForm({ id, userId }) {
       >
         {header}
         <ScrollView
-          contentContainerStyle={[form.content, { paddingHorizontal: horizontalPadding }]}
+          style={form.scroll}
+          contentContainerStyle={form.content}
           keyboardShouldPersistTaps="handled"
           removeClippedSubviews={false}
           showsVerticalScrollIndicator={false}
         >
           {!editing ? (
-            <PhotoPostDraft
-              postType="ERRAND"
-              title={title}
-              content={description}
-              disabled={busy}
-              onApply={draft => {
-                setTitle(draft.title);
-                setDescription(draft.content);
-              }}
-            />
+            <View style={form.photoPicker}>
+              <PhotoPostDraft
+                postType="ERRAND"
+                title={title}
+                content={description}
+                disabled={busy}
+                onApply={draft => {
+                  setTitle(draft.title);
+                  setDescription(draft.content);
+                }}
+              />
+            </View>
           ) : null}
           <FormField label="제목">
             <TextInput
               allowFontScaling={false}
+              accessibilityLabel="제목"
               autoCorrect
               maxLength={100}
               onChangeText={setTitle}
               placeholder="제목을 입력해주세요."
-              placeholderTextColor="#7a7a7a"
+              placeholderTextColor="#aaa"
               style={form.input}
               value={title}
             />
@@ -209,31 +210,36 @@ function ErrandForm({ id, userId }) {
           <FormField label="자세한 설명">
             <TextInput
               allowFontScaling={false}
+              accessibilityLabel="자세한 설명"
               maxLength={2000}
               multiline
               onChangeText={setDescription}
               placeholder={
                 "사용자들에게 시킬 심부름 내용을 작성해주세요.\n(적절하지 않은 심부름은 게시가 제한될 수 있어요.)"
               }
-              placeholderTextColor="#7a7a7a"
+              placeholderTextColor="#aaa"
               style={[form.input, form.descriptionInput]}
               textAlignVertical="top"
               value={description}
             />
           </FormField>
-          <FormField label="포인트">
+          <FormField label="가격">
             <TextInput
               allowFontScaling={false}
+              accessibilityLabel="가격"
+              accessibilityHint="최대 100,000 포인트"
               keyboardType="number-pad"
               maxLength={6}
               onChangeText={updatePoint}
-              placeholder="포인트를 입력해주세요(최대 100,000 포인트)"
-              placeholderTextColor="#7a7a7a"
-              style={form.input}
+              placeholder="₩ 가격을 입력해주세요."
+              placeholderTextColor="#aaa"
+              style={[form.input, form.priceInput]}
               value={point}
             />
           </FormField>
           <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
             disabled={busy}
             onPress={submit}
             style={({ pressed }) => [form.submitButton, pressed && form.pressed]}
@@ -251,6 +257,7 @@ function ErrandForm({ id, userId }) {
 const form = StyleSheet.create({
   flex: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: "#fbfbfb" },
+  scroll: { backgroundColor: "#f2f2f2" },
   header: {
     alignItems: "center",
     flexDirection: "row",
@@ -273,32 +280,40 @@ const form = StyleSheet.create({
     textAlign: "center",
   },
   headerBalance: { width: 76 },
-  content: { flexGrow: 1, paddingTop: 20, paddingBottom: 36 },
-  field: { marginBottom: 26 },
-  label: { color: "#171717", fontSize: 16, fontWeight: "600", marginBottom: 11 },
+  content: { flexGrow: 1, paddingTop: 22, paddingBottom: 54, paddingHorizontal: 16 },
+  photoPicker: { marginHorizontal: 12 },
+  field: { marginBottom: 40 },
+  label: {
+    color: "#171717",
+    fontSize: 18,
+    fontWeight: "600",
+    marginBottom: 12,
+    marginHorizontal: 12,
+  },
   input: {
-    backgroundColor: "#fff",
-    borderRadius: 20,
+    backgroundColor: "#fafafa",
+    borderRadius: 24,
     color: "#222",
     elevation: 3,
-    fontSize: 16,
-    height: 58,
+    fontSize: 20,
+    height: 62,
     includeFontPadding: false,
-    paddingHorizontal: 20,
+    paddingHorizontal: 24,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.14,
     shadowRadius: 6,
   },
-  descriptionInput: { height: 132, lineHeight: 23, paddingTop: 17 },
+  descriptionInput: { height: 170, fontSize: 16, lineHeight: 21, paddingTop: 18 },
+  priceInput: { height: 58 },
   submitButton: {
     alignItems: "center",
-    backgroundColor: "#6699f6",
+    backgroundColor: "#6699ff",
     borderRadius: 28,
     elevation: 4,
     height: 56,
     justifyContent: "center",
-    marginHorizontal: 32,
+    marginHorizontal: 48,
     marginTop: 20,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 3 },

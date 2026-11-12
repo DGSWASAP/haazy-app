@@ -1,7 +1,8 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { launchImageLibraryAsync } from "expo-image-picker";
-import { Image, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { PrimaryButton } from "./PrimaryButton";
 import {
   draftErrorMessage,
@@ -127,16 +128,26 @@ export default function PhotoPostDraft({ postType, title, content, onApply, disa
   }
 
   return (
-    <View style={styles.card}>
-      <Text style={styles.heading}>사진으로 AI 초안 만들기</Text>
-      <Text style={styles.note}>JPEG·PNG, 최대 5MiB. 초안은 자동 게시되지 않습니다.</Text>
-      <PrimaryButton
-        title={image ? "AI 초안 사진 변경" : "AI 초안 사진 선택"}
+    <View style={styles.container}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={image ? "AI 초안 사진 변경" : "AI 초안 사진 선택"}
+        accessibilityHint="JPEG 또는 PNG 사진 한 장으로 AI 초안을 만듭니다. 최대 5MiB."
+        accessibilityState={{ disabled: disabled || busy }}
         onPress={selectPhoto}
         disabled={disabled || busy}
-      />
+        style={({ pressed }) => [
+          styles.photoButton,
+          (disabled || busy) && styles.disabled,
+          pressed && styles.pressed,
+        ]}
+      >
+        <Ionicons name="camera" size={40} color="#383838" />
+        <Text style={styles.photoCount}>{image ? "1/10" : "0/10"}</Text>
+      </Pressable>
       {image ? (
         <>
+          <Text style={styles.note}>JPEG·PNG, 최대 5MiB. 초안은 자동 게시되지 않습니다.</Text>
           <Image
             accessibilityLabel="AI에 보낼 사진"
             source={{ uri: image.uri }}
@@ -214,7 +225,21 @@ export default function PhotoPostDraft({ postType, title, content, onApply, disa
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: "#F2F6FF", padding: 16, borderRadius: 12, gap: 12, marginBottom: 20 },
+  container: { gap: 12, marginBottom: 20 },
+  photoButton: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: "#F8F8F8",
+    borderColor: "#999",
+    borderRadius: 18,
+    borderWidth: 1,
+    height: 80,
+    justifyContent: "center",
+    width: 80,
+  },
+  photoCount: { color: "#999", fontSize: 14, lineHeight: 18 },
+  disabled: { opacity: 0.5 },
+  pressed: { opacity: 0.75 },
   heading: { fontSize: 16, fontWeight: "600", color: "#202124" },
   note: { fontSize: 14, lineHeight: 21, color: "#404958" },
   input: { backgroundColor: "#fff", color: "#202124", padding: 12, borderRadius: 8, minHeight: 64 },
