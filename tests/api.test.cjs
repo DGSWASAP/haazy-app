@@ -192,6 +192,13 @@ const cases = [
     { accessToken: "token", expiresIn: 3600 },
   ],
   ["GET", "/auth/user/google-config", () => auth.getGoogleConfig(), { clientId: "client" }],
+  [
+    "POST",
+    "/api/users/me/social/google",
+    () => auth.linkGoogleAccount({ currentPassword: "Password1!", googleIdToken: "google-token" }),
+    null,
+    204,
+  ],
   ["GET", "/community/posts", () => community.listPosts(), [post]],
   [
     "POST",
@@ -258,13 +265,18 @@ const cases = [
   ["POST", "/api/errands", () => errands.createErrand(errand), 1],
   ["PATCH", "/api/errands/{errandId}", () => errands.updateErrand(1, errand), null],
   ["DELETE", "/api/errands/{errandId}", () => errands.deleteErrand(1), null],
-  ["POST", "/auth/admin/users", () => admin.createUser(user), { id: 1 }, 201],
-  ["GET", "/auth/admin/users/{email}", () => admin.getUser("user+test@example.com"), { id: 1 }],
+  ["POST", "/auth/admin/users", () => admin.createUser(user), profile, 201],
+  [
+    "GET",
+    "/auth/admin/users/{email}",
+    () => admin.getUser("user+test@example.com"),
+    { ...profile, email: "user+test@example.com" },
+  ],
   [
     "PATCH",
     "/auth/admin/users/{email}",
     () => admin.updateUser("user@example.com", { nickname: "New" }),
-    { id: 1 },
+    { ...profile, nickname: "New" },
   ],
   ["DELETE", "/auth/admin/users/{email}", () => admin.deleteUser("user@example.com"), null, 204],
   ["GET", "/api/users/me", () => mypage.getMyProfile(), profile],
@@ -394,7 +406,6 @@ test("implemented APIs match deployed methods, authentication and request fields
   // 서버에만 있는 기능은 docs/api-integration.md에 기록하며 새 operation은 명시적으로 검토한다.
   assert.deepEqual(expected.filter(operation => !covered.has(operation)).sort(), [
     "POST /api/ai/post-drafts",
-    "POST /api/users/me/social/google",
   ]);
   const query = new URL(h.calls.find(c => c.url.includes("keyword=")).url);
   assert.equal(query.searchParams.get("keyword"), "학교 & coffee");

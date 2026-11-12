@@ -21,6 +21,8 @@ const deferred = () => {
 
 async function screen(check) {
   const requests = [];
+  const refreshProfile = jest.fn(async () => {});
+  let balance = null;
   let owner = 1,
     focused = true;
   const load = createLoader({
@@ -55,7 +57,8 @@ async function screen(check) {
     "@/providers/CurrentUserProvider": {
       useCurrentUser: () => ({
         profile: { id: owner },
-        stats: { points: null },
+        stats: { points: balance },
+        refreshProfile,
         previewPointsDelta: 0,
         updatePreviewPoints: jest.fn(),
       }),
@@ -76,6 +79,11 @@ async function screen(check) {
     });
     await check({
       requests,
+      refreshProfile,
+      setBalance: async value => {
+        balance = value;
+        await act(async () => tree.update(React.createElement(MyPoint)));
+      },
       root: () => tree.root,
       list: () => tree.root.findByType("FlatList"),
       setFocused: async value => {
@@ -160,4 +168,18 @@ test("refocus_replaces_previous_pages_and_ignores_late_blurred_response", () =>
     await act(async () => requests[2].resolve({ content: [tx(3)], number: 0, totalPages: 1 }));
     await act(async () => requests[1].resolve({ content: [tx(2)], number: 1, totalPages: 2 }));
     expect(list().props.data.map(x => x.id)).toEqual(["3"]);
+  }));
+
+test("point screen refreshes authoritative balance on focus and renders zero without combining preview data", () =>
+  screen(async ({ root, refreshProfile, setFocused, setBalance }) => {
+    expect(refreshProfile).toHaveBeenCalledTimes(1);
+    await setBalance(0);
+    expect(
+      root()
+        .findAllByType("Text")
+        .some(node => [node.props.children].flat().includes("0"))
+    ).toBe(true);
+    await setFocused(false);
+    await setFocused(true);
+    expect(refreshProfile).toHaveBeenCalledTimes(2);
   }));

@@ -306,6 +306,12 @@ export default function MyConfig() {
             }}
           />
           <Shift
+            icon={<Ionicons name="link-outline" size={22} color={PALETTE.black} />}
+            title="Google 계정 연결"
+            subtitle="같은 이메일의 Google 계정으로 로그인하기"
+            onPress={() => router.push(ROUTES.GOOGLE_LINK)}
+          />
+          <Shift
             icon={<Ionicons name="log-out-outline" size={22} color="#FF4D4F" />}
             title="로그아웃"
             destructive

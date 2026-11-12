@@ -261,3 +261,31 @@ test("password_change_validates_published_policy_and_utf8_bytes_before_http", as
     { method: "PATCH", body: fields },
   ]);
 });
+
+test.each([0, 3800, -5])(
+  "profile preserves server pointBalance exactly (%s)",
+  async pointBalance => {
+    const profile = { id: 1, email: "fixture@dgsw.hs.kr", nickname: "별명", pointBalance };
+    const api = createLoader({ "./api": { request: async () => profile } })(
+      "src/services/api/mypageApi.js"
+    );
+    expect((await api.getMyProfile()).pointBalance).toBe(pointBalance);
+    expect((await api.updateProfile({ nickname: "별명" })).pointBalance).toBe(pointBalance);
+  }
+);
+test.each(["100", NaN, Infinity, 1.2, Number.MAX_SAFE_INTEGER + 1])(
+  "invalid server balance is rejected (%s)",
+  async pointBalance => {
+    const api = createLoader({
+      "./api": {
+        request: async () => ({
+          id: 1,
+          email: "fixture@dgsw.hs.kr",
+          nickname: "별명",
+          pointBalance,
+        }),
+      },
+    })("src/services/api/mypageApi.js");
+    await expect(api.getMyProfile()).rejects.toThrow();
+  }
+);

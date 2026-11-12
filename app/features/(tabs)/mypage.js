@@ -4,7 +4,8 @@ import { IMAGES } from "@constants/images";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -17,7 +18,7 @@ export default function MyPage({
 }) {
   const router = useRouter();
 
-  const { profile, stats, error, refreshProfile } = useCurrentUser();
+  const { status, profile, stats, error, refreshProfile } = useCurrentUser();
 
   const handleMyPosts = onPressMyPosts || (() => router.push(ROUTES.MYPOST));
   const handleMyApplications = onPressMyApplications || (() => router.push(ROUTES.MYERRAND));
@@ -25,6 +26,12 @@ export default function MyPage({
   const handleSettings = onPressSettings || (() => router.push(ROUTES.MYCONFIG));
 
   const profileImageSource = avatarSource || IMAGES.PROFILE_DEFAULT;
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshProfile();
+    }, [refreshProfile])
+  );
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
@@ -118,6 +125,14 @@ export default function MyPage({
             description="알림, 보안 및 계정 관리"
             onPress={handleSettings}
           />
+          {status === "authenticated" && profile?.grade === "ADMIN" ? (
+            <MenuCard
+              icon={<Ionicons name="people-outline" size={24} color="#111111" />}
+              title="회원 관리"
+              description="관리자 전용 사용자 조회 및 계정 관리"
+              onPress={() => router.push(ROUTES.ADMIN)}
+            />
+          ) : null}
         </View>
       </ScrollView>
     </SafeAreaView>
