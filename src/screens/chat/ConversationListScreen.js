@@ -79,7 +79,10 @@ export default function ConversationListScreen({ onSelectConversation }) {
       )
     : conversations;
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView
+      edges={{ top: "off", right: "additive", bottom: "additive", left: "additive" }}
+      style={styles.safeArea}
+    >
       <StatusBar style="dark" backgroundColor={SCREEN_BACKGROUND} translucent={false} />
       <View style={styles.backdrop}>
         <View style={styles.content}>
