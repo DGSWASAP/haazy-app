@@ -371,3 +371,41 @@ test("mounted_callers_old_token_follows_only_rotations_of_the_same_login", async
   assert.equal(h.calls.length, callsBefore);
   await h.session.clearSession();
 });
+
+for (const code of ["INVALID_CREDENTIALS", "INVALID_GOOGLE_TOKEN"]) {
+  test(`Google linking ${code} is a business error and preserves the authenticated session`, async () => {
+    const h = await mobileHarness(async () => reply(401, { code, message: "연결 인증 실패" }));
+    await assert.rejects(
+      h.request("/api/users/me/social/google", "original", {
+        method: "POST",
+        body: { currentPassword: "wrong", googleIdToken: "google-token" },
+      }),
+      error => error.status === 401 && error.data.code === code
+    );
+    assert.equal(h.calls.length, 1, "No token refresh or retry of a credential failure");
+    assert.equal((await h.session.getSession()).accessToken, "original");
+    await h.session.clearSession();
+  });
+}
+
+for (const code of ["INVALID_CREDENTIALS", "INVALID_GOOGLE_TOKEN"]) {
+  test(`Google linking ${code} after token refresh preserves the rotated session`, async () => {
+    const h = await mobileHarness(async (url, options) => {
+      if (url.endsWith("/refresh"))
+        return reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 });
+      return options.headers.Authorization === "Bearer original"
+        ? reply(401, { code: "UNAUTHORIZED" })
+        : reply(401, { code, message: "연결 인증 실패" });
+    });
+    await assert.rejects(
+      h.request("/api/users/me/social/google", "original", {
+        method: "POST",
+        body: { currentPassword: "wrong", googleIdToken: "token" },
+      }),
+      error => error.data.code === code
+    );
+    assert.equal(h.calls.length, 3);
+    assert.equal((await h.session.getSession()).accessToken, "rotated");
+    await h.session.clearSession();
+  });
+}
