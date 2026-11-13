@@ -80,6 +80,10 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
       focused = false;
       await act(async () => tree.update(React.createElement(Screen, props)));
     },
+    async refocus() {
+      focused = true;
+      await act(async () => tree.update(React.createElement(Screen, props)));
+    },
     async switchAccount() {
       session = { identityRevision: 2, accessToken: "other-token" };
       await act(async () =>
@@ -210,6 +214,185 @@ test("creation_failure_preserves_both_fields_for_retry", async () => {
     await h.dispose();
   }
 });
+
+test("creation_locks_every_form_closing_control_until_server_success", async () => {
+  const request = deferred(),
+    select = jest.fn();
+  let signal;
+  const createChatRoom = jest.fn((_, __, requestSignal) => {
+    signal = requestSignal;
+    return request.promise;
+  });
+  const h = await mount({
+    file: "ConversationListScreen",
+    api: { createChatRoom },
+    props: { onSelectConversation: select },
+  });
+  try {
+    await act(async () => h.byLabel("새 채팅방 만들기").props.onPress());
+    await h.input("채팅방 이름", "과제 모임");
+    await h.input("참여자 이메일", "friend@dgsw.hs.kr");
+    const controls = ["채팅방 만들기 닫기", "전체 메시지 보기", "설정"];
+    const staleHandlers = controls.map(label => h.byLabel(label).props.onPress);
+    let sending;
+    await act(async () => {
+      sending = h.submit();
+      staleHandlers.forEach(handler => handler());
+    });
+    for (const label of controls) expect(h.byLabel(label).props.disabled).toBe(true);
+    expect(signal.aborted).toBe(false);
+    expect(createChatRoom).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      request.resolve(room);
+      await sending;
+    });
+    expect(select).toHaveBeenCalledWith(room);
+    expect(h.byLabel("새 채팅방 만들기").props.disabled).toBe(false);
+  } finally {
+    request.resolve(room);
+    await h.dispose();
+  }
+});
+
+test("known_creation_rejection_unlocks_controls_and_preserves_the_draft", async () => {
+  const h = await mount({
+    file: "ConversationListScreen",
+    api: {
+      createChatRoom: async () => {
+        throw Object.assign(new Error("등록된 회원을 찾을 수 없습니다."), { status: 404 });
+      },
+    },
+  });
+  try {
+    await act(async () => h.byLabel("새 채팅방 만들기").props.onPress());
+    await h.input("채팅방 이름", "  과제 모임  ");
+    await h.input("참여자 이메일", " friend@dgsw.hs.kr ");
+    await act(async () => h.submit());
+    expect(h.byLabel("채팅방 만들기 닫기").props.disabled).toBe(false);
+    expect(h.byLabel("채팅방 이름").props.value).toBe("  과제 모임  ");
+    expect(h.byLabel("참여자 이메일").props.value).toBe(" friend@dgsw.hs.kr ");
+    expect(h.byLabel("채팅방 만들기").props.disabled).toBe(false);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("uncertain_creation_requires_a_fresh_list_and_never_automatically_posts_again", async () => {
+  const oldList = deferred(),
+    reviewList = deferred();
+  const fetchConversations = jest
+    .fn()
+    .mockImplementationOnce(() => oldList.promise)
+    .mockImplementationOnce(() => reviewList.promise);
+  const createChatRoom = jest.fn(async () => {
+    throw new Error("요청 시간이 초과되었습니다.");
+  });
+  const select = jest.fn();
+  const h = await mount({
+    file: "ConversationListScreen",
+    api: { fetchConversations, createChatRoom },
+    props: { onSelectConversation: select },
+  });
+  try {
+    await act(async () => h.byLabel("새 채팅방 만들기").props.onPress());
+    await h.input("채팅방 이름", "과제 모임");
+    await h.input("참여자 이메일", "friend@dgsw.hs.kr");
+    await h.input("대화 검색", "없는 방");
+    await act(async () => h.submit());
+    expect(h.byLabel("채팅방 이름").props.value).toBe("과제 모임");
+    await act(async () => h.byLabel("채팅방 만들기 닫기").props.onPress());
+    await act(async () => h.byLabel("새 채팅방 만들기").props.onPress());
+    let reviewing;
+    await act(async () => {
+      reviewing = h.byLabel("방 목록 확인").props.onPress();
+    });
+    expect(fetchConversations).toHaveBeenCalledTimes(2);
+    expect(fetchConversations.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(createChatRoom).toHaveBeenCalledTimes(1);
+    expect(h.byLabel("채팅방 만들기 닫기").props.disabled).toBe(true);
+    await act(async () => {
+      reviewList.resolve([room]);
+      await reviewing;
+      oldList.resolve([]);
+    });
+    expect(h.tree.root.findByType("FlatList").props.data).toEqual([room]);
+    expect(h.byLabel("대화 검색").props.value).toBe("");
+    expect(select).not.toHaveBeenCalled();
+    expect(createChatRoom).toHaveBeenCalledTimes(1);
+  } finally {
+    oldList.resolve([]);
+    reviewList.resolve([room]);
+    await h.dispose();
+  }
+});
+
+test("interrupted_creation_requires_list_review_after_returning_to_the_screen", async () => {
+  const request = deferred();
+  const createChatRoom = jest.fn(() => request.promise);
+  const fetchConversations = jest.fn(async () => [room]);
+  const select = jest.fn();
+  const h = await mount({
+    file: "ConversationListScreen",
+    api: { createChatRoom, fetchConversations },
+    props: { onSelectConversation: select },
+  });
+  try {
+    await act(async () => h.byLabel("새 채팅방 만들기").props.onPress());
+    await h.input("채팅방 이름", "과제 모임");
+    await h.input("참여자 이메일", "friend@dgsw.hs.kr");
+    let sending;
+    await act(async () => {
+      sending = h.submit();
+    });
+    await h.blur();
+    expect(createChatRoom.mock.calls[0][2].aborted).toBe(true);
+    await act(async () => {
+      request.resolve(room);
+      await sending;
+    });
+    await h.refocus();
+    await act(async () => h.byLabel("방 목록 확인").props.onPress());
+    expect(createChatRoom).toHaveBeenCalledTimes(1);
+    expect(select).not.toHaveBeenCalled();
+    expect(h.tree.root.findByType("FlatList").props.data).toEqual([room]);
+  } finally {
+    request.resolve(room);
+    await h.dispose();
+  }
+});
+
+test.each([500, 408])(
+  "failed_list_review_keeps_creation_blocked_until_list_refresh_succeeds_after_%s",
+  async status => {
+    const fetchConversations = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("목록 연결 실패"))
+      .mockResolvedValueOnce([room]);
+    const createChatRoom = jest.fn(async () => {
+      throw Object.assign(new Error("서버 오류"), { status });
+    });
+    const h = await mount({
+      file: "ConversationListScreen",
+      api: { fetchConversations, createChatRoom },
+    });
+    try {
+      await act(async () => h.byLabel("새 채팅방 만들기").props.onPress());
+      await h.input("채팅방 이름", "과제 모임");
+      await h.input("참여자 이메일", "friend@dgsw.hs.kr");
+      await act(async () => h.submit());
+      await act(async () => h.byLabel("방 목록 확인").props.onPress());
+      expect(h.byLabel("방 목록 확인").props.disabled).toBe(false);
+      expect(h.byLabel("채팅방 이름").props.value).toBe("과제 모임");
+      expect(createChatRoom).toHaveBeenCalledTimes(1);
+      await act(async () => h.byLabel("방 목록 확인").props.onPress());
+      expect(h.tree.root.findByType("FlatList").props.data).toEqual([room]);
+      expect(createChatRoom).toHaveBeenCalledTimes(1);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
 
 test("list_creation_selects_server_room_and_information_renders_updated_email_list", async () => {
   const select = jest.fn();
