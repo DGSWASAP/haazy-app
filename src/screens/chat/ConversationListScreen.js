@@ -32,21 +32,33 @@ export default function ConversationListScreen({ onSelectConversation }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [showRoomSettings, setShowRoomSettings] = useState(false);
+  const [isCreatingRoom, setIsCreatingRoom] = useState(false);
+  const [requiresListReview, setRequiresListReview] = useState(false);
+  const creationPending = useRef(false);
   const active = useRef(false);
   const pending = useRef(null);
 
-  const loadConversations = useCallback(async ({ showLoader = false } = {}) => {
-    if (!active.current || pending.current) return;
+  const onCreationPendingChange = useCallback(value => {
+    creationPending.current = value;
+    setIsCreatingRoom(value);
+  }, []);
+  const onCreationUncertain = useCallback(() => setRequiresListReview(true), []);
+
+  const loadConversations = useCallback(async ({ showLoader = false, force = false } = {}) => {
+    if (!active.current || (pending.current && !force)) return false;
+    if (force) pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     if (showLoader) setIsLoading(true);
     try {
       const data = await fetchConversations({ signal: controller.signal });
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return false;
       setConversations(data);
       setError(null);
+      return true;
     } catch (error) {
       if (!controller.signal.aborted) setError(error.message);
+      return false;
     } finally {
       if (pending.current === controller && !controller.signal.aborted) {
         pending.current = null;
@@ -54,6 +66,15 @@ export default function ConversationListScreen({ onSelectConversation }) {
       }
     }
   }, []);
+
+  const reviewRooms = useCallback(async () => {
+    if (!(await loadConversations({ showLoader: true, force: true })) || !active.current)
+      return false;
+    setSearchQuery("");
+    setRequiresListReview(false);
+    setCreating(false);
+    return true;
+  }, [loadConversations]);
 
   useForegroundEffect(
     useCallback(() => {
@@ -98,13 +119,18 @@ export default function ConversationListScreen({ onSelectConversation }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="설정"
+              disabled={isCreatingRoom}
               accessibilityHint="채팅방별 설정 버튼을 표시하거나 숨깁니다"
-              accessibilityState={{ expanded: showRoomSettings }}
+              accessibilityState={{ expanded: showRoomSettings, disabled: isCreatingRoom }}
               onPress={() => {
+                if (creationPending.current) return;
                 setCreating(false);
                 setShowRoomSettings(value => !value);
               }}
-              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.iconButton,
+                (pressed || isCreatingRoom) && styles.pressed,
+              ]}
             >
               <Ionicons name="settings-sharp" size={23} color="#484848" />
             </Pressable>
@@ -138,9 +164,15 @@ export default function ConversationListScreen({ onSelectConversation }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={creating ? "채팅방 만들기 닫기" : "새 채팅방 만들기"}
-              accessibilityState={{ expanded: creating }}
-              onPress={() => setCreating(value => !value)}
-              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+              disabled={isCreatingRoom}
+              accessibilityState={{ expanded: creating, disabled: isCreatingRoom }}
+              onPress={() => {
+                if (!creationPending.current) setCreating(value => !value);
+              }}
+              style={({ pressed }) => [
+                styles.iconButton,
+                (pressed || isCreatingRoom) && styles.pressed,
+              ]}
             >
               <Ionicons
                 name={creating ? "close-outline" : "add-outline"}
@@ -151,13 +183,19 @@ export default function ConversationListScreen({ onSelectConversation }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="전체 메시지 보기"
+              disabled={isCreatingRoom}
+              accessibilityState={{ disabled: isCreatingRoom }}
               onPress={() => {
+                if (creationPending.current) return;
                 setSearchQuery("");
                 setCreating(false);
                 listRef.current?.scrollToOffset({ offset: 0, animated: true });
                 loadConversations();
               }}
-              style={({ pressed }) => [styles.showAll, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.showAll,
+                (pressed || isCreatingRoom) && styles.pressed,
+              ]}
             >
               <Text style={styles.showAllLabel}>전체</Text>
               <Ionicons name="chevron-forward" size={20} color="#555555" />
@@ -170,6 +208,10 @@ export default function ConversationListScreen({ onSelectConversation }) {
               contentContainerStyle={styles.form}
             >
               <ChatManagementForm
+                onPendingChange={onCreationPendingChange}
+                onUncertainResult={onCreationUncertain}
+                requiresListReview={requiresListReview}
+                onReviewRooms={reviewRooms}
                 onSuccess={room => {
                   setCreating(false);
                   setConversations(previous => [
