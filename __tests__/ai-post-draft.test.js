@@ -136,6 +136,34 @@ test("selection needs explicit external-transfer consent, review and explicit ap
     await h.dispose();
   }
 });
+test("cancelling an AI draft clears the previous photo description before another request", async () => {
+  const h = await mount();
+  try {
+    await h.press(select);
+    await act(async () =>
+      h.tree.root
+        .findByProps({ accessibilityLabel: "AI 추가 설명" })
+        .props.onChangeText("이전 사진 설명")
+    );
+    await h.press(cancel);
+    h.pick.mockResolvedValueOnce({
+      canceled: false,
+      assets: [{ uri: "file:///next.png", mimeType: "image/png", fileSize: 100 }],
+    });
+    await h.press(select);
+    await h.press(consent);
+    expect(h.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ uri: "file:///next.png" }),
+      "COMMUNITY",
+      "",
+      "fixture-token",
+      expect.any(AbortSignal)
+    );
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("cancelled selection and failed generation preserve existing editor text", async () => {
   const h = await mount();
   try {
