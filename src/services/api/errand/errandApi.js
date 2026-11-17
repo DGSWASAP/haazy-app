@@ -253,3 +253,46 @@ export async function respondToErrandAction(errandId, actionId, { decision, reas
     })
   );
 }
+
+function normalizeOpinion(opinion) {
+  if (!opinion || !/^[1-9]\d*$/.test(String(opinion.id)) || typeof opinion.content !== "string")
+    throw new Error("검토 의견 정보가 올바르지 않습니다.");
+  return { ...opinion, id: String(opinion.id) };
+}
+export async function listErrandActionOpinions(
+  errandId,
+  actionId,
+  { page = 0, size = 50 } = {},
+  token,
+  signal
+) {
+  const response = await request(
+    `/api/errands/${pathId(errandId)}/actions/${pathId(actionId)}/opinions`,
+    token,
+    { query: { page, size }, signal }
+  );
+  if (!Array.isArray(response?.content) || !Number.isInteger(response.totalPages))
+    throw new Error("검토 의견 목록 응답이 올바르지 않습니다.");
+  return {
+    ...response,
+    content: response.content.map(normalizeOpinion),
+    page: Number.isInteger(response.page) ? response.page : page,
+  };
+}
+export async function submitErrandActionOpinion(
+  errandId,
+  actionId,
+  { requestId, content } = {},
+  token
+) {
+  const body = {
+    requestId: requestKey(requestId),
+    content: text(content, { max: 2000, required: true, label: "검토 의견" }),
+  };
+  return normalizeOpinion(
+    await request(`/api/errands/${pathId(errandId)}/actions/${pathId(actionId)}/opinions`, token, {
+      method: "POST",
+      body,
+    })
+  );
+}

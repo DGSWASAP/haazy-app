@@ -194,3 +194,35 @@ test("optional_texts_are_omitted_when_blank", async () => {
   assert.equal(calls[1].body.reason, undefined);
   assert.equal(calls[2].body.reason, "아직 안 받았어요");
 });
+
+test("review_opinions_use_documented_contract_and_require_content", async () => {
+  const opinion = { id: 4, actionId: 3, authorId: 1, content: "사진 보냈어요" };
+  const { api, calls } = harness(path =>
+    calls.at(-1)?.method === "POST" ? opinion : { content: [opinion], page: 0, totalPages: 1 }
+  );
+  const page = await api.listErrandActionOpinions(15, 3, {}, "token");
+  const saved = await api.submitErrandActionOpinion(
+    15,
+    3,
+    { requestId, content: " 사진 보냈어요 " },
+    "token"
+  );
+  const path = "/api/errands/{id}/actions/{actionId}/opinions";
+  operation(path, "get");
+  assert.equal(calls[0].path, "/api/errands/15/actions/3/opinions");
+  assert.equal(calls[1].method, "POST");
+  assertBodyMatches(calls[1].body, requestSchema(path, "post"));
+  assert.equal(calls[1].body.content, "사진 보냈어요");
+  assert.equal(page.content[0].id, "4");
+  assert.equal(saved.id, "4");
+
+  const before = calls.length;
+  await assert.rejects(() =>
+    api.submitErrandActionOpinion(15, 3, { requestId, content: " " }, "t")
+  );
+  await assert.rejects(() =>
+    api.submitErrandActionOpinion(15, 3, { requestId, content: "가".repeat(2001) }, "t")
+  );
+  await assert.rejects(() => api.submitErrandActionOpinion(15, 3, { content: "의견" }, "t"));
+  assert.equal(calls.length, before);
+});
