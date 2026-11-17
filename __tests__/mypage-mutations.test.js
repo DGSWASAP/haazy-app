@@ -63,33 +63,40 @@ function screenLoader(apiMocks, { token = "token-a", platform = "ios", confirm }
   };
 }
 
-async function mountProfileEditor(updateProfile, profileOverride = {}) {
+async function mountProfileEditor(updateProfile, profileOverride = {}, options = {}) {
   const profile = {
     id: 1,
     name: "테스트 사용자",
     nickname: "원래별명",
+    introduction: "기존 소개",
+    avatarId: "heart",
     email: "student@school.example",
     ...profileOverride,
   };
-  const harness = screenLoader({
-    "@/providers/CurrentUserProvider": {
-      useCurrentUser: () => ({
-        profile,
-        saveProfile: changes => updateProfile(changes, "token-a"),
-      }),
+  const harness = screenLoader(
+    {
+      "@/providers/CurrentUserProvider": {
+        useCurrentUser: () => ({
+          profile,
+          saveProfile: changes => updateProfile(changes, "token-a"),
+        }),
+      },
+      "@services/api/mypageApi": {
+        getMyProfile: async () => ({
+          id: 1,
+          name: "테스트 사용자",
+          nickname: "원래별명",
+          introduction: "기존 소개",
+          avatarId: "heart",
+          email: "student@school.example",
+          grade: null,
+          createdAt: "2026-11-07T00:00:00Z",
+        }),
+        updateProfile,
+      },
     },
-    "@services/api/mypageApi": {
-      getMyProfile: async () => ({
-        id: 1,
-        name: "테스트 사용자",
-        nickname: "원래별명",
-        email: "student@school.example",
-        grade: null,
-        createdAt: "2026-11-07T00:00:00Z",
-      }),
-      updateProfile,
-    },
-  });
+    options
+  );
   const ProfileEdit = harness.load("app/features/mypage/profile-edit.js").default;
   let renderer;
   await act(async () => {
@@ -115,7 +122,10 @@ test("profile_nickname_save_uses_shared_identity_without_validating_hidden_name"
     renderer.root.findByProps({ placeholder: "닉네임 입력" }).props.onChangeText("새별명")
   );
   await act(async () => saveButton(renderer).props.onPress());
-  expect(updateProfile).toHaveBeenCalledWith({ nickname: "새별명" }, "token-a");
+  expect(updateProfile).toHaveBeenCalledWith(
+    { nickname: "새별명", avatarId: "heart", introduction: "기존 소개" },
+    "token-a"
+  );
 });
 
 const saveButton = renderer => renderer.root.findByProps({ accessibilityLabel: "프로필 저장하기" });
@@ -450,4 +460,48 @@ test.each(["ios", "web"])("post_delete_cancelled_does_not_request (%s)", async p
   });
   expect(deletePost).not.toHaveBeenCalled();
   expect(postIds(renderer)).toEqual(["post-1", "post-2"]);
+});
+
+test("profile_avatar_and_introduction_clear_are_saved_and_failure_retains_draft", async () => {
+  const updateProfile = jest.fn(async () => {
+    throw new Error("offline");
+  });
+  const { renderer } = await mountProfileEditor(updateProfile);
+  const bio = () => renderer.root.findByProps({ accessibilityLabel: "자기소개" });
+  expect(bio().props.maxLength).toBe(500);
+  expect(bio().props.editable).toBe(true);
+  await act(async () => {
+    renderer.root.findByProps({ accessibilityLabel: "캐릭터 클로버" }).props.onPress();
+    bio().props.onChangeText("");
+  });
+  await act(async () => saveButton(renderer).props.onPress());
+  expect(updateProfile).toHaveBeenCalledWith(
+    { nickname: "원래별명", avatarId: "clover", introduction: "" },
+    "token-a"
+  );
+  expect(bio().props.value).toBe("");
+  expect(
+    renderer.root.findByProps({ accessibilityLabel: "캐릭터 클로버" }).props.accessibilityState
+      .selected
+  ).toBe(true);
+});
+
+test("web_profile_save_displays_success_and_failure_without_native_alert_support", async () => {
+  let fail = false;
+  const h = await mountProfileEditor(
+    async () => {
+      if (fail) throw new Error("offline");
+    },
+    {},
+    { platform: "web" }
+  );
+  await act(async () => saveButton(h.renderer).props.onPress());
+  expect(h.renderer.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+    "프로필이 변경되었습니다."
+  );
+  fail = true;
+  await act(async () => saveButton(h.renderer).props.onPress());
+  expect(h.renderer.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+    "프로필 저장에 실패했습니다. 다시 시도해주세요."
+  );
 });
