@@ -4,7 +4,6 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -14,6 +13,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { getErrandStatusLabel } from "../../../src/constants/errands";
+import { ErrandActions, ErrandApplicants } from "@components/errand/ErrandWorkflow";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { ROUTES } from "../../../src/routes/routes";
 import { deleteErrand, getErrand, getErrandRole } from "../../../src/services/api/errand/errandApi";
@@ -80,9 +80,9 @@ export default function ErrandDetail() {
   );
 
   const image = getImage(item);
-  const own = getErrandRole(item || {}, profile?.id) === "requested";
+  const role = getErrandRole(item || {}, profile?.id);
+  const own = role === "requested";
   const canManage = own && item.status === "MATCHING";
-  const unavailable = item?.status !== "MATCHING" || own;
 
   function back() {
     if (router.canGoBack()) router.back();
@@ -192,6 +192,9 @@ export default function ErrandDetail() {
                 </View>
                 <Text style={styles.mapCaption}>위치 정보 제공 준비 중</Text>
               </View>
+              {canManage ? (
+                <ErrandApplicants key={item.id} errandId={item.id} onChanged={load} />
+              ) : null}
             </>
           ) : null}
         </View>
@@ -230,25 +233,16 @@ export default function ErrandDetail() {
               </Pressable>
             </View>
           </>
+        ) : item ? (
+          <ErrandActions key={item.id} item={item} role={role} onChanged={load} />
         ) : (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="심부름 도움 신청"
-            disabled={loading || !item || unavailable}
-            onPress={() => Alert.alert("도움 신청", "도움 신청 기능은 아직 연결되지 않았어요.")}
-            style={({ pressed }) => [
-              styles.helpButton,
-              (loading || !item || unavailable) && styles.helpButtonDisabled,
-              pressed && styles.helpButtonPressed,
-            ]}
+            disabled
+            style={[styles.helpButton, styles.helpButtonDisabled]}
           >
-            <Text style={styles.helpButtonText}>
-              {own
-                ? "내가 요청한 심부름"
-                : unavailable
-                  ? getErrandStatusLabel(item?.status)
-                  : "내가 도와주기"}
-            </Text>
+            <Text style={styles.helpButtonText}>{loading ? "불러오는 중…" : "내가 도와주기"}</Text>
           </Pressable>
         )}
       </View>
@@ -383,6 +377,5 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   helpButtonDisabled: { backgroundColor: "#AEBED9" },
-  helpButtonPressed: { opacity: 0.86 },
   helpButtonText: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
 });

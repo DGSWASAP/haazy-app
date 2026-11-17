@@ -1,0 +1,492 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { getErrandStatusLabel } from "@constants/errands";
+import {
+  applyToErrand,
+  getErrandWorkflow,
+  listErrandApplications,
+  listMyErrandApplications,
+  requestErrandCancellation,
+  requestErrandCompletion,
+  respondToErrandAction,
+  selectErrandApplication,
+  withdrawErrandApplication,
+} from "@services/api/errand/errandApi";
+import { createRequestId } from "@services/requestId";
+import { getAccessToken } from "@services/session";
+
+const WORKFLOW_LABELS = {
+  MATCHING: "모집 중이에요",
+  IN_PROGRESS: "심부름이 진행 중이에요",
+  COMPLETION_PENDING: "완료 확인을 기다리고 있어요",
+  CANCELLATION_PENDING: "취소 합의를 기다리고 있어요",
+  UNDER_REVIEW: "운영자가 검토하고 있어요",
+  COMPLETED: "완료된 심부름이에요",
+  CANCELLED: "취소된 심부름이에요",
+};
+
+/**
+ * 같은 동작의 재시도에는 같은 requestId를 보내고, 성공한 뒤에만 새 ID를 만든다.
+ * 동시에 하나의 요청만 보내도록 막는다.
+ */
+function useAction(onDone) {
+  const keys = useRef({});
+  const running = useRef(false);
+  const alive = useRef(true);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const run = useCallback(
+    async (name, task) => {
+      if (running.current) return;
+      running.current = true;
+      setBusy(name);
+      setError("");
+      keys.current[name] ??= createRequestId();
+      try {
+        const result = await task(keys.current[name], await getAccessToken());
+        delete keys.current[name];
+        if (alive.current) await onDone?.(result);
+      } catch (actionError) {
+        if (alive.current) setError(actionError?.message || "요청을 처리하지 못했어요.");
+      } finally {
+        running.current = false;
+        if (alive.current) setBusy(null);
+      }
+    },
+    [onDone]
+  );
+  return { run, busy, error };
+}
+
+/** 모집 중인 내 심부름의 신청자 목록과 수행자 선정. */
+export function ErrandApplicants({ errandId, onChanged }) {
+  const [state, setState] = useState({ loading: true, error: "", applicants: [] });
+  const [confirmId, setConfirmId] = useState(null);
+  const { run, busy, error } = useAction(onChanged);
+
+  const load = useCallback(
+    async signal => {
+      setState(previous => ({ ...previous, loading: true, error: "" }));
+      try {
+        const page = await listErrandApplications(
+          errandId,
+          { page: 0, size: 50 },
+          await getAccessToken(),
+          signal
+        );
+        if (!signal.aborted)
+          setState({
+            loading: false,
+            error: "",
+            applicants: page.content.filter(application => application.status === "APPLIED"),
+          });
+      } catch (loadError) {
+        if (!signal.aborted)
+          setState({
+            loading: false,
+            error: loadError?.message || "신청자를 불러오지 못했어요.",
+            applicants: [],
+          });
+      }
+    },
+    [errandId]
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>신청자</Text>
+      {state.loading ? (
+        <ActivityIndicator color="#6395F8" accessibilityLabel="신청자 불러오는 중" />
+      ) : state.error ? (
+        <View style={styles.row}>
+          <Text style={styles.muted}>{state.error}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="신청자 다시 불러오기"
+            onPress={() => load(new AbortController().signal)}
+          >
+            <Text style={styles.link}>다시 시도</Text>
+          </Pressable>
+        </View>
+      ) : state.applicants.length === 0 ? (
+        <Text style={styles.muted}>아직 신청한 사람이 없어요.</Text>
+      ) : (
+        state.applicants.map(applicant => (
+          <View key={applicant.id} style={styles.applicant}>
+            <View style={styles.applicantInfo}>
+              <Text style={styles.applicantName}>{applicant.nickname || "신청자"}</Text>
+              {applicant.message ? <Text style={styles.muted}>{applicant.message}</Text> : null}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                confirmId === applicant.id
+                  ? `${applicant.nickname || "신청자"} 선정 확인`
+                  : `${applicant.nickname || "신청자"} 선정`
+              }
+              disabled={Boolean(busy)}
+              onPress={() =>
+                confirmId === applicant.id
+                  ? run("select", (_, token) =>
+                      selectErrandApplication(errandId, applicant.id, token)
+                    )
+                  : setConfirmId(applicant.id)
+              }
+              style={[styles.smallButton, confirmId === applicant.id && styles.smallButtonStrong]}
+            >
+              <Text style={styles.smallButtonText}>
+                {busy === "select" && confirmId === applicant.id
+                  ? "선정 중…"
+                  : confirmId === applicant.id
+                    ? "이 사람으로 확정"
+                    : "선정"}
+              </Text>
+            </Pressable>
+          </View>
+        ))
+      )}
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** 상세 화면 하단 동작: 신청·철회(모집 중) 또는 진행 단계별 요청·응답(당사자). */
+export function ErrandActions({ item, role, onChanged }) {
+  if (item.status === "MATCHING" && !role)
+    return <ApplyAction errandId={item.id} onChanged={onChanged} />;
+  if (role) return <WorkflowActions errandId={item.id} onChanged={onChanged} />;
+  return <MainButton label={getErrandStatusLabel(item.status)} disabled />;
+}
+
+function ApplyAction({ errandId, onChanged }) {
+  const [application, setApplication] = useState(undefined);
+  const after = useCallback(
+    async result => {
+      setApplication(result?.status === "APPLIED" ? result : null);
+      await onChanged?.();
+    },
+    [onChanged]
+  );
+  const { run, busy, error } = useAction(after);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const page = await listMyErrandApplications(
+          { page: 0, size: 100 },
+          await getAccessToken(),
+          controller.signal
+        );
+        if (!controller.signal.aborted)
+          setApplication(
+            page.content.find(
+              entry => entry.errandId === String(errandId) && entry.status === "APPLIED"
+            ) ?? null
+          );
+      } catch {
+        // 내 신청 여부를 몰라도 신청은 서버가 기존 신청을 돌려주므로 그대로 허용한다.
+        if (!controller.signal.aborted) setApplication(null);
+      }
+    })();
+    return () => controller.abort();
+  }, [errandId]);
+
+  if (application === undefined) return <MainButton label="확인 중…" disabled />;
+  return (
+    <>
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      {application ? (
+        <MainButton
+          label={busy ? "신청 취소 중…" : "신청 취소"}
+          accessibilityLabel="심부름 신청 취소"
+          disabled={Boolean(busy)}
+          secondary
+          onPress={() =>
+            run("withdraw", (_, token) =>
+              withdrawErrandApplication(errandId, application.id, token)
+            )
+          }
+        />
+      ) : (
+        <MainButton
+          label={busy ? "신청 중…" : "내가 도와주기"}
+          accessibilityLabel="심부름 도움 신청"
+          disabled={Boolean(busy)}
+          onPress={() =>
+            run("apply", (requestId, token) => applyToErrand(errandId, { requestId }, token))
+          }
+        />
+      )}
+    </>
+  );
+}
+
+function WorkflowActions({ errandId, onChanged }) {
+  const [workflow, setWorkflow] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [input, setInput] = useState(null); // { kind: "cancel" | "disagree", text }
+  const load = useCallback(
+    async signal => {
+      setLoadError("");
+      try {
+        const result = await getErrandWorkflow(errandId, await getAccessToken(), signal);
+        if (!signal?.aborted) setWorkflow(result);
+      } catch (error) {
+        if (!signal?.aborted) setLoadError(error?.message || "진행 상태를 불러오지 못했어요.");
+      }
+    },
+    [errandId]
+  );
+  const after = useCallback(
+    async result => {
+      setInput(null);
+      if (result?.workflowStatus) setWorkflow(result);
+      await onChanged?.();
+    },
+    [onChanged]
+  );
+  const { run, busy, error } = useAction(after);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  if (loadError)
+    return (
+      <>
+        <Text accessibilityRole="alert" style={styles.error}>
+          {loadError}
+        </Text>
+        <MainButton
+          label="다시 시도"
+          accessibilityLabel="진행 상태 다시 불러오기"
+          onPress={() => load()}
+        />
+      </>
+    );
+  if (!workflow) return <MainButton label="확인 중…" disabled />;
+
+  const { permissions, currentAction } = workflow;
+  const pendingAction =
+    permissions.canRespond && currentAction?.status === "PENDING" ? currentAction : null;
+  const submitText = input?.text?.trim();
+
+  return (
+    <>
+      <Text style={styles.status}>{WORKFLOW_LABELS[workflow.workflowStatus]}</Text>
+      {pendingAction ? (
+        <Text style={styles.muted}>
+          {pendingAction.kind === "COMPLETION"
+            ? "상대가 완료를 요청했어요."
+            : "상대가 취소를 요청했어요."}
+          {pendingAction.reason ? ` 사유: ${pendingAction.reason}` : ""}
+        </Text>
+      ) : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+
+      {input ? (
+        <>
+          <TextInput
+            accessibilityLabel={input.kind === "cancel" ? "취소 사유" : "이견 사유"}
+            placeholder={
+              input.kind === "cancel"
+                ? "취소하려는 이유를 적어주세요"
+                : "동의하지 않는 이유를 적어주세요"
+            }
+            value={input.text}
+            maxLength={1000}
+            multiline
+            onChangeText={text => setInput(previous => ({ ...previous, text }))}
+            style={styles.input}
+          />
+          <View style={styles.actions}>
+            <MainButton
+              label="닫기"
+              secondary
+              disabled={Boolean(busy)}
+              onPress={() => setInput(null)}
+              flex
+            />
+            <MainButton
+              label={busy ? "보내는 중…" : "보내기"}
+              accessibilityLabel={input.kind === "cancel" ? "취소 요청 보내기" : "이견 보내기"}
+              disabled={Boolean(busy) || !submitText}
+              flex
+              onPress={() =>
+                input.kind === "cancel"
+                  ? run("cancel", (requestId, token) =>
+                      requestErrandCancellation(errandId, { requestId, reason: submitText }, token)
+                    )
+                  : run("respond", (_, token) =>
+                      respondToErrandAction(
+                        errandId,
+                        pendingAction.id,
+                        { decision: "DISAGREE", reason: submitText },
+                        token
+                      )
+                    )
+              }
+            />
+          </View>
+        </>
+      ) : (
+        <View style={styles.actions}>
+          {pendingAction ? (
+            <>
+              <MainButton
+                label="이견 있어요"
+                secondary
+                flex
+                disabled={Boolean(busy)}
+                onPress={() => setInput({ kind: "disagree", text: "" })}
+              />
+              <MainButton
+                label={
+                  busy
+                    ? "처리 중…"
+                    : pendingAction.kind === "COMPLETION"
+                      ? "완료 확인"
+                      : "취소 동의"
+                }
+                accessibilityLabel={pendingAction.kind === "COMPLETION" ? "완료 확인" : "취소 동의"}
+                flex
+                disabled={Boolean(busy)}
+                onPress={() =>
+                  run("respond", (_, token) =>
+                    respondToErrandAction(errandId, pendingAction.id, { decision: "AGREE" }, token)
+                  )
+                }
+              />
+            </>
+          ) : null}
+          {permissions.canRequestCancellation ? (
+            <MainButton
+              label="취소 요청"
+              secondary
+              flex
+              disabled={Boolean(busy)}
+              onPress={() => setInput({ kind: "cancel", text: "" })}
+            />
+          ) : null}
+          {permissions.canRequestCompletion ? (
+            <MainButton
+              label={busy === "complete" ? "요청 중…" : "완료 요청"}
+              accessibilityLabel="완료 요청"
+              flex
+              disabled={Boolean(busy)}
+              onPress={() =>
+                run("complete", (requestId, token) =>
+                  requestErrandCompletion(errandId, { requestId }, token)
+                )
+              }
+            />
+          ) : null}
+        </View>
+      )}
+    </>
+  );
+}
+
+function MainButton({ label, accessibilityLabel, onPress, disabled, secondary, flex }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || label}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        flex && styles.flex,
+        secondary && styles.buttonSecondary,
+        disabled && styles.buttonDisabled,
+        pressed && styles.buttonPressed,
+      ]}
+    >
+      <Text style={[styles.buttonText, secondary && styles.buttonTextSecondary]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { marginTop: 28, gap: 10 },
+  sectionTitle: { color: "#25272A", fontSize: 14, fontWeight: "700" },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  muted: { color: "#858B94", fontSize: 13, lineHeight: 19 },
+  link: { color: "#4D79C8", fontWeight: "700" },
+  error: { color: "#B43C3C", fontSize: 13, marginBottom: 6, textAlign: "center" },
+  status: {
+    color: "#42464C",
+    fontSize: 14,
+    fontWeight: "700",
+    textAlign: "center",
+    marginBottom: 6,
+  },
+  applicant: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: "#FFFFFF",
+  },
+  applicantInfo: { flex: 1, gap: 3 },
+  applicantName: { color: "#202124", fontSize: 14, fontWeight: "700" },
+  smallButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: "#6B9BFA",
+  },
+  smallButtonStrong: { backgroundColor: "#3F6FD8" },
+  smallButtonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  actions: { flexDirection: "row", gap: 12, marginTop: 8 },
+  flex: { flex: 1 },
+  input: {
+    minHeight: 80,
+    borderRadius: 18,
+    backgroundColor: "#FFFFFF",
+    padding: 14,
+    fontSize: 14,
+    textAlignVertical: "top",
+  },
+  button: {
+    minHeight: 58,
+    borderRadius: 32,
+    backgroundColor: "#6B9BFA",
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 3,
+  },
+  buttonSecondary: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#6B9BFA" },
+  buttonDisabled: { backgroundColor: "#AEBED9", borderColor: "#AEBED9" },
+  buttonPressed: { opacity: 0.86 },
+  buttonText: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
+  buttonTextSecondary: { color: "#4D79C8" },
+});
