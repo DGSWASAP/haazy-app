@@ -84,3 +84,172 @@ export function updateErrand(errandId, body, token) {
 export function deleteErrand(errandId, token) {
   return request(`/api/errands/${encodeURIComponent(errandId)}`, token, { method: "DELETE" });
 }
+
+// 심부름 진행: 신청 → 선정 → 완료/취소 요청 → 응답. 상태·권한은 서버 workflow 응답을 따른다.
+const WORKFLOW_STATUSES = [
+  "MATCHING",
+  "IN_PROGRESS",
+  "COMPLETION_PENDING",
+  "CANCELLATION_PENDING",
+  "UNDER_REVIEW",
+  "COMPLETED",
+  "CANCELLED",
+];
+const APPLICATION_STATUSES = ["APPLIED", "WITHDRAWN", "SELECTED", "REJECTED"];
+const PERMISSION_KEYS = [
+  "canRequestCompletion",
+  "canRequestCancellation",
+  "canRespond",
+  "canSubmitOpinion",
+  "canResolveReview",
+];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function pathId(value) {
+  if (!/^[1-9]\d*$/.test(String(value))) throw new Error("요청 대상 ID가 올바르지 않습니다.");
+  return encodeURIComponent(String(value));
+}
+// 재시도 시 같은 요청으로 처리되도록 화면이 만든 requestId를 그대로 재사용한다.
+function requestKey(requestId) {
+  if (typeof requestId !== "string" || !UUID.test(requestId))
+    throw new Error("요청 ID가 올바르지 않습니다. 다시 시도해주세요.");
+  return requestId;
+}
+function text(value, { max, required, label }) {
+  if (value === undefined || value === null || (!required && value === "")) {
+    if (required) throw new Error(`${label}을(를) 입력해주세요.`);
+    return undefined;
+  }
+  if (typeof value !== "string") throw new Error(`${label}은(는) 글자로 입력해주세요.`);
+  const trimmed = value.trim();
+  if (required && !trimmed) throw new Error(`${label}을(를) 입력해주세요.`);
+  if (trimmed.length > max) throw new Error(`${label}은(는) ${max}자 이하로 입력해주세요.`);
+  return trimmed || undefined;
+}
+
+export function normalizeWorkflow(workflow) {
+  if (
+    !workflow ||
+    !/^[1-9]\d*$/.test(String(workflow.errandId)) ||
+    !WORKFLOW_STATUSES.includes(workflow.workflowStatus)
+  )
+    throw new Error("심부름 진행 정보가 올바르지 않습니다.");
+  // 권한 값이 없으면 버튼을 보여주지 않도록 false로 둔다.
+  const permissions = Object.fromEntries(
+    PERMISSION_KEYS.map(key => [key, workflow.permissions?.[key] === true])
+  );
+  return { ...workflow, errandId: String(workflow.errandId), permissions };
+}
+function normalizeApplication(application) {
+  if (
+    !application ||
+    !/^[1-9]\d*$/.test(String(application.id)) ||
+    !/^[1-9]\d*$/.test(String(application.errandId)) ||
+    !APPLICATION_STATUSES.includes(application.status)
+  )
+    throw new Error("심부름 신청 정보가 올바르지 않습니다.");
+  return { ...application, id: String(application.id), errandId: String(application.errandId) };
+}
+function readApplicationPage(response, requestedPage) {
+  if (!Array.isArray(response?.content) || !Number.isInteger(response.totalPages))
+    throw new Error("심부름 신청 목록 응답이 올바르지 않습니다.");
+  return {
+    ...response,
+    content: response.content.map(normalizeApplication),
+    page: Number.isInteger(response.page) ? response.page : requestedPage,
+  };
+}
+
+export async function getErrandWorkflow(errandId, token, signal) {
+  return normalizeWorkflow(
+    await request(`/api/errands/${pathId(errandId)}/workflow`, token, { signal })
+  );
+}
+export async function listErrandApplications(
+  errandId,
+  { page = 0, size = 20 } = {},
+  token,
+  signal
+) {
+  return readApplicationPage(
+    await request(`/api/errands/${pathId(errandId)}/applications`, token, {
+      query: { page, size },
+      signal,
+    }),
+    page
+  );
+}
+export async function listMyErrandApplications({ page = 0, size = 20 } = {}, token, signal) {
+  return readApplicationPage(
+    await request("/api/errands/me/applications", token, { query: { page, size }, signal }),
+    page
+  );
+}
+export async function applyToErrand(errandId, { requestId, message } = {}, token) {
+  const body = {
+    requestId: requestKey(requestId),
+    message: text(message, { max: 500, required: false, label: "신청 메시지" }),
+  };
+  return normalizeApplication(
+    await request(`/api/errands/${pathId(errandId)}/applications`, token, {
+      method: "POST",
+      body,
+    })
+  );
+}
+export async function withdrawErrandApplication(errandId, applicationId, token) {
+  return normalizeApplication(
+    await request(
+      `/api/errands/${pathId(errandId)}/applications/${pathId(applicationId)}/withdraw`,
+      token,
+      { method: "POST" }
+    )
+  );
+}
+export async function selectErrandApplication(errandId, applicationId, token) {
+  return normalizeWorkflow(
+    await request(
+      `/api/errands/${pathId(errandId)}/applications/${pathId(applicationId)}/select`,
+      token,
+      { method: "POST" }
+    )
+  );
+}
+export async function requestErrandCompletion(errandId, { requestId, reason } = {}, token) {
+  const body = {
+    requestId: requestKey(requestId),
+    reason: text(reason, { max: 1000, required: false, label: "완료 요청 사유" }),
+  };
+  return normalizeWorkflow(
+    await request(`/api/errands/${pathId(errandId)}/completion-requests`, token, {
+      method: "POST",
+      body,
+    })
+  );
+}
+export async function requestErrandCancellation(errandId, { requestId, reason } = {}, token) {
+  const body = {
+    requestId: requestKey(requestId),
+    reason: text(reason, { max: 1000, required: true, label: "취소 사유" }),
+  };
+  return normalizeWorkflow(
+    await request(`/api/errands/${pathId(errandId)}/cancellation-requests`, token, {
+      method: "POST",
+      body,
+    })
+  );
+}
+export async function respondToErrandAction(errandId, actionId, { decision, reason } = {}, token) {
+  if (decision !== "AGREE" && decision !== "DISAGREE")
+    throw new Error("동의 또는 이견 중 하나를 선택해주세요.");
+  const body = {
+    decision,
+    reason: text(reason, { max: 1000, required: decision === "DISAGREE", label: "이견 사유" }),
+  };
+  return normalizeWorkflow(
+    await request(`/api/errands/${pathId(errandId)}/actions/${pathId(actionId)}/respond`, token, {
+      method: "POST",
+      body,
+    })
+  );
+}
