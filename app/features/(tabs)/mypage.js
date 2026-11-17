@@ -51,7 +51,7 @@ export default function MyPage({
             </View>
           </View>
 
-          {/* 3단 통계 (포인트 / 심부름 횟수 / 게시글) */}
+          {/* 3단 통계 (포인트 / 완료한 심부름 / 게시글) */}
           <View style={styles.statsRow}>
             <Pressable
               accessibilityRole="button"
@@ -67,12 +67,12 @@ export default function MyPage({
             <View style={styles.statDivider} />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`심부름 횟수 ${stats.errandsCount ?? "미확인"}회`}
+              accessibilityLabel={`완료한 심부름 ${stats.errandsCount ?? "미확인"}건`}
               onPress={handleMyApplications}
               style={styles.statCol}
             >
               <Text style={styles.statNumber}>{stats.errandsCount ?? "—"}</Text>
-              <Text style={styles.statLabel}>심부름 횟수</Text>
+              <Text style={styles.statLabel}>완료한 심부름</Text>
             </Pressable>
             <View style={styles.statDivider} />
             <Pressable
