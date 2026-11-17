@@ -31,7 +31,14 @@ const categories = [
   { id: 12, name: "전자기기" },
 ];
 
-async function mount(file, api, initialParams = {}, scheme = "light") {
+async function mount(
+  file,
+  api,
+  initialParams = {},
+  scheme = "light",
+  pick = jest.fn(),
+  native = {}
+) {
   let params = initialParams,
     focused = true;
   const router = {
@@ -42,61 +49,77 @@ async function mount(file, api, initialParams = {}, scheme = "light") {
     canGoBack: () => true,
   };
   const alerts = jest.fn();
-  const load = createLoader({
-    "expo-image-picker": { launchImageLibraryAsync: jest.fn() },
-    "../services/session": { subscribeSession: () => () => {} },
-    "react-native": {
-      ...Object.fromEntries(
-        [
-          "View",
-          "Text",
-          "TextInput",
-          "Pressable",
-          "ScrollView",
-          "KeyboardAvoidingView",
-          "TouchableOpacity",
-          "ActivityIndicator",
-          "Image",
-        ].map(type => [type, type])
-      ),
-      FlatList: props =>
-        React.createElement(
-          "FlatList",
-          props,
-          props.ListHeaderComponent,
-          props.data.length
-            ? props.data.map(item =>
-                React.createElement(React.Fragment, { key: item.id }, props.renderItem({ item }))
-              )
-            : props.ListEmptyComponent
+  const load = createLoader(
+    {
+      "expo-image-picker": {
+        launchImageLibraryAsync: pick,
+        getPendingResultAsync: native.recover ?? (async () => null),
+      },
+      ...(native.storage ? { "@react-native-async-storage/async-storage": native.storage } : {}),
+      "expo-modules-core": { uuid: { v4: () => "11111111-1111-4111-8111-111111111111" } },
+      "../services/session": { subscribeSession: () => () => {} },
+      "react-native": {
+        ...Object.fromEntries(
+          [
+            "View",
+            "Text",
+            "TextInput",
+            "Pressable",
+            "ScrollView",
+            "KeyboardAvoidingView",
+            "TouchableOpacity",
+            "ActivityIndicator",
+            "Image",
+          ].map(type => [type, type])
         ),
-      StyleSheet: { create: styles => styles },
-      Platform: { OS: "ios", select: values => values.ios || values.default },
-      useColorScheme: () => scheme,
-      useWindowDimensions: () => ({ width: 390, height: 844 }),
-      Dimensions: { get: () => ({ width: 390, height: 844 }) },
-      Alert: { alert: alerts },
+        FlatList: props =>
+          React.createElement(
+            "FlatList",
+            props,
+            props.ListHeaderComponent,
+            props.data.length
+              ? props.data.map(item =>
+                  React.createElement(React.Fragment, { key: item.id }, props.renderItem({ item }))
+                )
+              : props.ListEmptyComponent
+          ),
+        StyleSheet: { create: styles => styles },
+        Platform: { OS: native.platform ?? "ios", select: values => values.ios || values.default },
+        useColorScheme: () => scheme,
+        useWindowDimensions: () => ({ width: 390, height: 844 }),
+        Dimensions: { get: () => ({ width: 390, height: 844 }) },
+        Alert: { alert: alerts },
+      },
+      "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
+      "@expo/vector-icons": { Ionicons: "Ionicons" },
+      "@expo/vector-icons/Ionicons": { default: "Ionicons", __esModule: true },
+      "expo-router": {
+        useRouter: () => router,
+        useLocalSearchParams: () => params,
+        // The test explicitly rerenders on focus change.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        useFocusEffect: callback =>
+          React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
+      },
+      "../../services/api/lostFound/lostFoundApi": {
+        getLostCategories: async () => categories,
+        getLostPhoto: async () => "jpeg-bytes",
+        ...api,
+      },
+      "../../providers/CurrentUserProvider": {
+        useCurrentUser: () => ({ profile: { id: 1, nickname: "내별명" } }),
+      },
+      "../../services/session": { getAccessToken: async () => "token-a" },
     },
-    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
-    "@expo/vector-icons": { Ionicons: "Ionicons" },
-    "@expo/vector-icons/Ionicons": { default: "Ionicons", __esModule: true },
-    "expo-router": {
-      useRouter: () => router,
-      useLocalSearchParams: () => params,
-      // The test explicitly rerenders on focus change.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      useFocusEffect: callback =>
-        React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
-    },
-    "../../services/api/lostFound/lostFoundApi": {
-      getLostCategories: async () => categories,
-      ...api,
-    },
-    "../../providers/CurrentUserProvider": {
-      useCurrentUser: () => ({ profile: { id: 1, nickname: "내별명" } }),
-    },
-    "../../services/session": { getAccessToken: async () => "token-a" },
-  });
+    {
+      FileReader: class {
+        readAsDataURL() {
+          this.result = "data:image/jpeg;base64,dGVzdA==";
+          this.onload();
+        }
+      },
+    }
+  );
   const Screen = load(file).default;
   let tree;
   await act(async () => {
@@ -247,7 +270,7 @@ test("other_authors_cannot_edit_or_complete_and_own_delete_waits_for_server", as
     { id: "15" }
   );
   try {
-    expect(button(h, "찾았어요 (준비 중)").props.disabled).toBe(true);
+    expect(button(h, "찾았어요").props.disabled).toBe(false);
     await act(async () => button(h, "게시글 삭제").props.onPress());
     const confirm = h.alerts.mock.calls.at(-1)[2].find(button => button.text === "삭제");
     let deleting;
@@ -263,6 +286,239 @@ test("other_authors_cannot_edit_or_complete_and_own_delete_waits_for_server", as
     expect(h.router.replace).toHaveBeenCalledWith("/features/(tabs)/lost-found");
   } finally {
     deletion.resolve(null);
+    await h.dispose();
+  }
+});
+
+test.each(["LOST", "FOUND"])(
+  "completion is confirmed once and preserves state on failure (%s)",
+  async type => {
+    const result = pending();
+    const completeLostItem = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(() => result.promise);
+    const h = await mount(
+      "src/screens/lostFound/LostItemDetailScreen.js",
+      { getLostItem: async () => lostItem(15, { type }), completeLostItem },
+      { id: "15" }
+    );
+    const label = type === "LOST" ? "찾았어요" : "반환 완료";
+    try {
+      await act(async () => button(h, label).props.onPress());
+      expect(completeLostItem).not.toHaveBeenCalled();
+      await act(async () => button(h, "완료 확인 취소").props.onPress());
+      await act(async () => button(h, label).props.onPress());
+      await act(async () => button(h, "완료 처리 확인").props.onPress());
+      expect(texts(h)).toContain("offline");
+      let saving;
+      await act(async () => {
+        const confirm = button(h, "완료 처리 확인");
+        saving = confirm.props.onPress();
+        confirm.props.onPress();
+      });
+      expect(completeLostItem).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        result.resolve(
+          lostItem(15, { type, status: "COMPLETED", completedAt: "2026-11-17T12:00:00Z" })
+        );
+        await saving;
+      });
+      expect(button(h, label)).toBeUndefined();
+      expect(texts(h).join(" ")).toContain(label);
+      expect(h.router.replace).not.toHaveBeenCalled();
+    } finally {
+      result.resolve(lostItem(15));
+      await h.dispose();
+    }
+  }
+);
+
+test("completed type is locked and other authors have no photo or completion controls", async () => {
+  const editor = await mount(
+    "src/screens/lostFound/LostItemEditorScreen.js",
+    { getLostItem: async () => lostItem(15, { status: "COMPLETED" }) },
+    { id: "15" }
+  );
+  expect(button(editor, "습득물").props.disabled).toBe(true);
+  await editor.params({});
+  expect(button(editor, "습득물").props.disabled).toBe(false);
+  await editor.dispose();
+  const h = await mount(
+    "src/screens/lostFound/LostItemDetailScreen.js",
+    { getLostItem: async () => lostItem(15, { authorId: 2 }) },
+    { id: "15" }
+  );
+  expect(button(h, "찾았어요")).toBeUndefined();
+  expect(button(h, "사진 선택 및 첨부")).toBeUndefined();
+  await h.dispose();
+});
+
+test("failed photo upload retries the same selection and UUID without reopening picker", async () => {
+  const asset = {
+    uri: "file:///photo.jpg",
+    mimeType: "image/jpeg",
+    fileSize: 100,
+    width: 100,
+    height: 100,
+  };
+  const pick = jest.fn(async () => ({ canceled: false, assets: [asset] }));
+  const uploadLostPhoto = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new Error("offline"));
+  const h = await mount(
+    "src/screens/lostFound/LostItemDetailScreen.js",
+    { getLostItem: async () => lostItem(15), uploadLostPhoto },
+    { id: "15" },
+    "light",
+    pick
+  );
+  try {
+    await act(async () => button(h, "사진 선택 및 첨부").props.onPress());
+    await act(async () => button(h, "같은 사진 첨부 재시도").props.onPress());
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(uploadLostPhoto).toHaveBeenCalledTimes(2);
+    expect(uploadLostPhoto.mock.calls[0].slice(0, 4)).toEqual(
+      uploadLostPhoto.mock.calls[1].slice(0, 4)
+    );
+    await act(async () => button(h, "사진 선택 취소").props.onPress());
+    expect(button(h, "사진 선택 및 첨부")).toBeDefined();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("gallery displays authenticated photos, enforces five and confirms deletion once", async () => {
+  const deletion = pending();
+  const photos = Array.from({ length: 5 }, (_, index) => ({
+    id: String(index + 1),
+    url: `/lost/items/15/photos/${index + 1}`,
+  }));
+  const deleteLostPhoto = jest.fn(() => deletion.promise);
+  const h = await mount(
+    "src/screens/lostFound/LostItemDetailScreen.js",
+    { getLostItem: async () => lostItem(15, { photos }), deleteLostPhoto },
+    { id: "15" }
+  );
+  try {
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(5);
+    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(true);
+    await act(async () => button(h, "사진 1 삭제").props.onPress());
+    await act(async () => button(h, "사진 삭제 취소").props.onPress());
+    expect(deleteLostPhoto).not.toHaveBeenCalled();
+    await act(async () => button(h, "사진 1 삭제").props.onPress());
+    let removing;
+    await act(async () => {
+      const confirm = button(h, "사진 삭제 확인");
+      removing = confirm.props.onPress();
+      confirm.props.onPress();
+    });
+    expect(deleteLostPhoto).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      deletion.resolve(null);
+      await removing;
+    });
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(4);
+    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(false);
+  } finally {
+    deletion.resolve(null);
+    await h.dispose();
+  }
+});
+
+test("completion response after navigation cannot complete a different item", async () => {
+  const response = pending();
+  const h = await mount(
+    "src/screens/lostFound/LostItemDetailScreen.js",
+    { getLostItem: async id => lostItem(id), completeLostItem: () => response.promise },
+    { id: "15" }
+  );
+  try {
+    await act(async () => button(h, "찾았어요").props.onPress());
+    let completing;
+    await act(async () => {
+      completing = button(h, "완료 처리 확인").props.onPress();
+    });
+    await h.params({ id: "16" });
+    await act(async () => {
+      response.resolve(lostItem(15, { status: "COMPLETED" }));
+      await completing;
+    });
+    expect(texts(h)).toContain("물건 16");
+    expect(button(h, "찾았어요")).toBeDefined();
+  } finally {
+    response.resolve(lostItem(15));
+    await h.dispose();
+  }
+});
+
+test.each([true, false])(
+  "Android restores a pending photo only for the original owner (%s)",
+  async matches => {
+    const asset = {
+      uri: "file:///restored.jpg",
+      mimeType: "image/jpeg",
+      fileSize: 100,
+      width: 100,
+      height: 100,
+    };
+    const requestId = "11111111-1111-4111-8111-111111111111";
+    const storage = {
+      getItem: async () => JSON.stringify({ itemId: "15", userId: matches ? 1 : 2, requestId }),
+      removeItem: jest.fn(async () => {}),
+    };
+    const uploadLostPhoto = jest.fn().mockRejectedValue(new Error("offline"));
+    const h = await mount(
+      "src/screens/lostFound/LostItemDetailScreen.js",
+      { getLostItem: async () => lostItem(15), uploadLostPhoto },
+      { id: "15" },
+      "light",
+      jest.fn(),
+      { platform: "android", storage, recover: async () => ({ canceled: false, assets: [asset] }) }
+    );
+    try {
+      expect(uploadLostPhoto).not.toHaveBeenCalled();
+      expect(Boolean(button(h, "같은 사진 첨부 재시도"))).toBe(matches);
+      if (matches) {
+        await act(async () => button(h, "같은 사진 첨부 재시도").props.onPress());
+        expect(uploadLostPhoto.mock.calls[0].slice(0, 3)).toEqual(["15", asset, requestId]);
+      }
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
+test("Android serializes pending recovery and keeps another item's native result untouched", async () => {
+  const recovery = pending(),
+    pick = jest.fn(),
+    recover = jest.fn(() => recovery.promise);
+  const storage = {
+    getItem: async () =>
+      JSON.stringify({
+        itemId: "15",
+        userId: 1,
+        requestId: "11111111-1111-4111-8111-111111111111",
+      }),
+    removeItem: jest.fn(async () => {}),
+  };
+  const h = await mount(
+    "src/screens/lostFound/LostItemDetailScreen.js",
+    { getLostItem: async id => lostItem(id) },
+    { id: "15" },
+    "light",
+    pick,
+    { platform: "android", storage, recover }
+  );
+  try {
+    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(true);
+    expect(pick).not.toHaveBeenCalled();
+    await act(async () => recovery.resolve({ canceled: true }));
+    await h.params({ id: "16" });
+    expect(recover).toHaveBeenCalledTimes(1);
+  } finally {
+    recovery.resolve(null);
     await h.dispose();
   }
 });
