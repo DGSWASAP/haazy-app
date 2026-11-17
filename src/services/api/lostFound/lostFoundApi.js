@@ -1,4 +1,5 @@
 import { request } from "../api";
+import { Platform } from "react-native";
 
 function itemId(value) {
   if (
@@ -65,6 +66,7 @@ function normalizeItem(raw, expectedId) {
   for (const name of ["content", "location", "characteristics", "status", "occurredTime"])
     if (raw[name] != null && typeof raw[name] !== "string")
       throw new Error("분실물 정보가 올바르지 않습니다.");
+  if (!Array.isArray(raw.photos ?? [])) throw new Error("사진 정보가 올바르지 않습니다.");
   return {
     id,
     type: raw.type,
@@ -79,6 +81,9 @@ function normalizeItem(raw, expectedId) {
     status: raw.status ?? null,
     createdAt: raw.createdAt ?? null,
     updatedAt: raw.updatedAt ?? null,
+    completedAt: raw.completedAt ?? null,
+    statusLabel: raw.statusLabel ?? null,
+    photos: (raw.photos ?? []).map(photo => normalizePhoto(photo, id)),
   };
 }
 export async function listLostItems(token, signal) {
@@ -118,4 +123,79 @@ export async function updateLostItem(id, payload, token) {
 }
 export function deleteLostItem(id, token) {
   return request(`/lost/items/${itemId(id)}`, token, { method: "DELETE" });
+}
+
+function normalizePhoto(photo, parentId) {
+  const id = itemId(photo?.id);
+  if (photo.url !== `/lost/items/${parentId}/photos/${id}`)
+    throw new Error("사진 주소가 올바르지 않습니다.");
+  return { ...photo, id };
+}
+
+export async function completeLostItem(id, token, signal) {
+  const key = itemId(id);
+  const item = normalizeItem(
+    await request(`/lost/items/${key}/complete`, token, { method: "PATCH", signal }),
+    key
+  );
+  if (item.status !== "COMPLETED")
+    throw new Error("완료 결과를 확인하지 못했습니다. 다시 조회해주세요.");
+  return item;
+}
+
+export async function uploadLostPhoto(id, asset, requestId, token, signal) {
+  const key = itemId(id);
+  const type = asset?.file?.type || asset?.mimeType;
+  const size = asset?.file?.size ?? asset?.fileSize;
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(requestId || ""))
+    throw new Error("사진 요청 ID를 확인해주세요.");
+  if (
+    !asset?.uri ||
+    !["image/jpeg", "image/png"].includes(type) ||
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+    size > 5 * 1024 * 1024 ||
+    !Number.isSafeInteger(asset.width) ||
+    asset.width <= 0 ||
+    !Number.isSafeInteger(asset.height) ||
+    asset.height <= 0 ||
+    asset.width * asset.height > 20000000 ||
+    (Platform.OS === "web" && !asset.file)
+  )
+    throw new Error(
+      "JPEG·PNG 사진을 선택해주세요. 최대 5MiB·2천만 화소이며 크기를 확인할 수 있어야 합니다."
+    );
+  const body = new FormData();
+  body.append("requestId", requestId);
+  body.append(
+    "image",
+    Platform.OS === "web"
+      ? asset.file
+      : {
+          uri: asset.uri,
+          type,
+          name: type === "image/png" ? "photo.png" : "photo.jpg",
+        }
+  );
+  const photo = normalizePhoto(
+    await request(`/lost/items/${key}/photos`, token, { method: "POST", body, signal }),
+    key
+  );
+  if (photo.requestId !== requestId)
+    throw new Error("사진 첨부 결과를 확인하지 못했습니다. 같은 사진으로 재시도해주세요.");
+  return photo;
+}
+
+export function getLostPhoto(id, photoId, token, signal) {
+  return request(`/lost/items/${itemId(id)}/photos/${itemId(photoId)}`, token, {
+    responseType: "blob",
+    signal,
+  });
+}
+
+export function deleteLostPhoto(id, photoId, token, signal) {
+  return request(`/lost/items/${itemId(id)}/photos/${itemId(photoId)}`, token, {
+    method: "DELETE",
+    signal,
+  });
 }
