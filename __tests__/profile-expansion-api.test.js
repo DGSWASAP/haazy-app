@@ -1,0 +1,79 @@
+const createLoader = require("../tests/helpers/load-module.cjs");
+const profile = {
+  id: 7,
+  email: "private@school.example",
+  name: "실명",
+  nickname: "별명",
+  avatarId: "heart",
+  introduction: "소개",
+  completedErrandCount: 3,
+  communityPostCount: 0,
+  recruitingErrands: {
+    content: [],
+    page: 0,
+    size: 20,
+    totalElements: 0,
+    totalPages: 0,
+    hasNext: false,
+  },
+};
+const setup = (response = profile) => {
+  const request = jest.fn(async () => response);
+  return { request, api: createLoader({ "./api": { request } })("src/services/api/mypageApi.js") };
+};
+test("profile preserves avatars introduction and authoritative activity counts", async () => {
+  const { api } = setup();
+  expect(await api.getMyProfile()).toMatchObject({
+    avatarId: "heart",
+    introduction: "소개",
+    completedErrandCount: 3,
+    communityPostCount: 0,
+  });
+});
+test("patch supports explicit introduction deletion and omits protected fields and nulls", async () => {
+  const { api, request } = setup();
+  await api.updateProfile(
+    { avatarId: "clover", introduction: "", nickname: null, email: "attack", grade: "ADMIN" },
+    "token"
+  );
+  expect(request).toHaveBeenCalledWith("/api/users/me", "token", {
+    method: "PATCH",
+    body: { avatarId: "clover", introduction: "" },
+  });
+  await api.updateProfile({ introduction: "x".repeat(500) });
+});
+test.each([
+  {},
+  { avatarId: "bad" },
+  { introduction: "x".repeat(501) },
+  { nickname: " " },
+  { nickname: "x".repeat(31) },
+])("rejects invalid edits before HTTP %j", async fields => {
+  const { api, request } = setup();
+  await expect(api.updateProfile(fields)).rejects.toThrow();
+  expect(request).not.toHaveBeenCalled();
+});
+test("public profile uses authenticated paged endpoint without exposing private fields", async () => {
+  const { api, request } = setup();
+  const controller = new AbortController();
+  const result = await api.getPublicProfile(7, {}, "token", controller.signal);
+  expect(request).toHaveBeenCalledWith("/api/users/7/profile", "token", {
+    query: { page: 0, size: 20 },
+    signal: controller.signal,
+  });
+  expect(result).not.toHaveProperty("email");
+  expect(result).not.toHaveProperty("name");
+  expect(result.recruitingErrands.content).toEqual([]);
+  await expect(api.getPublicProfile(0)).rejects.toThrow();
+  await expect(api.getPublicProfile(7, { size: 101 })).rejects.toThrow();
+});
+test("rejects invalid counts, identity and page responses", async () => {
+  for (const response of [
+    { ...profile, completedErrandCount: -1 },
+    { ...profile, communityPostCount: "3" },
+    { ...profile, id: 8 },
+    { ...profile, recruitingErrands: { ...profile.recruitingErrands, page: 1 } },
+  ]) {
+    await expect(setup(response).api.getPublicProfile(7)).rejects.toThrow();
+  }
+});

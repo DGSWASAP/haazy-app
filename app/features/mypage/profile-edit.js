@@ -1,14 +1,13 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { IMAGES } from "@constants/images";
+import ProfileAvatar from "@components/mypage/ProfileAvatar";
+import { AVATAR_PRESETS } from "@constants/profile";
 import { PALETTE } from "@constants/theme/color";
-import { Ionicons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -20,20 +19,18 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-const AVATAR_PRESETS = [
-  { id: "default", label: "기본" },
-  { id: "star", label: "스타" },
-  { id: "heart", label: "하트" },
-  { id: "clover", label: "클로버" },
-];
-
-export default function ProfileEdit({ initialBio = "" }) {
-  const router = useRouter();
+export default function ProfileEdit() {
   const { profile, saveProfile } = useCurrentUser();
+  return <ProfileForm key={profile.id} profile={profile} saveProfile={saveProfile} />;
+}
+
+function ProfileForm({ profile, saveProfile }) {
+  const router = useRouter();
   const [nickname, setNickname] = useState(profile.nickname);
-  const [bio, setBio] = useState(initialBio);
-  const [selectedAvatar, setSelectedAvatar] = useState("default");
+  const [bio, setBio] = useState(profile.introduction ?? "");
+  const [selectedAvatar, setSelectedAvatar] = useState(profile.avatarId ?? "default");
   const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
   const pending = useRef(false),
     active = useRef(false),
     focusedView = useRef(null);
@@ -52,25 +49,29 @@ export default function ProfileEdit({ initialBio = "" }) {
     };
   }, []);
 
-  useEffect(() => {
-    setNickname(profile.nickname);
-  }, [profile.nickname]);
-
   const handleSave = async () => {
     const view = focusedView.current;
     const current = () => active.current && view !== null && focusedView.current === view;
     if (pending.current || !current()) return;
     if (!nickname.trim() || nickname.trim().length > 30) {
+      setNotice("닉네임은 1~30자로 입력해주세요.");
       Alert.alert("알림", "닉네임은 1~30자로 입력해주세요.");
       return;
     }
 
+    if (bio.length > 500) {
+      setNotice("자기소개는 500자 이내로 입력해주세요.");
+      Alert.alert("알림", "자기소개는 500자 이내로 입력해주세요.");
+      return;
+    }
     pending.current = true;
     setSaving(true);
+    setNotice("");
     try {
-      await saveProfile({ nickname: nickname.trim() });
+      await saveProfile({ nickname: nickname.trim(), avatarId: selectedAvatar, introduction: bio });
       if (!current()) return;
-      Alert.alert("저장 완료", "닉네임이 변경되었습니다.", [
+      setNotice("프로필이 변경되었습니다.");
+      Alert.alert("저장 완료", "프로필이 변경되었습니다.", [
         {
           text: "확인",
           onPress: () => {
@@ -84,7 +85,10 @@ export default function ProfileEdit({ initialBio = "" }) {
         },
       ]);
     } catch {
-      if (current()) Alert.alert("저장 실패", "프로필 저장에 실패했습니다. 다시 시도해주세요.");
+      if (current()) {
+        setNotice("프로필 저장에 실패했습니다. 다시 시도해주세요.");
+        Alert.alert("저장 실패", "프로필 저장에 실패했습니다. 다시 시도해주세요.");
+      }
     } finally {
       pending.current = false;
       if (active.current) setSaving(false);
@@ -106,18 +110,8 @@ export default function ProfileEdit({ initialBio = "" }) {
         >
           {/* 아바타 편집 영역 */}
           <View style={styles.avatarSection}>
-            <View style={styles.avatarWrapper}>
-              <Image
-                source={IMAGES.PROFILE_DEFAULT}
-                style={styles.avatarImage}
-                resizeMode="cover"
-              />
-              <View style={styles.cameraBadge}>
-                <Ionicons name="camera" size={16} color="#FFFFFF" />
-              </View>
-            </View>
-
-            <Text style={styles.avatarHint}>기본 이미지·자기소개 편집은 준비 중입니다.</Text>
+            <ProfileAvatar avatarId={selectedAvatar} size={90} />
+            <Text style={styles.avatarHint}>나를 표현하는 기본 이미지를 선택해주세요.</Text>
             <View style={styles.presetRow}>
               {AVATAR_PRESETS.map(preset => {
                 const isSelected = selectedAvatar === preset.id;
@@ -126,7 +120,8 @@ export default function ProfileEdit({ initialBio = "" }) {
                     key={preset.id}
                     accessibilityRole="button"
                     accessibilityLabel={`캐릭터 ${preset.label}`}
-                    disabled
+                    disabled={saving}
+                    accessibilityState={{ selected: isSelected, disabled: saving }}
                     onPress={() => setSelectedAvatar(preset.id)}
                     style={[styles.presetChip, isSelected && styles.presetChipActive]}
                   >
@@ -177,19 +172,25 @@ export default function ProfileEdit({ initialBio = "" }) {
               <Text style={styles.fieldLabel}>한 줄 소개</Text>
               <TextInput
                 value={bio}
-                editable={false}
+                editable={!saving}
+                accessibilityLabel="자기소개"
                 onChangeText={setBio}
                 placeholder="나를 소개하는 한 줄을 적어주세요."
                 placeholderTextColor="#94A3B8"
                 multiline
                 numberOfLines={3}
-                maxLength={100}
+                maxLength={500}
                 style={[styles.input, styles.textArea]}
               />
-              <Text style={styles.charCount}>{bio.length}/100</Text>
+              <Text style={styles.charCount}>{bio.length}/500</Text>
             </View>
           </View>
 
+          {notice && Platform.OS === "web" ? (
+            <Text accessibilityRole="alert" style={styles.helperText}>
+              {notice}
+            </Text>
+          ) : null}
           {/* 저장 버튼 */}
           <Pressable
             accessibilityRole="button"
@@ -229,28 +230,6 @@ const styles = StyleSheet.create({
   avatarSection: {
     alignItems: "center",
     marginBottom: 24,
-  },
-  avatarWrapper: {
-    position: "relative",
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    overflow: "hidden",
-    backgroundColor: "#ECEEF2",
-  },
-  avatarImage: {
-    width: "100%",
-    height: "100%",
-  },
-  cameraBadge: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 28,
-    backgroundColor: "rgba(0, 0, 0, 0.45)",
-    alignItems: "center",
-    justifyContent: "center",
   },
   avatarHint: {
     fontSize: 13,
