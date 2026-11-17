@@ -56,7 +56,7 @@ function getTimeLabel(value) {
 function ErrandCard({ item, onPress }) {
   const image = getImage(item);
   const status = item.status;
-  const isClosed = status === "COMPLETED";
+  const isClosed = status === "COMPLETED" || status === "CANCELLED";
   return (
     <Pressable
       accessibilityRole="button"

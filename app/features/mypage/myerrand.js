@@ -21,6 +21,7 @@ const STATUS_MAP = {
   IN_PROGRESS: { label: "진행중", color: PALETTE.green, bg: PALETTE.greenLight },
   MATCHED: { label: "매칭완료", color: "#2563EB", bg: "#EFF6FF" },
   COMPLETED: { label: "완료됨", color: "#64748B", bg: "#F1F5F9" },
+  CANCELLED: { label: "취소됨", color: "#B43C3C", bg: "#FDECEC" },
 };
 
 export default function MyErrand() {
