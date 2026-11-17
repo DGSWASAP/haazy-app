@@ -13,6 +13,8 @@ const unavailableStats = { points: null, heldPoints: null, errandsCount: null, p
 const statsFromProfile = profile => ({
   ...unavailableStats,
   points: Number.isSafeInteger(profile?.pointBalance) ? profile.pointBalance : null,
+  errandsCount: profile?.completedErrandCount ?? null,
+  postsCount: profile?.communityPostCount ?? null,
 });
 const initialState = { status: "restoring", profile: null, error: null, previewPointsDelta: 0 };
 
