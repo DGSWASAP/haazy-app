@@ -5,11 +5,13 @@ import {
   applyToErrand,
   getErrandWorkflow,
   listErrandApplications,
+  listErrandActionOpinions,
   listMyErrandApplications,
   requestErrandCancellation,
   requestErrandCompletion,
   respondToErrandAction,
   selectErrandApplication,
+  submitErrandActionOpinion,
   withdrawErrandApplication,
 } from "@services/api/errand/errandApi";
 import { createRequestId } from "@services/requestId";
@@ -62,7 +64,11 @@ function useAction(onDone) {
     },
     [onDone]
   );
-  return { run, busy, error };
+  // 보낼 내용이 바뀌면 이전 요청과 다른 요청이므로 새 ID를 쓴다.
+  const forget = useCallback(name => {
+    delete keys.current[name];
+  }, []);
+  return { run, busy, error, forget };
 }
 
 /** 모집 중인 내 심부름의 신청자 목록과 수행자 선정. */
@@ -266,7 +272,7 @@ function WorkflowActions({ errandId, onChanged }) {
     },
     [onChanged]
   );
-  const { run, busy, error } = useAction(after);
+  const { run, busy, error, forget } = useAction(after);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -297,6 +303,13 @@ function WorkflowActions({ errandId, onChanged }) {
   return (
     <>
       <Text style={styles.status}>{WORKFLOW_LABELS[workflow.workflowStatus]}</Text>
+      {workflow.workflowStatus === "UNDER_REVIEW" && currentAction?.id ? (
+        <ReviewOpinions
+          errandId={errandId}
+          actionId={currentAction.id}
+          canSubmit={permissions.canSubmitOpinion}
+        />
+      ) : null}
       {pendingAction ? (
         <Text style={styles.muted}>
           {pendingAction.kind === "COMPLETION"
@@ -323,7 +336,10 @@ function WorkflowActions({ errandId, onChanged }) {
             value={input.text}
             maxLength={1000}
             multiline
-            onChangeText={text => setInput(previous => ({ ...previous, text }))}
+            onChangeText={text => {
+              forget(input.kind === "cancel" ? "cancel" : "respond");
+              setInput(previous => ({ ...previous, text }));
+            }}
             style={styles.input}
           />
           <View style={styles.actions}>
@@ -414,6 +430,93 @@ function WorkflowActions({ errandId, onChanged }) {
   );
 }
 
+/** 운영자 검토 중 당사자 의견. 의견은 정산을 바꾸지 않고 운영자 판단 자료로만 쓰인다. */
+function ReviewOpinions({ errandId, actionId, canSubmit }) {
+  const [opinions, setOpinions] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [draft, setDraft] = useState("");
+  const load = useCallback(
+    async signal => {
+      setLoadError("");
+      try {
+        const page = await listErrandActionOpinions(
+          errandId,
+          actionId,
+          { page: 0, size: 50 },
+          await getAccessToken(),
+          signal
+        );
+        if (!signal?.aborted) setOpinions(page.content);
+      } catch (error) {
+        if (!signal?.aborted) setLoadError(error?.message || "의견을 불러오지 못했어요.");
+      }
+    },
+    [errandId, actionId]
+  );
+  const after = useCallback(async () => {
+    setDraft("");
+    await load();
+  }, [load]);
+  const { run, busy, error, forget } = useAction(after);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const content = draft.trim();
+  return (
+    <View style={styles.opinions}>
+      <Text style={styles.muted}>검토가 끝날 때까지 포인트는 보관돼요.</Text>
+      {loadError ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {loadError}
+        </Text>
+      ) : opinions === null ? (
+        <ActivityIndicator color="#6395F8" accessibilityLabel="의견 불러오는 중" />
+      ) : (
+        opinions.map(opinion => (
+          <Text key={opinion.id} style={styles.opinion}>
+            {opinion.content}
+          </Text>
+        ))
+      )}
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      {canSubmit ? (
+        <>
+          <TextInput
+            accessibilityLabel="검토 의견"
+            placeholder="운영자에게 전할 의견을 적어주세요"
+            value={draft}
+            maxLength={2000}
+            multiline
+            onChangeText={text => {
+              forget("opinion");
+              setDraft(text);
+            }}
+            style={styles.input}
+          />
+          <MainButton
+            label={busy ? "보내는 중…" : "의견 보내기"}
+            accessibilityLabel="검토 의견 보내기"
+            disabled={Boolean(busy) || !content}
+            onPress={() =>
+              run("opinion", (requestId, token) =>
+                submitErrandActionOpinion(errandId, actionId, { requestId, content }, token)
+              )
+            }
+          />
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 function MainButton({ label, accessibilityLabel, onPress, disabled, secondary, flex }) {
   return (
     <Pressable
@@ -436,6 +539,15 @@ function MainButton({ label, accessibilityLabel, onPress, disabled, secondary, f
 
 const styles = StyleSheet.create({
   section: { marginTop: 28, gap: 10 },
+  opinions: { gap: 8, marginBottom: 8 },
+  opinion: {
+    color: "#42464C",
+    fontSize: 13,
+    lineHeight: 19,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: "#FFFFFF",
+  },
   sectionTitle: { color: "#25272A", fontSize: 14, fontWeight: "700" },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   muted: { color: "#858B94", fontSize: 13, lineHeight: 19 },

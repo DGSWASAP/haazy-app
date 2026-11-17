@@ -551,3 +551,75 @@ test("non_party_cannot_act_on_an_errand_in_progress", async () => {
     await h.dispose();
   }
 });
+
+test("review_opinion_reuses_request_id_for_same_text_and_renews_it_after_edit", async () => {
+  let ids = 0;
+  const createRequestId = jest.fn(() => `request-${++ids}`);
+  const submitErrandActionOpinion = jest.fn(async () => {
+    throw new Error("offline");
+  });
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 1, performerId: 2, status: "IN_PROGRESS" }),
+      getErrandWorkflow: async () =>
+        workflowOf({
+          workflowStatus: "UNDER_REVIEW",
+          currentAction: { id: 5, kind: "COMPLETION", status: "ESCALATED" },
+          permissions: { ...workflowOf().permissions, canSubmitOpinion: true },
+        }),
+      listErrandActionOpinions: async () =>
+        applicationPage([{ id: "1", content: "상대 의견입니다" }]),
+      submitErrandActionOpinion,
+      createRequestId,
+    },
+    { id: "15" }
+  );
+  try {
+    const write = text =>
+      act(async () =>
+        h.tree.root.findByProps({ accessibilityLabel: "검토 의견" }).props.onChangeText(text)
+      );
+    expect(texts(h.tree)).toContain("운영자가 검토하고 있어요");
+    expect(texts(h.tree)).toContain("상대 의견입니다");
+    expect(h.tree.root.findByProps({ accessibilityLabel: "검토 의견 보내기" }).props.disabled).toBe(
+      true
+    );
+    await write("받은 물건 사진 첨부해요");
+    await pressLabel(h, "검토 의견 보내기");
+    await pressLabel(h, "검토 의견 보내기");
+    await write("받은 물건 사진을 다시 확인해 주세요");
+    await pressLabel(h, "검토 의견 보내기");
+    expect(
+      submitErrandActionOpinion.mock.calls.map(([, actionId, body]) => [actionId, body])
+    ).toEqual([
+      [5, { requestId: "request-1", content: "받은 물건 사진 첨부해요" }],
+      [5, { requestId: "request-1", content: "받은 물건 사진 첨부해요" }],
+      [5, { requestId: "request-2", content: "받은 물건 사진을 다시 확인해 주세요" }],
+    ]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("party_without_opinion_permission_sees_review_without_input", async () => {
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 1, performerId: 2, status: "IN_PROGRESS" }),
+      getErrandWorkflow: async () =>
+        workflowOf({
+          workflowStatus: "UNDER_REVIEW",
+          currentAction: { id: 5, kind: "CANCELLATION", status: "ESCALATED" },
+        }),
+      listErrandActionOpinions: async () => applicationPage([]),
+    },
+    { id: "15" }
+  );
+  try {
+    expect(texts(h.tree)).toContain("운영자가 검토하고 있어요");
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "검토 의견" })).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
