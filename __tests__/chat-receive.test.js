@@ -18,9 +18,12 @@ const room = id => ({
   unread: null,
   avatar: null,
   lastMessage: null,
+  lastReadMessageId: "0",
+  members: [],
 });
 
 async function mount(file, api = {}, props = {}, params = { conversationId: "15" }) {
+  const makeUuid = jest.fn(() => "83ced5c2-1136-4638-9e07-fc72d3efc89f");
   let focused = true,
     currentParams = params,
     nextTimer = 0;
@@ -73,6 +76,10 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
         SafeAreaView: "SafeAreaView",
         useSafeAreaInsets: () => ({ top: 24, bottom: 0 }),
       },
+      "expo-modules-core": { uuid: { v4: makeUuid } },
+      "../../providers/CurrentUserProvider": {
+        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
+      },
       "expo-status-bar": { StatusBar: "StatusBar" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "expo-router": {
@@ -85,7 +92,9 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
       },
       "../../services/api/chat/chatApi": {
         getChatApiConfigError: () => null,
-        CHAT_SEND_UNAVAILABLE_REASON: "메시지 전송은 준비 중입니다.",
+        CHAT_MESSAGE_LIMIT: 1000,
+        compareChatIds: (left, right) => Number(left) - Number(right),
+        markChatRead: async () => {},
         ...api,
       },
       "../../components/LiquidGlass": {
@@ -114,6 +123,7 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
   });
   return {
     tree,
+    makeUuid,
     intervals,
     router,
     openNotificationSettings,
@@ -283,14 +293,18 @@ test("authoritative_room_list_removes_missing_rooms_and_polling_stops_offscreen"
 
 test("a_rooms_late_messages_cannot_replace_another_rooms_history", async () => {
   const first = pending();
-  const fetchChatMessages = jest.fn(({ conversationId }) =>
+  const syncChatMessages = jest.fn(({ conversationId }) =>
     conversationId === "15"
       ? first.promise
-      : Promise.resolve([{ id: "42", text: "두 번째 방", from: "unknown" }])
+      : Promise.resolve({
+          messages: [{ id: "42", text: "두 번째 방", from: "unknown" }],
+          nextCursor: "42",
+          hasMore: false,
+        })
   );
   const h = await mount("src/screens/chat/ChatRoomScreen.js", {
     getChatRoom: async id => room(id),
-    fetchChatMessages,
+    syncChatMessages,
   });
   try {
     await h.params({ conversationId: "16" });
@@ -370,6 +384,9 @@ test("failed_send_preserves_exact_draft_and_duplicate_presses_do_not_send_twice"
     );
     expect(h.tree.root.findByType("FlatList").props.data).toEqual([]);
     expect(sent).not.toHaveBeenCalled();
+    await act(async () => button.props.onPress());
+    expect(send.mock.calls[1][0].requestId).toBe(send.mock.calls[0][0].requestId);
+    expect(h.makeUuid).toHaveBeenCalledTimes(1);
     expect(
       h.tree.root.findAllByType("Text").some(node => node.props.accessibilityRole === "alert")
     ).toBe(true);
@@ -380,16 +397,16 @@ test("failed_send_preserves_exact_draft_and_duplicate_presses_do_not_send_twice"
 });
 
 test("invalid_room_route_does_not_poll_or_read_an_arbitrary_room", async () => {
-  const fetchChatMessages = jest.fn(),
+  const syncChatMessages = jest.fn(),
     getChatRoom = jest.fn();
   const h = await mount(
     "src/screens/chat/ChatRoomScreen.js",
-    { getChatRoom, fetchChatMessages },
+    { getChatRoom, syncChatMessages },
     {},
     { conversationId: ["15", "16"] }
   );
   try {
-    expect(fetchChatMessages).not.toHaveBeenCalled();
+    expect(syncChatMessages).not.toHaveBeenCalled();
     expect(getChatRoom).not.toHaveBeenCalled();
     expect(h.intervals.size).toBe(0);
   } finally {
@@ -397,28 +414,70 @@ test("invalid_room_route_does_not_poll_or_read_an_arbitrary_room", async () => {
   }
 });
 
-test("failed_room_batch_aborts_its_outstanding_sibling_before_releasing_the_handle", async () => {
-  const messages = pending();
-  let signal;
+test("room_failure_does_not_sync_messages_before_membership_is_confirmed", async () => {
+  const syncChatMessages = jest.fn();
   const h = await mount("src/screens/chat/ChatRoomScreen.js", {
     getChatRoom: async () => {
       throw new Error("방 정보 오류");
     },
-    fetchChatMessages: options => {
-      signal = options.signal;
-      return messages.promise;
-    },
+    syncChatMessages,
   });
   try {
     await h.focus(false);
-    expect(signal.aborted).toBe(true);
+    expect(syncChatMessages).not.toHaveBeenCalled();
     expect(
       h.tree.root
         .findAllByType("Text")
         .some(node => node.props.children === "메시지를 불러오는 중...")
     ).toBe(false);
   } finally {
-    messages.resolve([]);
+    await h.dispose();
+  }
+});
+
+test("room_merges_sent_and_synced_messages_once_and_marks_the_synced_cursor_read", async () => {
+  const first = { id: "42", text: "받은 메시지", senderId: "9", senderNickname: "친구" };
+  const sent = { id: "43", text: "보낸 메시지", senderId: "8" };
+  const syncChatMessages = jest.fn(async ({ afterId }) => {
+    if (afterId === "0") return { messages: [first], nextCursor: "42", hasMore: true };
+    if (afterId === "42" && syncChatMessages.mock.calls.length > 2)
+      return { messages: [sent], nextCursor: "43", hasMore: false };
+    return { messages: [], nextCursor: afterId, hasMore: false };
+  });
+  let members = [{ id: 9, lastReadMessageId: 0 }];
+  const markChatRead = jest.fn(async () => {});
+  const createChatMessage = jest.fn(async () => sent);
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => ({ ...room(15), members }),
+    syncChatMessages,
+    markChatRead,
+    createChatMessage,
+  });
+  try {
+    expect(syncChatMessages.mock.calls.map(([request]) => request.afterId)).toEqual(["0", "42"]);
+    const input = h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
+    await act(async () => input.props.onChangeText(sent.text));
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "메시지 보내기" }).props.onPress()
+    );
+    expect(createChatMessage).toHaveBeenCalledWith({
+      conversationId: "15",
+      content: sent.text,
+      requestId: h.makeUuid.mock.results[0].value,
+      signal: expect.any(AbortSignal),
+    });
+    expect(input.props.value).toBe("");
+    const messageList = () => h.tree.root.findByType("FlatList").props.data;
+    expect(messageList().map(({ id, from }) => [id, from])).toEqual([
+      ["43", "user"],
+      ["42", "other"],
+    ]);
+    members = [{ id: 9, lastReadMessageId: 43 }];
+    await h.tick();
+    expect(messageList().map(message => message.id)).toEqual(["43", "42"]);
+    expect(messageList()[0].isRead).toBe(true);
+    expect(markChatRead.mock.calls.map(([, cursor]) => cursor)).toEqual(["42", "43"]);
+  } finally {
     await h.dispose();
   }
 });

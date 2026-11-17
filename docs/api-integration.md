@@ -65,9 +65,9 @@ AI API 설명은 `postType/context`를 multipart로 보낸다고 하지만 OpenA
 
 ### 채팅
 
-실제 경로는 `/api/chat/rooms`, `/api/chat/rooms/{chatRoomId}`, `/participants`, `/messages`, `/api/chat/rooms/my`다. 목록·방·메시지를 서버에서 읽고 화면 활성/전경에서만 새로고침한다. 이동 인자는 방 ID만 사용한다. 방 이름을 상대 닉네임으로 해석하거나 participants/username을 본인 ID로 추정하지 않는다. 최근 메시지·안 읽음·읽음 시각도 합성하지 않는다.
+채팅방 목록·상세·생성·초대는 기존 REST 경로를 사용한다. 방 목록에는 서버의 최신 메시지와 안 읽음 여부를 표시한다. 대화 화면은 전경에서 `GET /api/chat/rooms/{id}/messages/sync`를 마지막 커서부터 조회하고 ID로 중복을 제거한다. `PUT /api/chat/rooms/{id}/read`로 읽음 위치를 갱신하며, 본인 메시지는 서버 발신자 ID와 내 프로필 ID를 비교해 구분한다.
 
-송신·실시간·ACK·본인 식별·선정 전 1:1 방 재사용·사진 계약은 미확인이다. `/conversations`나 추정 POST 메시지 경로를 호출하지 않으며 송신 UI는 준비 중으로 표시한다. 방 생성/참가자 추가 어댑터는 계약 테스트되지만 일반 사용자 직접 매칭 UI는 아직 연결하지 않았다.
+문자는 `POST /api/chat/rooms/{id}/messages`에 `content`와 `requestId`를 보내고 서버 응답을 화면에 반영한다. 같은 초안의 재시도에는 요청 UUID를 재사용한다. 화면이 활성 상태일 때 10초마다 새 메시지를 확인한다. STOMP, 사진 전송·조회, 게시글 문의방 연결은 후속 범위다.
 
 ### 분실물
 
