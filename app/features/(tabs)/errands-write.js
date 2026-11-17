@@ -1,6 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../../src/components/BackIcon";
-import { launchImageLibraryAsync } from "expo-image-picker";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
