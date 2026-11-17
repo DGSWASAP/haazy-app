@@ -211,6 +211,7 @@ export default function PhotoPostDraft({ postType, title, content, onApply, disa
           onPress={() => {
             cancel();
             setImage(null);
+            setContext("");
             setError("");
           }}
         />
