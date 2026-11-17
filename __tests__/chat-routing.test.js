@@ -42,11 +42,14 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
       createdAt: "2026-11-07T00:00:00Z",
     },
   ];
-  const fetchChatMessages = jest.fn(async () => messages);
+  const syncChatMessages = jest.fn(async () => ({ messages, nextCursor: "42", hasMore: false }));
+  const markChatRead = jest.fn();
   const getChatRoom = jest.fn(async () => ({
     id: "15",
     name: "서버 채팅방",
     participants: ["opaque-a", "opaque-b"],
+    lastReadMessageId: "0",
+    members: [],
   }));
   const load = createLoader(
     {
@@ -62,12 +65,16 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
       "react-native": {
         AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
       },
+      "../../providers/CurrentUserProvider": {
+        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
+      },
       "./ChatScreen": { default: "ChatScreen", __esModule: true },
       "../../services/api/chat/chatApi": {
-        fetchChatMessages,
+        syncChatMessages,
+        markChatRead,
+        compareChatIds: (left, right) => Number(left) - Number(right),
         getChatRoom,
         getChatApiConfigError: () => null,
-        CHAT_SEND_UNAVAILABLE_REASON: "메시지 전송은 준비 중입니다.",
       },
     },
     { setInterval: () => 1, clearInterval: () => {} }
@@ -78,15 +85,16 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
     await act(async () => {
       tree = create(React.createElement(ChatRoom));
     });
-    expect(fetchChatMessages).toHaveBeenCalledWith({
+    expect(syncChatMessages).toHaveBeenCalledWith({
       conversationId: "15",
+      afterId: "0",
       signal: expect.any(AbortSignal),
     });
     const props = tree.root.findByType("ChatScreen").props;
     expect(props.conversationName).toBe("서버 채팅방");
-    expect(props.initialMessages).toEqual(messages);
-    expect(props.onSendMessage).toBeUndefined();
-    expect(props.sendUnavailableReason).toContain("준비 중");
+    expect(props.initialMessages).toEqual([{ ...messages[0], isRead: false }]);
+    expect(props.onSendMessage).toEqual(expect.any(Function));
+    expect(markChatRead).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal));
   } finally {
     if (tree) await act(async () => tree.unmount());
   }

@@ -106,13 +106,45 @@ test("all_five_published_chat_REST_operations_use_actual_paths_and_fields", asyn
   assert.deepEqual(JSON.parse(h.calls[3].options.body), { username: "opaque-c" });
 });
 
-test("unconfirmed_send_protocol_never_posts_to_guessed_message_path", async () => {
+test("text_send_uses_the_documented_path_and_client_supplied_retry_id", async () => {
   const h = harness();
-  await assert.rejects(
-    () => h.api.createChatMessage({ conversationId: "15", message: { text: "hello" } }),
-    /준비 중/
-  );
-  assert.equal(h.calls.length, 0);
+  const requestId = "83ced5c2-1136-4638-9e07-fc72d3efc89f";
+  const args = { conversationId: "15", content: message.content, requestId };
+  h.reply({ ...message, requestId, senderId: 8, senderNickname: "하이지" });
+  const sent = await h.api.createChatMessage(args);
+  await h.api.createChatMessage(args);
+  assert.equal(sent.id, "42");
+  assert.equal(sent.senderId, "8");
+  assert.equal(sent.senderNickname, "하이지");
+  for (const { url, options } of h.calls) {
+    assert.equal(new URL(url).pathname, "/api/chat/rooms/15/messages");
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, "Bearer signed-in-token");
+    assert.deepEqual(JSON.parse(options.body), { content: message.content, requestId });
+  }
+  await assert.rejects(() => h.api.createChatMessage({ ...args, content: " " }));
+  await assert.rejects(() => h.api.createChatMessage({ ...args, content: "a".repeat(1001) }));
+  await assert.rejects(() => h.api.createChatMessage({ ...args, requestId: "invalid" }));
+  assert.equal(h.calls.length, 2);
+});
+
+test("message_sync_checks_progress_and_read_sends_an_integer_position", async () => {
+  const h = harness();
+  const args = { conversationId: "15", afterId: "41" };
+  h.reply({ content: [message], nextCursor: 42, hasMore: true });
+  const page = await h.api.syncChatMessages(args);
+  assert.equal(page.messages[0].id, "42");
+  assert.equal(page.nextCursor, "42");
+  assert.equal(page.hasMore, true);
+  assert.equal(new URL(h.calls[0].url).pathname, "/api/chat/rooms/15/messages/sync");
+  assert.equal(new URL(h.calls[0].url).searchParams.get("afterId"), "41");
+  h.reply({ content: [], nextCursor: 41, hasMore: true });
+  await assert.rejects(() => h.api.syncChatMessages(args), /동기화 위치/);
+  h.reply(null);
+  await h.api.markChatRead("15", "42");
+  assert.equal(new URL(h.calls[2].url).pathname, "/api/chat/rooms/15/read");
+  assert.equal(h.calls[2].options.method, "PUT");
+  assert.deepEqual(JSON.parse(h.calls[2].options.body), { lastReadMessageId: 42 });
 });
 
 test("chat_malformed_or_cross_room_messages_are_not_silently_mapped", async () => {
