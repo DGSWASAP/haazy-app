@@ -1,4 +1,6 @@
-import { request } from "../api";
+import { Platform } from "react-native";
+import { validateDraftImage } from "../ai/postDraftApi";
+import { apiUrl, getValidAccessToken, request } from "../api";
 export async function listErrands(
   { keyword, categoryId, page = 0, size = 20 } = {},
   token,
@@ -295,4 +297,72 @@ export async function submitErrandActionOpinion(
       body,
     })
   );
+}
+
+// 심부름 사진: 모집 중인 글의 작성자만 첨부·삭제하고, 로그인한 사용자는 Bearer 헤더로 조회한다.
+export const MAX_ERRAND_PHOTOS = 5;
+const MAX_PHOTO_PIXELS = 20_000_000;
+
+export function validateErrandPhoto(image) {
+  const { type } = validateDraftImage(image);
+  if (
+    Number.isFinite(image.width) &&
+    Number.isFinite(image.height) &&
+    image.width * image.height > MAX_PHOTO_PIXELS
+  )
+    throw new Error("2,000만 화소 이하의 사진을 선택해주세요.");
+  return type;
+}
+function normalizePhoto(photo, errandId) {
+  if (
+    !photo ||
+    !/^[1-9]\d*$/.test(String(photo.id)) ||
+    typeof photo.url !== "string" ||
+    !photo.url.startsWith(`/api/errands/${errandId}/photos/`)
+  )
+    throw new Error("심부름 사진 정보가 올바르지 않습니다.");
+  return { ...photo, id: String(photo.id) };
+}
+/** 상세·목록 응답의 photos에서 표시 가능한 사진만 남긴다. */
+export function getErrandPhotos(item) {
+  if (!Array.isArray(item?.photos)) return [];
+  return item.photos.flatMap(photo => {
+    try {
+      return [normalizePhoto(photo, item.id)];
+    } catch {
+      return [];
+    }
+  });
+}
+/** Image에 넘길 source. 사진 URL은 Bearer 인증이 필요하다. */
+export async function getErrandPhotoSource(photo) {
+  return {
+    uri: apiUrl(photo.url),
+    headers: { Authorization: `Bearer ${await getValidAccessToken()}` },
+  };
+}
+export async function uploadErrandPhoto(errandId, image, { requestId } = {}, token) {
+  const type = validateErrandPhoto(image);
+  const id = pathId(errandId);
+  const body = new FormData();
+  body.append("requestId", requestKey(requestId));
+  body.append(
+    "image",
+    Platform.OS === "web"
+      ? image.file
+      : { uri: image.uri, type, name: type === "image/png" ? "photo.png" : "photo.jpg" }
+  );
+  return normalizePhoto(
+    await request(`/api/errands/${id}/photos`, token, {
+      method: "POST",
+      body,
+      timeoutMs: 60000,
+    }),
+    id
+  );
+}
+export function deleteErrandPhoto(errandId, photoId, token) {
+  return request(`/api/errands/${pathId(errandId)}/photos/${pathId(photoId)}`, token, {
+    method: "DELETE",
+  });
 }
