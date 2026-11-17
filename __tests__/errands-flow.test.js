@@ -623,3 +623,39 @@ test("party_without_opinion_permission_sees_review_without_input", async () => {
     await h.dispose();
   }
 });
+
+test("applied_tab_lists_my_applications_and_opens_the_errand_not_the_application", async () => {
+  const listMyErrandApplications = jest.fn(async () =>
+    applicationPage([
+      { id: "7", errandId: "15", errandTitle: "물 가져다 주세요", status: "APPLIED" },
+      { id: "8", errandId: "16", errandTitle: "책 반납", status: "REJECTED" },
+    ])
+  );
+  const h = await mount(
+    "app/features/mypage/myerrand.js",
+    {
+      listMyErrandsHistory: async () => page([]),
+      listMyErrands: async () => page([]),
+      listMyErrandApplications,
+    },
+    { tab: "applied" }
+  );
+  try {
+    expect(listMyErrandApplications).toHaveBeenCalledWith(
+      { page: 0, size: 20 },
+      "token",
+      expect.anything()
+    );
+    expect(ids(h.tree)).toEqual(["7", "8"]);
+    expect(texts(h.tree)).toContain("선정 대기");
+    await act(async () => card(h.tree, "선정 안 됨").props.onPress());
+    expect(ids(h.tree)).toEqual(["8"]);
+    await act(async () => card(h.tree, "책 반납").props.onPress());
+    expect(h.router.navigate).toHaveBeenCalledWith({
+      pathname: "/features/(tabs)/errand-detail",
+      params: { id: "16" },
+    });
+  } finally {
+    await h.dispose();
+  }
+});
