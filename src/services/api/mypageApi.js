@@ -197,3 +197,21 @@ export async function getMyPosts(token, signal) {
   ]);
   return posts.filter(post => post.authorId === profile.id);
 }
+
+/**
+ * 내 포인트 잔액·보관액 요약 (GET /api/points/me/summary)
+ * 서버가 계산할 수 없다고 null을 준 값은 0으로 바꾸지 않고 '미확인'으로 둔다.
+ */
+export async function getMyPointSummary(token, signal) {
+  const res = await request("/api/points/me/summary", token, { signal });
+  const amount = value => (Number.isSafeInteger(value) ? value : null);
+  if (!res || amount(res.confirmedBalance) === null)
+    throw new Error("포인트 요약 응답이 올바르지 않습니다.");
+  return {
+    confirmedBalance: res.confirmedBalance,
+    reservedPoints: amount(res.reservedPoints),
+    availableBalance: res.balanceConsistent === false ? null : amount(res.availableBalance),
+    pendingRewardPoints:
+      res.pendingRewardPointsKnown === false ? null : amount(res.pendingRewardPoints),
+  };
+}

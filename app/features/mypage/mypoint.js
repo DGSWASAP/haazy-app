@@ -1,7 +1,7 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { listMyPointTransactions } from "@services/api/mypageApi";
+import { getMyPointSummary, listMyPointTransactions } from "@services/api/mypageApi";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
@@ -92,6 +92,20 @@ export default function MyPoint() {
       }
     },
     [profile.id, refreshProfile]
+  );
+  // 보관·사용 가능·지급 대기액. undefined는 불러오는 중, null은 조회 실패.
+  const [summary, setSummary] = useState({ ownerId: profile.id, value: undefined });
+  const pointSummary = summary.ownerId === profile.id ? summary.value : undefined;
+  useFocusEffect(
+    useCallback(() => {
+      const controller = new AbortController();
+      const ownerId = profile.id;
+      setSummary({ ownerId, value: undefined });
+      getMyPointSummary(undefined, controller.signal)
+        .then(value => !controller.signal.aborted && setSummary({ ownerId, value }))
+        .catch(() => !controller.signal.aborted && setSummary({ ownerId, value: null }));
+      return () => controller.abort();
+    }, [profile.id])
   );
   useFocusEffect(
     useCallback(() => {
@@ -188,6 +202,24 @@ export default function MyPoint() {
                 {points === null ? "—" : points.toLocaleString()}{" "}
                 <Text style={styles.pointUnit}>P</Text>
               </Text>
+
+              <View style={styles.summaryRow}>
+                {[
+                  ["사용 가능", pointSummary?.availableBalance],
+                  ["심부름 보관 중", pointSummary?.reservedPoints],
+                  ["받을 예정", pointSummary?.pendingRewardPoints],
+                ].map(([label, value]) => (
+                  <View key={label} style={styles.summaryItem}>
+                    <Text style={styles.summaryValue}>
+                      {typeof value === "number" ? `${value.toLocaleString()} P` : "—"}
+                    </Text>
+                    <Text style={styles.summaryLabel}>{label}</Text>
+                  </View>
+                ))}
+              </View>
+              {pointSummary === null ? (
+                <Text accessibilityRole="alert">보관·사용 가능 포인트를 확인하지 못했습니다.</Text>
+              ) : null}
 
               <Text>충전 체험 포인트: {previewPointsDelta.toLocaleString()} P</Text>
               {profileError ? (
@@ -418,6 +450,17 @@ const styles = StyleSheet.create({
     maxWidth: 580,
     alignSelf: "center",
   },
+  summaryRow: { flexDirection: "row", gap: 8, marginVertical: 12 },
+  summaryItem: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: "#F4F7F5",
+    alignItems: "center",
+    gap: 2,
+  },
+  summaryValue: { color: "#111111", fontSize: 14, fontWeight: "700" },
+  summaryLabel: { color: "#64748B", fontSize: 11 },
   balanceCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 24,
