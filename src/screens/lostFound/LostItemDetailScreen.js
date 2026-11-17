@@ -7,9 +7,16 @@ import { PrimaryButton } from "../../components/PrimaryButton";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import { ROUTES } from "../../routes/routes";
-import { deleteLostItem, getLostItem } from "../../services/api/lostFound/lostFoundApi";
+import {
+  completeLostItem,
+  deleteLostItem,
+  deleteLostPhoto,
+  getLostItem,
+  uploadLostPhoto,
+} from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
 import { useLostStyles } from "./styles";
+import LostItemPhotos from "./LostItemPhotos";
 
 export default function LostItemDetailScreen() {
   const styles = useLostStyles();
@@ -20,6 +27,8 @@ export default function LostItemDetailScreen() {
     [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false),
     [error, setError] = useState("");
+  const [changing, setChanging] = useState(false),
+    [confirmComplete, setConfirmComplete] = useState(false);
   const pending = useRef(null),
     generation = useRef(0),
     token = useRef(null),
@@ -51,6 +60,8 @@ export default function LostItemDetailScreen() {
       generation.current += 1;
       mutation.current = false;
       setDeleting(false);
+      setChanging(false);
+      setConfirmComplete(false);
       load();
       return () => {
         generation.current += 1;
@@ -58,6 +69,31 @@ export default function LostItemDetailScreen() {
       };
     }, [load])
   );
+
+  const mutate = async action => {
+    if (!item || item.authorId !== profile.id || mutation.current) return false;
+    const revision = generation.current,
+      controller = new AbortController();
+    mutation.current = true;
+    pending.current = controller;
+    setChanging(true);
+    setError("");
+    try {
+      const updated = await action(controller.signal);
+      if (revision !== generation.current || controller.signal.aborted) return false;
+      setItem(updated);
+      return true;
+    } catch (error) {
+      if (revision === generation.current)
+        setError(error.message || "처리 결과를 확인하지 못했습니다. 다시 시도해주세요.");
+      return false;
+    } finally {
+      if (revision === generation.current) {
+        mutation.current = false;
+        setChanging(false);
+      }
+    }
+  };
 
   const remove = () => {
     if (!item || item.authorId !== profile.id || mutation.current) return;
@@ -127,27 +163,89 @@ export default function LostItemDetailScreen() {
                   <Text style={styles.text}>{item.characteristics}</Text>
                 </>
               ) : null}
-              <Text style={styles.note}>사진 첨부는 준비 중입니다.</Text>
+              {item.completedAt ? (
+                <Text style={styles.note}>
+                  완료 일시 {new Date(item.completedAt).toLocaleString("ko-KR")}
+                </Text>
+              ) : null}
+              <LostItemPhotos
+                key={`${profile.id}:${item.id}`}
+                item={item}
+                editable={own}
+                busy={deleting || changing}
+                onUpload={(asset, requestId) =>
+                  mutate(async signal => {
+                    const photo = await uploadLostPhoto(
+                      item.id,
+                      asset,
+                      requestId,
+                      token.current,
+                      signal
+                    );
+                    return {
+                      ...item,
+                      photos: [
+                        ...(item.photos ?? []).filter(existing => existing.id !== photo.id),
+                        photo,
+                      ],
+                    };
+                  })
+                }
+                onDelete={photoId =>
+                  mutate(async signal => {
+                    await deleteLostPhoto(item.id, photoId, token.current, signal);
+                    return {
+                      ...item,
+                      photos: (item.photos ?? []).filter(photo => photo.id !== photoId),
+                    };
+                  })
+                }
+              />
             </View>
             {own ? (
               <>
                 <PrimaryButton
                   title="게시글 수정"
-                  disabled={deleting}
+                  disabled={deleting || changing}
                   onPress={() =>
                     router.push({ pathname: ROUTES.LOST_FOUND_WRITE, params: { id: item.id } })
                   }
                 />
                 {!["COMPLETED", "CLOSED"].includes(item.status) ? (
                   <PrimaryButton
-                    title={item.type === "LOST" ? "찾았어요 (준비 중)" : "반환 완료 (준비 중)"}
-                    disabled
+                    title={item.type === "LOST" ? "찾았어요" : "반환 완료"}
+                    disabled={deleting || changing}
+                    onPress={() => setConfirmComplete(true)}
                   />
+                ) : null}
+                {confirmComplete ? (
+                  <View style={styles.card}>
+                    <Text style={styles.text}>
+                      이 게시글을 {item.type === "LOST" ? "찾았어요" : "반환 완료"} 상태로
+                      완료할까요?
+                    </Text>
+                    <PrimaryButton
+                      title="완료 처리 확인"
+                      loading={changing}
+                      disabled={deleting}
+                      onPress={async () => {
+                        if (
+                          await mutate(signal => completeLostItem(item.id, token.current, signal))
+                        )
+                          setConfirmComplete(false);
+                      }}
+                    />
+                    <PrimaryButton
+                      title="완료 확인 취소"
+                      disabled={deleting || changing}
+                      onPress={() => setConfirmComplete(false)}
+                    />
+                  </View>
                 ) : null}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="게시글 삭제"
-                  disabled={deleting}
+                  disabled={deleting || changing}
                   onPress={remove}
                   style={styles.destructive}
                 >
