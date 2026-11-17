@@ -19,7 +19,15 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-async function screen(check) {
+async function screen(
+  check,
+  summary = async () => ({
+    confirmedBalance: 0,
+    reservedPoints: 0,
+    availableBalance: 0,
+    pendingRewardPoints: 0,
+  })
+) {
   const requests = [];
   const refreshProfile = jest.fn(async () => {});
   let balance = null;
@@ -64,6 +72,7 @@ async function screen(check) {
       }),
     },
     "@services/api/mypageApi": {
+      getMyPointSummary: summary,
       listMyPointTransactions: (options, token, signal) => {
         const result = deferred();
         requests.push({ ...result, options, signal });
@@ -183,3 +192,39 @@ test("point screen refreshes authoritative balance on focus and renders zero wit
     await setFocused(true);
     expect(refreshProfile).toHaveBeenCalledTimes(2);
   }));
+
+const allTexts = root =>
+  root
+    .findAllByType("Text")
+    .map(node => [node.props.children].flat().join(""))
+    .join(" | ");
+
+test("point_summary_shows_server_amounts_and_keeps_unknown_values_unknown", () =>
+  screen(
+    async ({ root }) => {
+      const text = allTexts(root());
+      expect(text).toContain("1,200 P");
+      expect(text).toContain("300 P");
+      expect(text).toContain("사용 가능");
+      expect(text).toContain("받을 예정");
+      expect(text).not.toContain("확인하지 못했습니다");
+    },
+    async () => ({
+      confirmedBalance: 1500,
+      reservedPoints: 300,
+      availableBalance: 1200,
+      pendingRewardPoints: null,
+    })
+  ));
+
+test("point_summary_failure_is_reported_without_inventing_zero", () =>
+  screen(
+    async ({ root }) => {
+      const text = allTexts(root());
+      expect(text).toContain("보관·사용 가능 포인트를 확인하지 못했습니다.");
+      expect(text).toContain("— | 사용 가능 | — | 심부름 보관 중 | — | 받을 예정");
+    },
+    async () => {
+      throw new Error("offline");
+    }
+  ));
