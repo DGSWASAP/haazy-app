@@ -29,7 +29,17 @@ async function mount(file, api, initialParams = {}) {
   const router = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), canGoBack: () => true };
   const alerts = jest.fn();
   const launchImageLibraryAsync = jest.fn();
-  const { getErrandRole } = createLoader()("src/services/api/errand/errandApi.js");
+  const { getErrandRole, getErrandPhotos, validateErrandPhoto, MAX_ERRAND_PHOTOS } = createLoader()(
+    "src/services/api/errand/errandApi.js"
+  );
+  const errandApi = {
+    getErrandPhotos,
+    validateErrandPhoto,
+    MAX_ERRAND_PHOTOS,
+    getErrandPhotoSource: async photo => ({ uri: photo.url }),
+    ...api,
+    getErrandRole,
+  };
   const load = createLoader({
     "../services/session": { subscribeSession: () => () => {} },
     "react-native": {
@@ -74,8 +84,8 @@ async function mount(file, api, initialParams = {}) {
     "../../../src/services/session": { getAccessToken: async () => "token" },
     "@services/session": { getAccessToken: async () => "token" },
     "@services/requestId": { createRequestId: api.createRequestId ?? (() => "request-1") },
-    "../../../src/services/api/errand/errandApi": { ...api, getErrandRole },
-    "@services/api/errand/errandApi": { ...api, getErrandRole },
+    "../../../src/services/api/errand/errandApi": errandApi,
+    "@services/api/errand/errandApi": errandApi,
     "@services/api/mypageApi": {
       getMyErrandsHistory: async (...args) => (await api.listMyErrandsHistory(...args)).content,
       getMyErrands: async (...args) => (await api.listMyErrands(...args)).content,
@@ -655,6 +665,142 @@ test("applied_tab_lists_my_applications_and_opens_the_errand_not_the_application
       pathname: "/features/(tabs)/errand-detail",
       params: { id: "16" },
     });
+  } finally {
+    await h.dispose();
+  }
+});
+
+const photoOf = id => ({ id, url: `/api/errands/15/photos/${id}`, contentType: "image/jpeg" });
+const pickedImage = (extra = {}) => ({
+  canceled: false,
+  assets: [
+    {
+      uri: "blob:new",
+      mimeType: "image/jpeg",
+      fileSize: 1024,
+      width: 800,
+      height: 600,
+      file: { type: "image/jpeg", size: 1024 },
+      ...extra,
+    },
+  ],
+});
+
+test("detail_shows_only_this_errands_photos_with_authenticated_source", async () => {
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () =>
+        errand(15, {
+          requesterId: 3,
+          photos: [photoOf(1), photoOf(2), { id: 9, url: "/api/errands/99/photos/9" }],
+        }),
+      listMyErrandApplications: async () => applicationPage([]),
+    },
+    { id: "15" }
+  );
+  try {
+    const hero = () => h.tree.root.findByProps({ accessibilityLabel: "심부름 사진" });
+    expect(hero().props.source).toEqual({ uri: "/api/errands/15/photos/1" });
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "사진 3번 보기" })).toHaveLength(0);
+    await pressLabel(h, "사진 2번 보기");
+    expect(hero().props.source).toEqual({ uri: "/api/errands/15/photos/2" });
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "사진 추가" })).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("owner_photo_upload_retries_with_the_same_request_id_then_reloads", async () => {
+  let ids = 0;
+  let attempts = 0;
+  const getErrand = jest.fn(async () => errand(15));
+  const uploadErrandPhoto = jest.fn(async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error("업로드 실패");
+    return photoOf(3);
+  });
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand,
+      listErrandApplications: async () => applicationPage([]),
+      uploadErrandPhoto,
+      createRequestId: () => `request-${++ids}`,
+    },
+    { id: "15" }
+  );
+  try {
+    h.launchImageLibraryAsync.mockResolvedValue(pickedImage());
+    await pressLabel(h, "사진 추가");
+    expect(texts(h.tree)).toContain("업로드 실패");
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "사진 추가" })).toHaveLength(0);
+    const loadsBefore = getErrand.mock.calls.length;
+    await pressLabel(h, "사진 다시 올리기");
+    expect(uploadErrandPhoto.mock.calls.map(([id, , body]) => [id, body.requestId])).toEqual([
+      ["15", "request-1"],
+      ["15", "request-1"],
+    ]);
+    expect(getErrand.mock.calls.length).toBeGreaterThan(loadsBefore);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("invalid_photo_is_rejected_before_upload_and_full_errand_hides_add", async () => {
+  const uploadErrandPhoto = jest.fn();
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15),
+      listErrandApplications: async () => applicationPage([]),
+      uploadErrandPhoto,
+    },
+    { id: "15" }
+  );
+  try {
+    h.launchImageLibraryAsync.mockResolvedValue(
+      pickedImage({ mimeType: "image/gif", file: { type: "image/gif", size: 1024 } })
+    );
+    await pressLabel(h, "사진 추가");
+    expect(uploadErrandPhoto).not.toHaveBeenCalled();
+    expect(texts(h.tree).join(" ")).toContain("JPEG 또는 PNG");
+  } finally {
+    await h.dispose();
+  }
+
+  const full = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { photos: [1, 2, 3, 4, 5].map(photoOf) }),
+      listErrandApplications: async () => applicationPage([]),
+    },
+    { id: "15" }
+  );
+  try {
+    expect(texts(full.tree).flat().join("")).toContain("사진 5/5");
+    expect(full.tree.root.findAllByProps({ accessibilityLabel: "사진 추가" })).toHaveLength(0);
+  } finally {
+    await full.dispose();
+  }
+});
+
+test("owner_photo_delete_requires_confirmation", async () => {
+  const deleteErrandPhoto = jest.fn(async () => null);
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { photos: [photoOf(1)] }),
+      listErrandApplications: async () => applicationPage([]),
+      deleteErrandPhoto,
+    },
+    { id: "15" }
+  );
+  try {
+    await pressLabel(h, "사진 삭제");
+    expect(deleteErrandPhoto).not.toHaveBeenCalled();
+    await pressLabel(h, "사진 삭제 확인");
+    expect(deleteErrandPhoto).toHaveBeenCalledWith("15", "1", "token");
   } finally {
     await h.dispose();
   }
