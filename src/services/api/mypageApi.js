@@ -192,3 +192,24 @@ export async function getMyPosts(token, signal) {
   ]);
   return posts.filter(post => post.authorId === profile.id);
 }
+
+/**
+ * 회원 공개 프로필 조회 (GET /api/users/{userId}/profile)
+ * 실명·이메일은 응답에 없으며 닉네임·등급·완료 수행 건수 등 공개 정보만 사용한다.
+ */
+export async function getPublicProfile(userId, token, signal) {
+  if (!Number.isSafeInteger(userId) || userId <= 0)
+    throw new Error("회원 정보를 찾을 수 없습니다.");
+  const res = await request(`/api/users/${userId}/profile`, token, { signal });
+  if (res?.id !== userId || typeof res.nickname !== "string" || !res.nickname.trim())
+    throw new Error("회원 프로필 응답이 올바르지 않습니다.");
+  return {
+    id: res.id,
+    nickname: res.nickname,
+    tier: PROFILE_TIERS.get(res.grade) ?? null,
+    introduction: typeof res.introduction === "string" ? res.introduction : "",
+    completedErrandCount: Number.isSafeInteger(res.completedErrandCount)
+      ? res.completedErrandCount
+      : null,
+  };
+}
