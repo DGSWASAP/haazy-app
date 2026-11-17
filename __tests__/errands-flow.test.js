@@ -89,6 +89,11 @@ async function mount(file, api, initialParams = {}) {
     "@services/api/mypageApi": {
       getMyErrandsHistory: async (...args) => (await api.listMyErrandsHistory(...args)).content,
       getMyErrands: async (...args) => (await api.listMyErrands(...args)).content,
+      getPublicProfile:
+        api.getPublicProfile ??
+        (async () => {
+          throw new Error("offline");
+        }),
     },
     "@/providers/CurrentUserProvider": {
       useCurrentUser: () => ({ profile: { id: 1, nickname: "내 닉네임" } }),
@@ -803,5 +808,45 @@ test("owner_photo_delete_requires_confirmation", async () => {
     expect(deleteErrandPhoto).toHaveBeenCalledWith("15", "1", "token");
   } finally {
     await h.dispose();
+  }
+});
+
+test("detail_shows_author_public_profile_and_falls_back_when_unavailable", async () => {
+  const getPublicProfile = jest.fn(async id => ({
+    id,
+    nickname: "작성자 닉네임",
+    tier: "실버",
+    completedErrandCount: 4,
+  }));
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 3, performerId: null }),
+      listMyErrandApplications: async () => applicationPage([]),
+      getPublicProfile,
+    },
+    { id: "15" }
+  );
+  try {
+    expect(getPublicProfile).toHaveBeenCalledWith(3, "token", expect.anything());
+    expect(texts(h.tree)).toContain("작성자 닉네임");
+    expect(texts(h.tree)).toContain("실버 · 심부름 4건 완료");
+  } finally {
+    await h.dispose();
+  }
+
+  const failed = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 3, performerId: null }),
+      listMyErrandApplications: async () => applicationPage([]),
+    },
+    { id: "15" }
+  );
+  try {
+    expect(texts(failed.tree)).toContain("심부름 작성자");
+    expect(texts(failed.tree)).toContain("프로필 정보를 불러오지 못했어요");
+  } finally {
+    await failed.dispose();
   }
 });

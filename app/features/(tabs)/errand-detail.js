@@ -14,6 +14,7 @@ import {
 import { getErrandStatusLabel } from "../../../src/constants/errands";
 import { ErrandActions, ErrandApplicants } from "@components/errand/ErrandWorkflow";
 import { ErrandPhoto, ErrandPhotoManager } from "@components/errand/ErrandPhoto";
+import { useAuthorProfile } from "@components/errand/useAuthorProfile";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { ROUTES } from "../../../src/routes/routes";
 import {
@@ -83,6 +84,7 @@ export default function ErrandDetail() {
   const role = getErrandRole(item || {}, profile?.id);
   const own = role === "requested";
   const canManage = own && item.status === "MATCHING";
+  const author = useAuthorProfile(item?.requesterId);
 
   function back() {
     if (router.canGoBack()) router.back();
@@ -170,9 +172,21 @@ export default function ErrandDetail() {
                 </View>
                 <View style={styles.authorInfo}>
                   <Text style={styles.authorName}>
-                    {(own && profile?.nickname) || "심부름 작성자"}
+                    {author?.nickname || (own && profile?.nickname) || "심부름 작성자"}
                   </Text>
-                  <Text style={styles.authorSub}>프로필 정보 준비 중</Text>
+                  <Text style={styles.authorSub}>
+                    {author
+                      ? [
+                          author.tier,
+                          author.completedErrandCount !== null &&
+                            `심부름 ${author.completedErrandCount}건 완료`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "프로필"
+                      : author === undefined
+                        ? "프로필 불러오는 중"
+                        : "프로필 정보를 불러오지 못했어요"}
+                  </Text>
                 </View>
                 <View style={styles.pointBadge}>
                   <Text style={styles.pointBadgeText}>
