@@ -17,8 +17,6 @@ const PROFILE_TIERS = new Map([
   ["ADMIN", "관리자"],
 ]);
 
-const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : null);
-
 function normalizeProfile(res) {
   if (
     !Number.isSafeInteger(res?.id) ||
@@ -41,9 +39,6 @@ function normalizeProfile(res) {
     tier: PROFILE_TIERS.get(res.grade) ?? "미등급",
     createdAt: res.createdAt,
     pointBalance: res.pointBalance ?? null,
-    // 서버 집계값만 사용한다. 값이 없거나 형식이 다르면 '미확인'으로 둔다.
-    completedErrandCount: count(res.completedErrandCount),
-    communityPostCount: count(res.communityPostCount),
   };
 }
 
