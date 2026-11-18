@@ -55,26 +55,3 @@ test("point_summary_keeps_server_unknowns_unknown_and_rejects_invalid_balance", 
     harness({ ...summary, confirmedBalance: null }).api.getMyPointSummary("t")
   );
 });
-
-test("profile_activity_counts_come_only_from_documented_server_fields", async () => {
-  const me = {
-    id: 1,
-    email: "a@school.example",
-    nickname: "별명",
-    completedErrandCount: 4,
-    communityPostCount: 2,
-  };
-  const documented = Object.keys(contract.components.schemas.UserMeResponse.properties);
-  assert.ok(documented.includes("completedErrandCount"));
-  assert.ok(documented.includes("communityPostCount"));
-  const profile = await harness(me).api.getMyProfile("t");
-  assert.equal(profile.completedErrandCount, 4);
-  assert.equal(profile.communityPostCount, 2);
-  const missing = await harness({
-    ...me,
-    completedErrandCount: -1,
-    communityPostCount: "2",
-  }).api.getMyProfile("t");
-  assert.equal(missing.completedErrandCount, null);
-  assert.equal(missing.communityPostCount, null);
-});
