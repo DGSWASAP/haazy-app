@@ -94,47 +94,6 @@
             "description": "보관 기록 없는 유료 수행 건 수. 1 이상이면 지급 대기액 미확인"
           }
         }
-      },
-      "UserMeResponse": {
-        "type": "object",
-        "properties": {
-          "id": { "type": "integer", "format": "int64" },
-          "email": { "type": "string" },
-          "name": { "type": "string" },
-          "nickname": { "type": "string" },
-          "grade": {
-            "type": "string",
-            "description": "회원 등급. 일반 회원은 변경할 수 없습니다."
-          },
-          "createdAt": { "type": "string", "format": "date-time" },
-          "pointBalance": {
-            "type": "integer",
-            "format": "int64",
-            "description": "포인트 적립·차감 내역을 합산한 현재 잔액. 거래 내역이 없으면 0입니다.",
-            "example": 3800
-          },
-          "avatarId": {
-            "type": "string",
-            "description": "앱에 포함된 기본 프로필 이미지 식별값",
-            "enum": ["default", "star", "heart", "clover"]
-          },
-          "introduction": {
-            "type": "string",
-            "description": "자기소개. 없으면 빈 문자열",
-            "maxLength": 500
-          },
-          "completedErrandCount": {
-            "type": "integer",
-            "format": "int64",
-            "description": "본인이 수행자로 참여해 COMPLETED 상태가 된 심부름 수"
-          },
-          "communityPostCount": {
-            "type": "integer",
-            "format": "int64",
-            "description": "현재 존재하는 본인 커뮤니티 게시글 수. 댓글·심부름·분실물 제외"
-          },
-          "permissions": { "$ref": "#/components/schemas/UserProfilePermissions" }
-        }
       }
     }
   }
