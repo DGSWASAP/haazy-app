@@ -13,6 +13,8 @@ const unavailableStats = { points: null, heldPoints: null, errandsCount: null, p
 const statsFromProfile = profile => ({
   ...unavailableStats,
   points: Number.isSafeInteger(profile?.pointBalance) ? profile.pointBalance : null,
+  errandsCount: profile?.completedErrandCount ?? null,
+  postsCount: profile?.communityPostCount ?? null,
 });
 const initialState = { status: "restoring", profile: null, error: null, previewPointsDelta: 0 };
 
@@ -120,7 +122,7 @@ export function CurrentUserProvider({ children }) {
       throw new Error("로그인 세션이 변경되었습니다. 다시 확인해주세요.");
   }, []);
 
-  // shortcut: 미제공 활동 건수·보관액은 거래 합계나 캐시로 추정하지 않는다.
+  // shortcut: 미제공 보관액은 거래 합계나 캐시로 추정하지 않는다.
   const refreshStats = useCallback(
     async () => statsFromProfile(await refreshProfile()),
     [refreshProfile]

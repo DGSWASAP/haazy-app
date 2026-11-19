@@ -63,33 +63,40 @@ function screenLoader(apiMocks, { token = "token-a", platform = "ios", confirm }
   };
 }
 
-async function mountProfileEditor(updateProfile, profileOverride = {}) {
-  const profile = {
+async function mountProfileEditor(updateProfile, profileOverride = {}, options = {}) {
+  let profile = {
     id: 1,
     name: "테스트 사용자",
     nickname: "원래별명",
+    introduction: "기존 소개",
+    avatarId: "heart",
     email: "student@school.example",
     ...profileOverride,
   };
-  const harness = screenLoader({
-    "@/providers/CurrentUserProvider": {
-      useCurrentUser: () => ({
-        profile,
-        saveProfile: changes => updateProfile(changes, "token-a"),
-      }),
+  const harness = screenLoader(
+    {
+      "@/providers/CurrentUserProvider": {
+        useCurrentUser: () => ({
+          profile,
+          saveProfile: changes => updateProfile(changes, "token-a"),
+        }),
+      },
+      "@services/api/mypageApi": {
+        getMyProfile: async () => ({
+          id: 1,
+          name: "테스트 사용자",
+          nickname: "원래별명",
+          introduction: "기존 소개",
+          avatarId: "heart",
+          email: "student@school.example",
+          grade: null,
+          createdAt: "2026-11-07T00:00:00Z",
+        }),
+        updateProfile,
+      },
     },
-    "@services/api/mypageApi": {
-      getMyProfile: async () => ({
-        id: 1,
-        name: "테스트 사용자",
-        nickname: "원래별명",
-        email: "student@school.example",
-        grade: null,
-        createdAt: "2026-11-07T00:00:00Z",
-      }),
-      updateProfile,
-    },
-  });
+    options
+  );
   const ProfileEdit = harness.load("app/features/mypage/profile-edit.js").default;
   let renderer;
   await act(async () => {
@@ -99,6 +106,10 @@ async function mountProfileEditor(updateProfile, profileOverride = {}) {
   return {
     ...harness,
     renderer,
+    async refresh(changes) {
+      profile = { ...profile, ...changes };
+      await act(async () => renderer.update(React.createElement(ProfileEdit)));
+    },
     async focus(value) {
       harness.setFocused(value);
       await act(async () =>
@@ -119,6 +130,10 @@ test("profile_nickname_save_uses_shared_identity_without_validating_hidden_name"
 });
 
 const saveButton = renderer => renderer.root.findByProps({ accessibilityLabel: "프로필 저장하기" });
+const editNickname = (renderer, value = "새별명") =>
+  act(async () =>
+    renderer.root.findByProps({ placeholder: "닉네임 입력" }).props.onChangeText(value)
+  );
 
 test("profile_rejection_preserves_draft_without_success_or_navigation", async () => {
   const { renderer, alerts, router } = await mountProfileEditor(async () => {
@@ -147,6 +162,7 @@ test("profile_pending_then_network_failure_restores_save_button", async () => {
     rejectSave = reject;
   });
   const { renderer, alerts } = await mountProfileEditor(() => pending);
+  await editNickname(renderer);
   let saving;
   await act(async () => {
     saving = saveButton(renderer).props.onPress();
@@ -168,6 +184,7 @@ test.each([true, false])(
   "profile_success_navigates_only_after_confirmation (back=%s)",
   async canGoBack => {
     const { renderer, alerts, router, load } = await mountProfileEditor(async () => ({}));
+    await editNickname(renderer);
     router.canGoBack = () => canGoBack;
     await act(async () => saveButton(renderer).props.onPress());
     expect(router.back).not.toHaveBeenCalled();
@@ -207,6 +224,7 @@ test.each(["success", "failure"])(
       reject = b;
     });
     const { renderer, alerts, router } = await mountProfileEditor(() => pending);
+    await editNickname(renderer);
     let saving;
     await act(async () => {
       saving = saveButton(renderer).props.onPress();
@@ -225,6 +243,7 @@ test.each(["success", "failure"])(
 );
 test("profile_old_success_confirmation_cannot_navigate_after_unmount", async () => {
   const { renderer, alerts, router } = await mountProfileEditor(async () => ({}));
+  await editNickname(renderer);
   await act(async () => saveButton(renderer).props.onPress());
   const confirm = alerts.mock.calls.at(-1)[2].find(button => button.text === "확인");
   await act(async () => renderer.unmount());
@@ -243,6 +262,7 @@ test.each(["success", "failure"])(
       reject = b;
     });
     const { renderer, alerts, router, focus } = await mountProfileEditor(() => pending);
+    await editNickname(renderer);
     let saving;
     await act(async () => {
       saving = saveButton(renderer).props.onPress();
@@ -262,6 +282,7 @@ test.each(["success", "failure"])(
 );
 test("profile_confirmation_from_previous_focus_cannot_navigate_on_refocus", async () => {
   const { renderer, alerts, router, focus } = await mountProfileEditor(async () => ({}));
+  await editNickname(renderer);
   await act(async () => saveButton(renderer).props.onPress());
   const confirm = alerts.mock.calls.at(-1)[2].find(button => button.text === "확인");
   await focus(false);
@@ -450,4 +471,67 @@ test.each(["ios", "web"])("post_delete_cancelled_does_not_request (%s)", async p
   });
   expect(deletePost).not.toHaveBeenCalled();
   expect(postIds(renderer)).toEqual(["post-1", "post-2"]);
+});
+
+test("profile_avatar_and_introduction_clear_are_saved_and_failure_retains_draft", async () => {
+  const updateProfile = jest.fn(async () => {
+    throw new Error("offline");
+  });
+  const { renderer } = await mountProfileEditor(updateProfile);
+  const bio = () => renderer.root.findByProps({ accessibilityLabel: "자기소개" });
+  expect(bio().props.maxLength).toBe(500);
+  expect(bio().props.editable).toBe(true);
+  await act(async () => {
+    renderer.root.findByProps({ accessibilityLabel: "캐릭터 클로버" }).props.onPress();
+    bio().props.onChangeText("");
+  });
+  await act(async () => saveButton(renderer).props.onPress());
+  expect(updateProfile).toHaveBeenCalledWith({ avatarId: "clover", introduction: "" }, "token-a");
+  expect(bio().props.value).toBe("");
+  expect(
+    renderer.root.findByProps({ accessibilityLabel: "캐릭터 클로버" }).props.accessibilityState
+      .selected
+  ).toBe(true);
+});
+
+test("web_profile_save_displays_success_and_failure_without_native_alert_support", async () => {
+  let fail = false;
+  const h = await mountProfileEditor(
+    async () => {
+      if (fail) throw new Error("offline");
+    },
+    {},
+    { platform: "web" }
+  );
+  await editNickname(h.renderer);
+  await act(async () => saveButton(h.renderer).props.onPress());
+  expect(h.renderer.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+    "프로필이 변경되었습니다."
+  );
+  fail = true;
+  await editNickname(h.renderer, "다른 별명");
+  await act(async () => saveButton(h.renderer).props.onPress());
+  expect(h.renderer.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+    "프로필 저장에 실패했습니다. 다시 시도해주세요."
+  );
+});
+
+test("profile refresh updates untouched fields and save only patches the edited introduction", async () => {
+  const updateProfile = jest.fn(async () => ({}));
+  const h = await mountProfileEditor(updateProfile);
+  const find = props => h.renderer.root.findByProps(props);
+  await act(async () => find({ accessibilityLabel: "자기소개" }).props.onChangeText("새 소개"));
+  await h.refresh({ nickname: "서버 새 닉네임", avatarId: "star", introduction: "서버 소개" });
+  expect(find({ placeholder: "닉네임 입력" }).props.value).toBe("서버 새 닉네임");
+  expect(find({ accessibilityLabel: "캐릭터 스타" }).props.accessibilityState.selected).toBe(true);
+  expect(find({ accessibilityLabel: "자기소개" }).props.value).toBe("새 소개");
+  await act(async () => saveButton(h.renderer).props.onPress());
+  expect(updateProfile).toHaveBeenCalledWith({ introduction: "새 소개" }, "token-a");
+});
+
+test("profile save with no edited fields makes no request", async () => {
+  const updateProfile = jest.fn(async () => ({}));
+  const h = await mountProfileEditor(updateProfile);
+  await act(async () => saveButton(h.renderer).props.onPress());
+  expect(updateProfile).not.toHaveBeenCalled();
 });

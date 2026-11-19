@@ -13,7 +13,7 @@ import {
   updateComment,
 } from "../../services/api/community/communityApi";
 import { Action, Avatar, styles } from "./CommunityUI";
-export default function PostDetail({ post, token, currentUserId }) {
+export default function PostDetail({ post, token, currentUserId, onProfile }) {
   const isAuthor = item =>
     Number.isSafeInteger(currentUserId) && currentUserId > 0 && item?.authorId === currentUserId;
   const [comments, setComments] = useState([]);
@@ -136,6 +136,11 @@ export default function PostDetail({ post, token, currentUserId }) {
             comment.author?.name ||
             `사용자 ${comment.authorId}`}
         </Text>
+        {Number.isSafeInteger(comment.authorId) && comment.authorId > 0 && onProfile && (
+          <Action label="댓글 작성자 프로필" onPress={() => onProfile(comment.authorId)}>
+            <Text>프로필 보기</Text>
+          </Action>
+        )}
         <Text style={{ marginVertical: 8 }}>{comment.content}</Text>
         <View style={{ flexDirection: "row", gap: 16 }}>
           {!parent && (
@@ -190,6 +195,11 @@ export default function PostDetail({ post, token, currentUserId }) {
         <View style={{ flex: 1 }}>
           <Text style={styles.name}>{post.name}</Text>
           <Text style={styles.time}>{post.time}</Text>
+          {Number.isSafeInteger(post.authorId) && post.authorId > 0 && onProfile && (
+            <Action label="게시글 작성자 프로필" onPress={() => onProfile(post.authorId)}>
+              <Text>프로필 보기</Text>
+            </Action>
+          )}
         </View>
         <Text style={styles.tag}>{post.category}</Text>
       </View>
