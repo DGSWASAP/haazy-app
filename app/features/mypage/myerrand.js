@@ -6,7 +6,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE } from "@constants/theme/color";
 import { ROUTES } from "@routes/routes";
-import { listMyErrands, listMyErrandsHistory, getErrandRole } from "@services/api/errand/errandApi";
+import {
+  listMyErrands,
+  listMyErrandsHistory,
+  listMyErrandApplications,
+  getErrandRole,
+} from "@services/api/errand/errandApi";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { getErrandStatusLabel } from "@constants/errands";
 import { getAccessToken } from "@services/session";
@@ -14,22 +19,29 @@ import { getAccessToken } from "@services/session";
 const TABS = [
   { id: "history", label: "내 심부름 내역" },
   { id: "registered", label: "내가 등록한 일" },
+  { id: "applied", label: "내가 신청한 일" },
 ];
+const TAB_IDS = TABS.map(tab => tab.id);
 
 const STATUS_MAP = {
   MATCHING: { label: "매칭대기", color: "#F59E0B", bg: "#FEF3C7" },
   IN_PROGRESS: { label: "진행중", color: PALETTE.green, bg: PALETTE.greenLight },
   MATCHED: { label: "매칭완료", color: "#2563EB", bg: "#EFF6FF" },
   COMPLETED: { label: "완료됨", color: "#64748B", bg: "#F1F5F9" },
+  CANCELLED: { label: "취소됨", color: "#B43C3C", bg: "#FDECEC" },
+};
+const APPLICATION_STATUS_MAP = {
+  APPLIED: { label: "선정 대기", color: "#F59E0B", bg: "#FEF3C7" },
+  SELECTED: { label: "선정됨", color: PALETTE.green, bg: PALETTE.greenLight },
+  REJECTED: { label: "선정 안 됨", color: "#64748B", bg: "#F1F5F9" },
+  WITHDRAWN: { label: "신청 취소", color: "#64748B", bg: "#F1F5F9" },
 };
 
 export default function MyErrand() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const { profile } = useCurrentUser();
-  const [activeTab, setActiveTab] = useState(
-    params.tab === "registered" ? "registered" : "history"
-  );
+  const [activeTab, setActiveTab] = useState(TAB_IDS.includes(params.tab) ? params.tab : "history");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [errands, setErrands] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -40,11 +52,7 @@ export default function MyErrand() {
   const pending = useRef(null);
 
   useEffect(() => {
-    if (params.tab === "registered") {
-      setActiveTab("registered");
-    } else if (params.tab === "history") {
-      setActiveTab("history");
-    }
+    if (TAB_IDS.includes(params.tab)) setActiveTab(params.tab);
   }, [params.tab]);
 
   useEffect(() => {
@@ -67,14 +75,30 @@ export default function MyErrand() {
       setError(null);
       try {
         const token = await getAccessToken();
-        const fetchPage = activeTab === "registered" ? listMyErrands : listMyErrandsHistory;
+        const fetchPage =
+          activeTab === "applied"
+            ? listMyErrandApplications
+            : activeTab === "registered"
+              ? listMyErrands
+              : listMyErrandsHistory;
         const response = await fetchPage({ page: nextPage, size: 20 }, token, controller.signal);
         if (controller.signal.aborted) return;
-        const items = response.content
-          .map(item => ({ ...item, id: String(item.id), role: getErrandRole(item, profile.id) }))
-          .filter(item =>
-            activeTab === "registered" ? item.role === "requested" : item.role !== null
-          );
+        const items =
+          activeTab === "applied"
+            ? response.content.map(application => ({
+                ...application,
+                kind: "application",
+                title: application.errandTitle,
+              }))
+            : response.content
+                .map(item => ({
+                  ...item,
+                  id: String(item.id),
+                  role: getErrandRole(item, profile.id),
+                }))
+                .filter(item =>
+                  activeTab === "registered" ? item.role === "requested" : item.role !== null
+                );
         setErrands(previous =>
           append
             ? [...new Map([...previous, ...items].map(item => [item.id, item])).values()]
@@ -116,7 +140,7 @@ export default function MyErrand() {
     // 전용 심부름 상세 라우팅 연동 (errandId 파라미터 전달)
     router.navigate({
       pathname: ROUTES.ERRAND_DETAIL,
-      params: { id: item.id },
+      params: { id: item.kind === "application" ? item.errandId : item.id },
     });
   };
 
@@ -150,7 +174,9 @@ export default function MyErrand() {
       <View style={styles.filterRow}>
         {[
           { id: "ALL", label: "전체" },
-          ...Object.entries(STATUS_MAP).map(([id, { label }]) => ({ id, label })),
+          ...Object.entries(activeTab === "applied" ? APPLICATION_STATUS_MAP : STATUS_MAP).map(
+            ([id, { label }]) => ({ id, label })
+          ),
         ].map(chip => (
           <Pressable
             key={chip.id}
@@ -210,6 +236,41 @@ export default function MyErrand() {
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => {
+            if (item.kind === "application") {
+              const info = APPLICATION_STATUS_MAP[item.status];
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => handleAction(item)}
+                  style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+                >
+                  <View style={styles.cardHeader}>
+                    <View style={styles.categoryBadge}>
+                      <Text style={styles.categoryBadgeText}>신청</Text>
+                    </View>
+                    <View style={[styles.statusBadge, { backgroundColor: info.bg }]}>
+                      <Text style={[styles.statusBadgeText, { color: info.color }]}>
+                        {info.label}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.cardTitle}>{item.title || "제목 없는 심부름"}</Text>
+                  {item.message ? (
+                    <Text style={styles.cardContent} numberOfLines={2}>
+                      {item.message}
+                    </Text>
+                  ) : null}
+                  <View style={styles.metaRow}>
+                    <View style={styles.dateWrap}>
+                      <Ionicons name="calendar-outline" size={14} color="#64748B" />
+                      <Text style={styles.metaText}>
+                        {item.createdAt ? new Date(item.createdAt).toLocaleDateString("ko-KR") : ""}
+                      </Text>
+                    </View>
+                  </View>
+                </Pressable>
+              );
+            }
             const statusInfo = Object.hasOwn(STATUS_MAP, item.status)
               ? STATUS_MAP[item.status]
               : { color: "#64748B", bg: "#F1F5F9" };
@@ -277,7 +338,11 @@ export default function MyErrand() {
             <View style={styles.emptyContainer}>
               <Ionicons name="bicycle-outline" size={56} color="#CBD5E1" />
               <Text style={styles.emptyTitle}>
-                {activeTab === "history" ? "심부름 내역이 없습니다." : "등록한 심부름이 없습니다."}
+                {activeTab === "history"
+                  ? "심부름 내역이 없습니다."
+                  : activeTab === "applied"
+                    ? "신청한 심부름이 없습니다."
+                    : "등록한 심부름이 없습니다."}
               </Text>
               <Text style={styles.emptySubtitle}>캠퍼스 친구들과 작은 도움을 주고받아보세요!</Text>
               <Pressable
