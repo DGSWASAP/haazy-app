@@ -306,10 +306,13 @@ const MAX_PHOTO_PIXELS = 20_000_000;
 export function validateErrandPhoto(image) {
   const { type } = validateDraftImage(image);
   if (
-    Number.isFinite(image.width) &&
-    Number.isFinite(image.height) &&
-    image.width * image.height > MAX_PHOTO_PIXELS
+    !Number.isSafeInteger(image.width) ||
+    image.width <= 0 ||
+    !Number.isSafeInteger(image.height) ||
+    image.height <= 0
   )
+    throw new Error("해상도를 확인할 수 있는 사진을 선택해주세요.");
+  if (image.width * image.height > MAX_PHOTO_PIXELS)
     throw new Error("2,000만 화소 이하의 사진을 선택해주세요.");
   return type;
 }
@@ -317,8 +320,7 @@ function normalizePhoto(photo, errandId) {
   if (
     !photo ||
     !/^[1-9]\d*$/.test(String(photo.id)) ||
-    typeof photo.url !== "string" ||
-    !photo.url.startsWith(`/api/errands/${errandId}/photos/`)
+    photo.url !== `/api/errands/${errandId}/photos/${photo.id}`
   )
     throw new Error("심부름 사진 정보가 올바르지 않습니다.");
   return { ...photo, id: String(photo.id) };
@@ -334,10 +336,14 @@ export function getErrandPhotos(item) {
     }
   });
 }
-/** Image에 넘길 source. 사진 URL은 Bearer 인증이 필요하다. */
-export async function getErrandPhotoSource(photo) {
+/** 웹에서는 인증된 바이너리 응답을 이미지에 표시한다. */
+export async function getErrandPhotoSource(path, signal) {
+  if (Platform.OS === "web") {
+    const blob = await request(path, undefined, { responseType: "blob", signal });
+    return { uri: URL.createObjectURL(blob) };
+  }
   return {
-    uri: apiUrl(photo.url),
+    uri: apiUrl(path),
     headers: { Authorization: `Bearer ${await getValidAccessToken()}` },
   };
 }
