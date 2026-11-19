@@ -178,7 +178,12 @@ export async function uploadLostPhoto(id, asset, requestId, token, signal) {
         }
   );
   const photo = normalizePhoto(
-    await request(`/lost/items/${key}/photos`, token, { method: "POST", body, signal }),
+    await request(`/lost/items/${key}/photos`, token, {
+      method: "POST",
+      body,
+      signal,
+      timeoutMs: 60000,
+    }),
     key
   );
   if (photo.requestId !== requestId)

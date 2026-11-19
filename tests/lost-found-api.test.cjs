@@ -117,6 +117,7 @@ test("photo upload retries preserve UUID, validate limits, and authenticated dow
   );
   assert.equal(h.calls[0].path, "/lost/items/15/photos");
   assert.equal(h.calls[0].method, "POST");
+  assert.ok(h.calls[0].timeoutMs > 42_000);
   const before = h.calls.length;
   for (const invalid of [
     { mimeType: "image/heic" },
