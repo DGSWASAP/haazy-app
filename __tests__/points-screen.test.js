@@ -228,3 +228,29 @@ test("point_summary_failure_is_reported_without_inventing_zero", () =>
       throw new Error("offline");
     }
   ));
+
+test("pull_to_refresh_reloads_point_summary_and_recovers_from_failure", () => {
+  let calls = 0;
+  return screen(
+    async ({ root, list }) => {
+      expect(allTexts(root())).toContain("확인하지 못했습니다");
+      await act(async () => {
+        list().props.onRefresh();
+      });
+      const text = allTexts(root());
+      expect(calls).toBe(2);
+      expect(text).toContain("700 P");
+      expect(text).not.toContain("확인하지 못했습니다");
+    },
+    async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("offline");
+      return {
+        confirmedBalance: 1000,
+        reservedPoints: 300,
+        availableBalance: 700,
+        pendingRewardPoints: 0,
+      };
+    }
+  );
+});
