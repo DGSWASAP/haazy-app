@@ -158,7 +158,15 @@ export async function logoutCurrentSession() {
 async function sendRequest(
   path,
   token,
-  { method = "GET", body, signal, authenticated = true, query, timeoutMs = 10000 } = {}
+  {
+    method = "GET",
+    body,
+    signal,
+    authenticated = true,
+    query,
+    timeoutMs = 10000,
+    responseType = "json",
+  } = {}
 ) {
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const url = apiUrl(path, query);
@@ -174,6 +182,7 @@ async function sendRequest(
   try {
     const response = await fetch(url, {
       method,
+      ...(responseType === "blob" ? { redirect: "error" } : {}),
       signal: controller.signal,
       headers: {
         ...(authenticated ? { Authorization: `Bearer ${token}` } : {}),
@@ -181,6 +190,7 @@ async function sendRequest(
       },
       ...(body !== undefined ? { body: isFormData ? body : JSON.stringify(body) } : {}),
     });
+    if (response.ok && responseType === "blob") return await response.blob();
     const text = await response.text();
     let payload = null;
     if (text) {
