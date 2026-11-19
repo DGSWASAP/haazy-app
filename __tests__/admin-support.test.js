@@ -87,6 +87,10 @@ async function mount(overrides = {}, grade = "ADMIN") {
       focused = value;
       await act(async () => tree.update(React.createElement(Screen)));
     },
+    reopen: async () => {
+      await act(async () => tree.update(null));
+      await act(async () => tree.update(React.createElement(Screen)));
+    },
     close: async () => act(async () => tree.unmount()),
   };
   return h;
@@ -269,7 +273,7 @@ test("refocusing during an inquiry save keeps the draft locked until the request
     await h.focus(false);
     await h.focus(true);
     expect(answer().props.editable).toBe(false);
-    expect(h.api.getAdminInquiry).toHaveBeenCalledTimes(1);
+    expect(h.api.getAdminInquiry).toHaveBeenCalledTimes(2);
     await h.press("처리 저장");
     expect(processInquiry).toHaveBeenCalledTimes(1);
     await act(async () => {
@@ -278,6 +282,91 @@ test("refocusing during an inquiry save keeps the draft locked until the request
     });
     expect(answer().props.value).toBe("새 답변");
     expect(h.text("처리 결과를 저장했습니다.")).toBe(true);
+  } finally {
+    await h.close();
+  }
+});
+
+test("focus refresh preserves edited answer and shows a new untouched status", async () => {
+  let latest = inquiry;
+  const h = await mount({ getAdminInquiry: jest.fn(async () => latest) });
+  try {
+    await h.press("문의");
+    await h.press("문의 1 상세");
+    const answer = () => h.tree.root.findByProps({ accessibilityLabel: "답변" });
+    await act(async () => answer().props.onChangeText("답변 초안"));
+    latest = { ...inquiry, status: "CLOSED" };
+    await h.focus(false);
+    await h.focus(true);
+    expect(answer().props.value).toBe("답변 초안");
+    expect(
+      h.tree.root.findByProps({ accessibilityLabel: "종료" }).props.accessibilityState.selected
+    ).toBe(true);
+  } finally {
+    await h.close();
+  }
+});
+
+test("uncaptured server answer blocks a status-only write until it has been reviewed", async () => {
+  let latest = { ...inquiry, updatedAt: "v1" };
+  const h = await mount({ getAdminInquiry: jest.fn(async () => latest) });
+  try {
+    await h.press("문의");
+    await h.press("문의 1 상세");
+    await h.press("종료");
+    latest = { ...latest, answer: "다른 관리자의 답변", updatedAt: "v2" };
+    await h.press("처리 저장");
+    expect(h.api.processInquiry).not.toHaveBeenCalled();
+    expect(h.tree.root.findByProps({ accessibilityLabel: "답변" }).props.value).toBe(latest.answer);
+    expect(
+      h.tree.root.findByProps({ accessibilityLabel: "종료" }).props.accessibilityState.selected
+    ).toBe(true);
+    expect(h.tree.root.findByProps({ accessibilityLabel: "처리 저장" }).props.disabled).toBe(true);
+    await h.press("최신 내용 확인");
+    await h.press("처리 저장");
+    expect(h.api.processInquiry).toHaveBeenCalledWith(
+      1,
+      { status: "CLOSED", answer: latest.answer },
+      "token"
+    );
+  } finally {
+    await h.close();
+  }
+});
+
+test("reopening the route waits for an in-flight save before reading the same record", async () => {
+  let finish,
+    latest = inquiry;
+  const processInquiry = jest.fn(
+    () =>
+      new Promise(resolve => {
+        finish = () => {
+          latest = { ...inquiry, status: "CLOSED" };
+          resolve(latest);
+        };
+      })
+  );
+  const h = await mount({ processInquiry, getAdminInquiry: jest.fn(async () => latest) });
+  try {
+    await h.press("문의");
+    await h.press("문의 1 상세");
+    await h.press("종료");
+    let request;
+    await act(async () => {
+      request = h.tree.root.findByProps({ accessibilityLabel: "처리 저장" }).props.onPress();
+    });
+    await h.reopen();
+    await h.press("문의");
+    await h.press("문의 1 상세");
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "처리 저장" })).toHaveLength(0);
+    expect(processInquiry).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish();
+      await request;
+    });
+    expect(
+      h.tree.root.findByProps({ accessibilityLabel: "종료" }).props.accessibilityState.selected
+    ).toBe(true);
   } finally {
     await h.close();
   }
