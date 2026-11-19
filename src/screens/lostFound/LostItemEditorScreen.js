@@ -40,6 +40,7 @@ export default function LostItemEditorScreen() {
     [saving, setSaving] = useState(false);
   const [error, setError] = useState(""),
     [locked, setLocked] = useState(true);
+  const [completed, setCompleted] = useState(false);
   const viewKey = `${profile.id}:${id ?? "new"}`;
   const initialized = useRef(null),
     currentView = useRef(null);
@@ -66,6 +67,7 @@ export default function LostItemEditorScreen() {
       if (controller.signal.aborted) return;
       token.current = accessToken;
       setCategories(available);
+      setCompleted(item?.status === "COMPLETED");
       if (item) {
         if (item.authorId !== profile.id) throw new Error("작성자만 수정할 수 있습니다.");
         if (initialized.current !== viewKey)
@@ -159,7 +161,8 @@ export default function LostItemEditorScreen() {
           <PrimaryButton title="작성 정보 다시 불러오기" onPress={load} />
         ) : null}
         <Text style={styles.note}>
-          사진은 AI 초안 작성에만 사용합니다. 포인트는 사용하거나 지급하지 않습니다.
+          사진은 게시글 저장 후 상세 화면에서 최대 5장 첨부할 수 있습니다. 포인트는 사용하거나
+          지급하지 않습니다.
         </Text>
         <View style={styles.row}>
           {LOST_TYPES.map(option => (
@@ -167,7 +170,7 @@ export default function LostItemEditorScreen() {
               key={option.value}
               accessibilityRole="radio"
               accessibilityLabel={option.label}
-              disabled={disabled}
+              disabled={disabled || completed}
               accessibilityState={{ checked: draft.type === option.value }}
               style={[styles.chip, draft.type === option.value && styles.selected]}
               onPress={() => change("type", option.value)}
