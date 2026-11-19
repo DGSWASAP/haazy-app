@@ -132,7 +132,11 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
   const statuses = reports ? REPORT_STATUSES : INQUIRY_STATUSES;
   const detail = selected != null;
   const reportPending = reports && data?.status === "PENDING";
-  const status = draft.status ?? (reportPending ? "RESOLVED" : data?.status);
+  const status = reports
+    ? reportPending
+      ? (draft.status ?? "RESOLVED")
+      : data?.status
+    : (draft.status ?? data?.status);
   const note =
     (reports && !reportPending ? data?.resolutionNote : draft.note) ??
     (reports ? data?.resolutionNote : data?.answer) ??
