@@ -24,7 +24,7 @@ const errand = (id, extra = {}) => ({
 });
 const page = (content, number = 0, totalPages = 1) => ({ content, number, totalPages });
 
-async function mount(file, api, initialParams = {}) {
+async function mount(file, api, initialParams = {}, platform = "ios", globals = {}) {
   let params = initialParams;
   const router = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), canGoBack: () => true };
   const alerts = jest.fn();
@@ -36,64 +36,67 @@ async function mount(file, api, initialParams = {}) {
     getErrandPhotos,
     validateErrandPhoto,
     MAX_ERRAND_PHOTOS,
-    getErrandPhotoSource: async photo => ({ uri: photo.url }),
+    getErrandPhotoSource: async url => ({ uri: url }),
     ...api,
     getErrandRole,
   };
-  const load = createLoader({
-    "../services/session": { subscribeSession: () => () => {} },
-    "react-native": {
-      ...Object.fromEntries(
-        [
-          "Text",
-          "View",
-          "Pressable",
-          "TextInput",
-          "ScrollView",
-          "Image",
-          "KeyboardAvoidingView",
-          "ActivityIndicator",
-          "RefreshControl",
-        ].map(type => [type, type])
-      ),
-      FlatList: props =>
-        React.createElement(
-          "FlatList",
-          props,
-          props.ListHeaderComponent,
-          props.data.length
-            ? props.data.map(item =>
-                React.createElement(React.Fragment, { key: item.id }, props.renderItem({ item }))
-              )
-            : props.ListEmptyComponent,
-          props.ListFooterComponent
+  const load = createLoader(
+    {
+      "../services/session": { subscribeSession: () => () => {} },
+      "react-native": {
+        ...Object.fromEntries(
+          [
+            "Text",
+            "View",
+            "Pressable",
+            "TextInput",
+            "ScrollView",
+            "Image",
+            "KeyboardAvoidingView",
+            "ActivityIndicator",
+            "RefreshControl",
+          ].map(type => [type, type])
         ),
-      StyleSheet: { create: styles => styles },
-      Platform: { OS: "ios", select: values => values.ios || values.default },
-      useWindowDimensions: () => ({ width: 390, height: 844 }),
-      Alert: { alert: alerts },
+        FlatList: props =>
+          React.createElement(
+            "FlatList",
+            props,
+            props.ListHeaderComponent,
+            props.data.length
+              ? props.data.map(item =>
+                  React.createElement(React.Fragment, { key: item.id }, props.renderItem({ item }))
+                )
+              : props.ListEmptyComponent,
+            props.ListFooterComponent
+          ),
+        StyleSheet: { create: styles => styles },
+        Platform: { OS: platform, select: values => values[platform] || values.default },
+        useWindowDimensions: () => ({ width: 390, height: 844 }),
+        Alert: { alert: alerts },
+      },
+      "@expo/vector-icons": { Ionicons: "Ionicons" },
+      "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
+      "expo-router": {
+        useRouter: () => router,
+        useLocalSearchParams: () => params,
+        useFocusEffect: callback => React.useEffect(callback, [callback]),
+      },
+      "expo-image-picker": { launchImageLibraryAsync },
+      "../../../src/services/session": { getAccessToken: async () => "token" },
+      "@services/session": { getAccessToken: async () => "token" },
+      "@services/requestId": { createRequestId: api.createRequestId ?? (() => "request-1") },
+      "../../../src/services/api/errand/errandApi": errandApi,
+      "@services/api/errand/errandApi": errandApi,
+      "@services/api/mypageApi": {
+        getMyErrandsHistory: async (...args) => (await api.listMyErrandsHistory(...args)).content,
+        getMyErrands: async (...args) => (await api.listMyErrands(...args)).content,
+      },
+      "@/providers/CurrentUserProvider": {
+        useCurrentUser: () => ({ profile: { id: 1, nickname: "내 닉네임" } }),
+      },
     },
-    "@expo/vector-icons": { Ionicons: "Ionicons" },
-    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
-    "expo-router": {
-      useRouter: () => router,
-      useLocalSearchParams: () => params,
-      useFocusEffect: callback => React.useEffect(callback, [callback]),
-    },
-    "expo-image-picker": { launchImageLibraryAsync },
-    "../../../src/services/session": { getAccessToken: async () => "token" },
-    "@services/session": { getAccessToken: async () => "token" },
-    "@services/requestId": { createRequestId: api.createRequestId ?? (() => "request-1") },
-    "../../../src/services/api/errand/errandApi": errandApi,
-    "@services/api/errand/errandApi": errandApi,
-    "@services/api/mypageApi": {
-      getMyErrandsHistory: async (...args) => (await api.listMyErrandsHistory(...args)).content,
-      getMyErrands: async (...args) => (await api.listMyErrands(...args)).content,
-    },
-    "@/providers/CurrentUserProvider": {
-      useCurrentUser: () => ({ profile: { id: 1, nickname: "내 닉네임" } }),
-    },
-  });
+    globals
+  );
   const Screen = load(file).default;
   let tree;
   await act(async () => {
@@ -804,4 +807,76 @@ test("owner_photo_delete_requires_confirmation", async () => {
   } finally {
     await h.dispose();
   }
+});
+
+test("photo picker failures appear on the detail screen and selecting again is possible", async () => {
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    { getErrand: async () => errand(15), listErrandApplications: async () => applicationPage([]) },
+    { id: "15" }
+  );
+  try {
+    h.launchImageLibraryAsync.mockRejectedValueOnce(new Error("사진 선택 실패"));
+    await pressLabel(h, "사진 추가");
+    expect(texts(h.tree)).toContain("사진 선택 실패");
+    expect(h.tree.root.findByProps({ accessibilityLabel: "사진 추가" }).props.disabled).toBe(false);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("web picker releases invalid selections and selections returned after leaving the detail", async () => {
+  const revokeObjectURL = jest.fn();
+  const uploadErrandPhoto = jest.fn();
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15),
+      listErrandApplications: async () => applicationPage([]),
+      uploadErrandPhoto,
+    },
+    { id: "15" },
+    "web",
+    { URL: { revokeObjectURL } }
+  );
+  const selection = deferred();
+  h.launchImageLibraryAsync
+    .mockResolvedValueOnce(pickedImage({ uri: "blob:invalid", height: 0 }))
+    .mockReturnValueOnce(selection.promise);
+  try {
+    await pressLabel(h, "사진 추가");
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:invalid");
+    expect(texts(h.tree).join(" ")).toContain("해상도를 확인할 수 있는");
+    await act(async () => {
+      h.tree.root.findByProps({ accessibilityLabel: "사진 추가" }).props.onPress();
+    });
+  } finally {
+    await h.dispose();
+  }
+  await act(async () => selection.resolve(pickedImage({ uri: "blob:late" })));
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:late");
+  expect(uploadErrandPhoto).not.toHaveBeenCalled();
+});
+
+test("web photo object URLs are released when a displayed photo is removed", async () => {
+  const revokeObjectURL = jest.fn();
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 3, photos: [photoOf(1)] }),
+      listMyErrandApplications: async () => applicationPage([]),
+      getErrandPhotoSource: async () => ({ uri: "blob:displayed" }),
+    },
+    { id: "15" },
+    "web",
+    { URL: { revokeObjectURL } }
+  );
+  try {
+    expect(h.tree.root.findByProps({ accessibilityLabel: "심부름 사진" }).props.source.uri).toBe(
+      "blob:displayed"
+    );
+  } finally {
+    await h.dispose();
+  }
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:displayed");
 });

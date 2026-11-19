@@ -1,7 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import {
   MAX_ERRAND_PHOTOS,
   deleteErrandPhoto,
@@ -12,19 +20,34 @@ import {
 import { createRequestId } from "@services/requestId";
 import { getAccessToken } from "@services/session";
 
-/** 사진 URL은 Bearer 인증이 필요해서 헤더를 붙인 source로 표시한다. */
+function releaseWebPhoto(uri) {
+  if (Platform.OS === "web" && uri?.startsWith("blob:")) URL.revokeObjectURL(uri);
+}
+
 export function ErrandPhoto({ photo, style, accessibilityLabel = "심부름 사진" }) {
   const [source, setSource] = useState(null);
+  const { url } = photo;
   useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
+    let displayedUri;
     setSource(null);
-    getErrandPhotoSource(photo)
-      .then(next => alive && setSource(next))
-      .catch(() => alive && setSource(null));
+    getErrandPhotoSource(url, controller.signal)
+      .then(next => {
+        if (controller.signal.aborted) {
+          releaseWebPhoto(next.uri);
+          return;
+        }
+        displayedUri = next.uri;
+        setSource(next);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSource(null);
+      });
     return () => {
-      alive = false;
+      controller.abort();
+      releaseWebPhoto(displayedUri);
     };
-  }, [photo]);
+  }, [url]);
   if (!source) return <View style={[style, styles.placeholder]} />;
   return (
     <Image
@@ -44,12 +67,12 @@ export function ErrandPhotoManager({ errandId, photos, onChanged }) {
   const [confirmId, setConfirmId] = useState(null);
   const running = useRef(false);
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    []
-  );
+    };
+  }, []);
 
   async function guard(task) {
     if (running.current) return;
@@ -58,6 +81,8 @@ export function ErrandPhotoManager({ errandId, photos, onChanged }) {
     setError("");
     try {
       await task();
+    } catch (operationError) {
+      if (alive.current) setError(operationError?.message || "사진 작업을 완료하지 못했어요.");
     } finally {
       running.current = false;
       if (alive.current) setBusy(false);
@@ -85,14 +110,10 @@ export function ErrandPhotoManager({ errandId, photos, onChanged }) {
         mediaTypes: ["images"],
         allowsMultipleSelection: false,
       });
-      if (!alive.current || result.canceled || !result.assets?.[0]) return;
-      const image = result.assets[0];
-      try {
-        validateErrandPhoto(image);
-      } catch (validationError) {
-        setError(validationError.message);
-        return;
-      }
+      const image = result.assets?.[0];
+      releaseWebPhoto(image?.uri);
+      if (!alive.current || result.canceled || !image) return;
+      validateErrandPhoto(image);
       await upload(image, createRequestId());
     });
 
