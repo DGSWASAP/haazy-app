@@ -9,6 +9,7 @@ export const ROUTES = {
   MYPOINTS: "/features/mypage/mypoint",
   MYPOST: "/features/mypage/mypost",
   MYERRAND: "/features/mypage/myerrand",
+  PUBLIC_PROFILE: "/features/public-profile",
   PROFILE_EDIT: "/features/mypage/profile-edit",
   ADMIN: "/features/mypage/admin",
   ERRAND_WRITE: "/features/(tabs)/errands-write",

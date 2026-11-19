@@ -1,12 +1,12 @@
 import MenuCard from "@components/mypage/MenuCard";
 import { styles } from "@components/mypage/style";
-import { IMAGES } from "@constants/images";
+import ProfileAvatar from "@components/mypage/ProfileAvatar";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback } from "react";
-import { Image, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function MyPage({
@@ -25,8 +25,6 @@ export default function MyPage({
   const handlePoints = onPressPoints || (() => router.push(ROUTES.MYPOINT));
   const handleSettings = onPressSettings || (() => router.push(ROUTES.MYCONFIG));
 
-  const profileImageSource = avatarSource || IMAGES.PROFILE_DEFAULT;
-
   useFocusEffect(
     useCallback(() => {
       refreshProfile();
@@ -41,17 +39,20 @@ export default function MyPage({
           <View style={styles.profileHeader}>
             <View style={styles.avatarWrap}>
               <View style={styles.avatarCircle}>
-                <Image source={profileImageSource} style={styles.avatarImage} resizeMode="cover" />
+                <ProfileAvatar avatarId={profile?.avatarId} source={avatarSource} size={78} />
               </View>
             </View>
 
-            <View style={styles.profileMeta}>
+            <View style={[styles.profileMeta, { flex: 1 }]}>
               <Text style={styles.userName}>{profile?.nickname || "닉네임 없음"}</Text>
               <Text style={styles.userTier}>등급 {profile?.tier || "미등급"}</Text>
+              {profile?.introduction ? (
+                <Text style={styles.userTier}>{profile.introduction}</Text>
+              ) : null}
             </View>
           </View>
 
-          {/* 3단 통계 (포인트 / 심부름 횟수 / 게시글) */}
+          {/* 3단 통계 (포인트 / 완료한 수행 / 게시글) */}
           <View style={styles.statsRow}>
             <Pressable
               accessibilityRole="button"
@@ -67,12 +68,12 @@ export default function MyPage({
             <View style={styles.statDivider} />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`심부름 횟수 ${stats.errandsCount ?? "미확인"}회`}
+              accessibilityLabel={`완료한 수행 ${stats.errandsCount ?? "미확인"}회`}
               onPress={handleMyApplications}
               style={styles.statCol}
             >
               <Text style={styles.statNumber}>{stats.errandsCount ?? "—"}</Text>
-              <Text style={styles.statLabel}>심부름 횟수</Text>
+              <Text style={styles.statLabel}>완료한 수행</Text>
             </Pressable>
             <View style={styles.statDivider} />
             <Pressable

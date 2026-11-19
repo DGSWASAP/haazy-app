@@ -385,6 +385,9 @@ export default function CommunityScreen() {
               post={selected}
               token={token}
               currentUserId={profile?.id}
+              onProfile={userId =>
+                router.push({ pathname: ROUTES.PUBLIC_PROFILE, params: { userId: String(userId) } })
+              }
             />
             {canManageSelected && (
               <View style={{ padding: 16, gap: 8 }}>
