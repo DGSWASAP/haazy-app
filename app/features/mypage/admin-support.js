@@ -25,6 +25,15 @@ import {
   processInquiry,
 } from "../../../src/services/api/admin/supportApi";
 
+// A route can be removed while its PATCH is still committing.
+const activeWrites = new Map();
+const writeKey = (identity, kind, id) => `${identity}:${kind}:${id}`;
+const inquiryChanged = (previous, current) =>
+  previous &&
+  (previous.updatedAt !== current.updatedAt ||
+    previous.status !== current.status ||
+    previous.answer !== current.answer);
+
 export default function AdminSupport() {
   const { status, profile } = useCurrentUser();
   if (status !== "authenticated" || profile?.grade !== "ADMIN")
@@ -113,14 +122,25 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [conflict, setConflict] = useState(false);
-  const [status, setStatus] = useState("");
-  const [note, setNote] = useState("");
+  const [reviewRequired, setReviewRequired] = useState(false);
+  const [draft, setDraft] = useState({});
+  const previousInquiry = useRef(null);
   const controller = useRef(null),
     owner = useRef(null),
     pending = useRef(false);
   const reports = kind === "reports";
   const statuses = reports ? REPORT_STATUSES : INQUIRY_STATUSES;
   const detail = selected != null;
+  const reportPending = reports && data?.status === "PENDING";
+  const status = draft.status ?? (reportPending ? "RESOLVED" : data?.status);
+  const note =
+    (reports && !reportPending ? data?.resolutionNote : draft.note) ??
+    (reports ? data?.resolutionNote : data?.answer) ??
+    "";
+  function edit(field, value) {
+    setDraft(current => ({ ...current, [field]: value }));
+    setSaved(false);
+  }
   const load = useCallback(async () => {
     if (pending.current) return;
     controller.current?.abort();
@@ -135,6 +155,15 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
       const snapshot = await getSession();
       if (view.signal.aborted) return;
       if (!snapshot) throw new Error("로그인이 필요합니다.");
+      if (owner.current !== snapshot.identityRevision) {
+        setDraft({});
+        setReviewRequired(false);
+        previousInquiry.current = null;
+      }
+      if (selected != null) {
+        await activeWrites.get(writeKey(snapshot.identityRevision, kind, selected));
+        if (view.signal.aborted) return;
+      }
       const result =
         selected != null
           ? await (kind === "reports" ? getAdminReport : getAdminInquiry)(
@@ -153,9 +182,9 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
         throw new Error("로그인 세션이 변경되었습니다.");
       owner.current = snapshot.identityRevision;
       setData(result);
-      if (selected != null) {
-        setStatus(kind === "reports" && result.status === "PENDING" ? "RESOLVED" : result.status);
-        setNote((kind === "reports" ? result.resolutionNote : result.answer) ?? "");
+      if (kind === "inquiries" && selected != null) {
+        if (inquiryChanged(previousInquiry.current, result)) setReviewRequired(true);
+        previousInquiry.current = result;
       }
     } catch (e) {
       if (!view.signal.aborted) setError(e.message || "불러오지 못했습니다.");
@@ -175,9 +204,19 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
   );
 
   async function save() {
-    if (pending.current || !data || conflict || (reports && data.status !== "PENDING")) return;
+    if (pending.current || !data || conflict || reviewRequired || (reports && !reportPending))
+      return;
     const view = controller.current;
     if (!view || view.signal.aborted) return;
+    const key = writeKey(owner.current, kind, selected);
+    if (activeWrites.has(key)) return;
+    let release;
+    activeWrites.set(
+      key,
+      new Promise(resolve => {
+        release = resolve;
+      })
+    );
     pending.current = true;
     setSaving(true);
     setError("");
@@ -189,6 +228,17 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
         setData(null);
         throw new Error("로그인 세션이 변경되었습니다.");
       }
+      if (!reports) {
+        // shortcut: recheck before PATCH, use a server version condition when the API supports it.
+        const current = await getAdminInquiry(selected, snapshot.accessToken, view.signal);
+        if (view.signal.aborted) return;
+        if (inquiryChanged(data, current)) {
+          previousInquiry.current = current;
+          setData(current);
+          setReviewRequired(true);
+          return;
+        }
+      }
       const result = reports
         ? await processReport(selected, { status, resolutionNote: note }, snapshot.accessToken)
         : await processInquiry(selected, { status, answer: note }, snapshot.accessToken);
@@ -199,12 +249,16 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
         throw new Error("로그인 세션이 변경되었습니다.");
       }
       setData(current => ({ ...current, ...result }));
-      setStatus(result.status);
-      setNote((reports ? result.resolutionNote : result.answer) ?? "");
+      if (!reports) previousInquiry.current = result;
+      setDraft({});
       setSaved(true);
     } catch (e) {
       if (!view.signal.aborted) {
-        if ([401, 403].includes(e.status)) setData(null);
+        if ([401, 403].includes(e.status)) {
+          setData(null);
+          setDraft({});
+          previousInquiry.current = null;
+        }
         if (e.status === 409) setConflict(true);
         setError(
           e.status === 409
@@ -213,6 +267,8 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
         );
       }
     } finally {
+      activeWrites.delete(key);
+      release();
       pending.current = false;
       if (!view.signal.aborted) setSaving(false);
     }
@@ -265,6 +321,18 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
                 </>
               )}
             </View>
+            {reviewRequired && (
+              <View style={styles.card}>
+                <Text accessibilityRole="alert" style={styles.error}>
+                  다른 관리자가 문의를 변경했습니다. 최신 답변을 확인한 뒤 저장해주세요.
+                </Text>
+                <Text style={styles.title}>최신 답변</Text>
+                <Text selectable style={styles.text}>
+                  {data.answer || "등록된 답변 없음"}
+                </Text>
+                <Choice label="최신 내용 확인" onPress={() => setReviewRequired(false)} />
+              </View>
+            )}
             <Text style={styles.title}>{reports ? "처리 결과" : "문의 상태"}</Text>
             <View style={styles.row}>
               {Object.entries(statuses)
@@ -275,10 +343,7 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
                     label={label}
                     selected={status === value}
                     disabled={saving || conflict || (reports && data.status !== "PENDING")}
-                    onPress={() => {
-                      setStatus(value);
-                      setSaved(false);
-                    }}
+                    onPress={() => edit("status", value)}
                   />
                 ))}
             </View>
@@ -289,10 +354,7 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
               maxLength={reports ? 1000 : 5000}
               editable={!saving && !conflict && (!reports || data.status === "PENDING")}
               value={note}
-              onChangeText={value => {
-                setNote(value);
-                setSaved(false);
-              }}
+              onChangeText={value => edit("note", value)}
               style={styles.input}
             />
             <Text style={styles.meta}>
@@ -303,7 +365,12 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
                 title="처리 저장"
                 onPress={save}
                 loading={saving}
-                disabled={saving || conflict || (!reports && status === "ANSWERED" && !note.trim())}
+                disabled={
+                  saving ||
+                  conflict ||
+                  reviewRequired ||
+                  (!reports && status === "ANSWERED" && !note.trim())
+                }
               />
             )}
           </>
