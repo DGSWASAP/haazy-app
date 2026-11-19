@@ -3,6 +3,7 @@ const STATUS_LABELS = {
   MATCHED: "매칭완료",
   IN_PROGRESS: "진행중",
   COMPLETED: "완료",
+  CANCELLED: "취소됨",
 };
 
 export function getErrandStatusLabel(status) {
