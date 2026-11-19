@@ -18,6 +18,8 @@ const PROFILE_TIERS = new Map([
   ["ADMIN", "관리자"],
 ]);
 
+const activityCount = value => (Number.isSafeInteger(value) && value >= 0 ? value : null);
+
 function normalizeProfile(res, publicProfile = false) {
   if (
     !Number.isSafeInteger(res?.id) ||
@@ -30,15 +32,6 @@ function normalizeProfile(res, publicProfile = false) {
   }
   if (res.pointBalance != null && !Number.isSafeInteger(res.pointBalance))
     throw new Error("포인트 잔액 응답이 올바르지 않습니다. 다시 확인해주세요.");
-  for (const field of ["completedErrandCount", "communityPostCount"]) {
-    if (res[field] != null && (!Number.isSafeInteger(res[field]) || res[field] < 0))
-      throw new Error("활동 통계 응답이 올바르지 않습니다.");
-  }
-  if (
-    (res.avatarId != null && !AVATAR_PRESETS.some(item => item.id === res.avatarId)) ||
-    (res.introduction != null && typeof res.introduction !== "string")
-  )
-    throw new Error("프로필 응답이 올바르지 않습니다.");
   return {
     id: res.id,
     ...(!publicProfile && { name: res.name, email: res.email, createdAt: res.createdAt }),
@@ -46,10 +39,10 @@ function normalizeProfile(res, publicProfile = false) {
     grade: res.grade || "미등급",
     tier: PROFILE_TIERS.get(res.grade) ?? "미등급",
     pointBalance: res.pointBalance ?? null,
-    avatarId: res.avatarId ?? "default",
-    introduction: res.introduction ?? "",
-    completedErrandCount: res.completedErrandCount ?? null,
-    communityPostCount: res.communityPostCount ?? null,
+    avatarId: typeof res.avatarId === "string" ? res.avatarId : "default",
+    introduction: typeof res.introduction === "string" ? res.introduction : "",
+    completedErrandCount: activityCount(res.completedErrandCount),
+    communityPostCount: activityCount(res.communityPostCount),
   };
 }
 

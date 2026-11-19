@@ -67,13 +67,29 @@ test("public profile uses authenticated paged endpoint without exposing private 
   await expect(api.getPublicProfile(0)).rejects.toThrow();
   await expect(api.getPublicProfile(7, { size: 101 })).rejects.toThrow();
 });
-test("rejects invalid counts, identity and page responses", async () => {
+test("rejects mismatched identity and page responses", async () => {
   for (const response of [
-    { ...profile, completedErrandCount: -1 },
-    { ...profile, communityPostCount: "3" },
     { ...profile, id: 8 },
     { ...profile, recruitingErrands: { ...profile.recruitingErrands, page: 1 } },
   ]) {
     await expect(setup(response).api.getPublicProfile(7)).rejects.toThrow();
   }
+});
+
+test("optional fields do not prevent session recovery or public profile display", async () => {
+  const { api } = setup({
+    ...profile,
+    avatarId: "future-avatar",
+    introduction: 3,
+    completedErrandCount: -1,
+  });
+  const fields = {
+    id: 7,
+    avatarId: "future-avatar",
+    introduction: "",
+    completedErrandCount: null,
+    communityPostCount: 0,
+  };
+  expect(await api.getMyProfile()).toMatchObject(fields);
+  expect(await api.getPublicProfile(7)).toMatchObject(fields);
 });
