@@ -73,6 +73,7 @@ async function mount(file, api, initialParams = {}) {
     "expo-image-picker": { launchImageLibraryAsync },
     "../../../src/services/session": { getAccessToken: async () => "token" },
     "@services/session": { getAccessToken: async () => "token" },
+    "@services/requestId": { createRequestId: api.createRequestId ?? (() => "request-1") },
     "../../../src/services/api/errand/errandApi": { ...api, getErrandRole },
     "@services/api/errand/errandApi": { ...api, getErrandRole },
     "@services/api/mypageApi": {
@@ -368,6 +369,428 @@ test("create_uses_JWT_author_and_prevents_duplicate_submission", async () => {
     expect(h.alerts.mock.calls.at(-1)[0]).toBe("작성 완료");
   } finally {
     saved.resolve(15);
+    await h.dispose();
+  }
+});
+
+const applicationPage = (content, page = 0, totalPages = 1) => ({ content, page, totalPages });
+const workflowOf = (extra = {}) => ({
+  errandId: "15",
+  workflowStatus: "IN_PROGRESS",
+  requesterId: 3,
+  performerId: 1,
+  currentAction: null,
+  permissions: {
+    canRequestCompletion: false,
+    canRequestCancellation: false,
+    canRespond: false,
+    canSubmitOpinion: false,
+    canResolveReview: false,
+  },
+  ...extra,
+});
+const pressLabel = (h, label) =>
+  act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
+
+test("applicant_retry_reuses_request_id_and_success_offers_withdrawal", async () => {
+  let applied = false;
+  let failOnce = true;
+  const createRequestId = jest.fn().mockReturnValueOnce("request-1").mockReturnValue("request-2");
+  const applyToErrand = jest.fn(async () => {
+    if (failOnce) {
+      failOnce = false;
+      throw new Error("offline");
+    }
+    applied = true;
+    return { id: "7", errandId: "15", status: "APPLIED" };
+  });
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 3, performerId: null }),
+      listMyErrandApplications: async () =>
+        applicationPage(applied ? [{ id: "7", errandId: "15", status: "APPLIED" }] : []),
+      applyToErrand,
+      createRequestId,
+    },
+    { id: "15" }
+  );
+  try {
+    await pressLabel(h, "심부름 도움 신청");
+    expect(texts(h.tree)).toContain("offline");
+    await pressLabel(h, "심부름 도움 신청");
+    expect(applyToErrand.mock.calls.map(([, body]) => body.requestId)).toEqual([
+      "request-1",
+      "request-1",
+    ]);
+    expect(h.tree.root.findByProps({ accessibilityLabel: "심부름 신청 취소" })).toBeDefined();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("owner_selects_an_applicant_only_after_confirmation", async () => {
+  const selectErrandApplication = jest.fn(async () => workflowOf());
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15),
+      listErrandApplications: async (_errandId, { page }) =>
+        page === 0
+          ? applicationPage(
+              [{ id: "8", errandId: "15", nickname: "철회한 사람", status: "WITHDRAWN" }],
+              0,
+              2
+            )
+          : applicationPage(
+              [{ id: "7", errandId: "15", nickname: "도우미", status: "APPLIED" }],
+              1,
+              2
+            ),
+      selectErrandApplication,
+    },
+    { id: "15" }
+  );
+  try {
+    expect(texts(h.tree)).toContain("도우미");
+    expect(texts(h.tree)).not.toContain("철회한 사람");
+    await pressLabel(h, "도우미 선정");
+    expect(selectErrandApplication).not.toHaveBeenCalled();
+    await pressLabel(h, "도우미 선정 확인");
+    expect(selectErrandApplication).toHaveBeenCalledWith("15", "7", "token");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("performer_sees_only_permitted_actions_and_requests_completion", async () => {
+  const requestErrandCompletion = jest.fn(async () =>
+    workflowOf({ workflowStatus: "COMPLETION_PENDING" })
+  );
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 3, performerId: 1, status: "IN_PROGRESS" }),
+      getErrandWorkflow: async () =>
+        workflowOf({
+          permissions: { ...workflowOf().permissions, canRequestCompletion: true },
+        }),
+      requestErrandCompletion,
+    },
+    { id: "15" }
+  );
+  try {
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "취소 요청" })).toHaveLength(0);
+    await pressLabel(h, "완료 요청");
+    expect(requestErrandCompletion).toHaveBeenCalledWith("15", { requestId: "request-1" }, "token");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("requester_disagreement_requires_a_reason_and_agreement_sends_agree", async () => {
+  const respondToErrandAction = jest.fn(async () => workflowOf({ workflowStatus: "COMPLETED" }));
+  const pending = workflowOf({
+    workflowStatus: "COMPLETION_PENDING",
+    currentAction: { id: 5, kind: "COMPLETION", status: "PENDING", reason: "전달했어요" },
+    permissions: { ...workflowOf().permissions, canRespond: true },
+  });
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 1, performerId: 2, status: "IN_PROGRESS" }),
+      getErrandWorkflow: async () => pending,
+      respondToErrandAction,
+    },
+    { id: "15" }
+  );
+  try {
+    expect(texts(h.tree).join(" ")).toContain("전달했어요");
+    await pressLabel(h, "이견 있어요");
+    expect(h.tree.root.findByProps({ accessibilityLabel: "이견 보내기" }).props.disabled).toBe(
+      true
+    );
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "이견 사유" }).props.onChangeText("못 받았어요")
+    );
+    await pressLabel(h, "이견 보내기");
+    expect(respondToErrandAction).toHaveBeenLastCalledWith(
+      "15",
+      5,
+      { decision: "DISAGREE", reason: "못 받았어요" },
+      "token"
+    );
+  } finally {
+    await h.dispose();
+  }
+
+  const agree = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 1, performerId: 2, status: "IN_PROGRESS" }),
+      getErrandWorkflow: async () => pending,
+      respondToErrandAction,
+    },
+    { id: "15" }
+  );
+  try {
+    await pressLabel(agree, "완료 확인");
+    expect(respondToErrandAction).toHaveBeenLastCalledWith("15", 5, { decision: "AGREE" }, "token");
+  } finally {
+    await agree.dispose();
+  }
+});
+
+test("non_party_cannot_act_on_an_errand_in_progress", async () => {
+  const getErrandWorkflow = jest.fn();
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 3, performerId: 4, status: "IN_PROGRESS" }),
+      getErrandWorkflow,
+    },
+    { id: "15" }
+  );
+  try {
+    expect(texts(h.tree)).toContain("진행중");
+    expect(getErrandWorkflow).not.toHaveBeenCalled();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("review_opinion_reuses_request_id_for_same_text_and_renews_it_after_edit", async () => {
+  let ids = 0;
+  const createRequestId = jest.fn(() => `request-${++ids}`);
+  const submitErrandActionOpinion = jest.fn(async () => {
+    throw new Error("offline");
+  });
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 1, performerId: 2, status: "IN_PROGRESS" }),
+      getErrandWorkflow: async () =>
+        workflowOf({
+          workflowStatus: "UNDER_REVIEW",
+          currentAction: { id: 5, kind: "COMPLETION", status: "ESCALATED" },
+          permissions: { ...workflowOf().permissions, canSubmitOpinion: true },
+        }),
+      listErrandActionOpinions: async (_errandId, _actionId, { page }) =>
+        page === 0
+          ? applicationPage([], 0, 2)
+          : applicationPage([{ id: "1", content: "상대 의견입니다" }], 1, 2),
+      submitErrandActionOpinion,
+      createRequestId,
+    },
+    { id: "15" }
+  );
+  try {
+    const write = text =>
+      act(async () =>
+        h.tree.root.findByProps({ accessibilityLabel: "검토 의견" }).props.onChangeText(text)
+      );
+    expect(texts(h.tree)).toContain("운영자가 검토하고 있어요");
+    expect(texts(h.tree)).toContain("상대 의견입니다");
+    expect(
+      h.tree.root.findByType("ScrollView").findByProps({ accessibilityLabel: "검토 의견 보내기" })
+    ).toBeDefined();
+    expect(h.tree.root.findByProps({ accessibilityLabel: "검토 의견 보내기" }).props.disabled).toBe(
+      true
+    );
+    await write("받은 물건 사진 첨부해요");
+    await pressLabel(h, "검토 의견 보내기");
+    await pressLabel(h, "검토 의견 보내기");
+    await write("받은 물건 사진을 다시 확인해 주세요");
+    await pressLabel(h, "검토 의견 보내기");
+    expect(
+      submitErrandActionOpinion.mock.calls.map(([, actionId, body]) => [actionId, body])
+    ).toEqual([
+      [5, { requestId: "request-1", content: "받은 물건 사진 첨부해요" }],
+      [5, { requestId: "request-1", content: "받은 물건 사진 첨부해요" }],
+      [5, { requestId: "request-2", content: "받은 물건 사진을 다시 확인해 주세요" }],
+    ]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("party_without_opinion_permission_sees_review_without_input", async () => {
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 1, performerId: 2, status: "IN_PROGRESS" }),
+      getErrandWorkflow: async () =>
+        workflowOf({
+          workflowStatus: "UNDER_REVIEW",
+          currentAction: { id: 5, kind: "CANCELLATION", status: "ESCALATED" },
+        }),
+      listErrandActionOpinions: async () => applicationPage([]),
+    },
+    { id: "15" }
+  );
+  try {
+    expect(texts(h.tree)).toContain("운영자가 검토하고 있어요");
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "검토 의견" })).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("applied_tab_lists_my_applications_and_opens_the_errand_not_the_application", async () => {
+  const listMyErrandApplications = jest.fn(async () =>
+    applicationPage([
+      { id: "7", errandId: "15", errandTitle: "물 가져다 주세요", status: "APPLIED" },
+      { id: "8", errandId: "16", errandTitle: "책 반납", status: "REJECTED" },
+    ])
+  );
+  const h = await mount(
+    "app/features/mypage/myerrand.js",
+    {
+      listMyErrandsHistory: async () => page([]),
+      listMyErrands: async () => page([]),
+      listMyErrandApplications,
+    },
+    { tab: "applied" }
+  );
+  try {
+    expect(listMyErrandApplications).toHaveBeenCalledWith(
+      { page: 0, size: 20 },
+      "token",
+      expect.anything()
+    );
+    expect(ids(h.tree)).toEqual(["7", "8"]);
+    expect(texts(h.tree)).toContain("선정 대기");
+    await act(async () => card(h.tree, "선정 안 됨").props.onPress());
+    expect(ids(h.tree)).toEqual(["8"]);
+    await act(async () => card(h.tree, "책 반납").props.onPress());
+    expect(h.router.navigate).toHaveBeenCalledWith({
+      pathname: "/features/(tabs)/errand-detail",
+      params: { id: "16" },
+    });
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a matching application on a later page can be withdrawn", async () => {
+  const withdrawErrandApplication = jest.fn(async () => ({ status: "WITHDRAWN" }));
+  const listMyErrandApplications = jest.fn(async ({ page }) =>
+    page === 0
+      ? applicationPage([], 0, 3)
+      : applicationPage([{ id: "7", errandId: "15", status: "APPLIED" }], 1, 3)
+  );
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand: async () => errand(15, { requesterId: 3, performerId: null }),
+      listMyErrandApplications,
+      withdrawErrandApplication,
+    },
+    { id: "15" }
+  );
+  try {
+    expect(listMyErrandApplications.mock.calls.map(([query]) => query.page)).toEqual([0, 1]);
+    await pressLabel(h, "심부름 신청 취소");
+    expect(withdrawErrandApplication).toHaveBeenCalledWith("15", "7", "token");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test.each([true, false])(
+  "owner cancellation before selection follows server permission (%s)",
+  async allowed => {
+    let status = "MATCHING";
+    const getErrandWorkflow = async () =>
+      workflowOf({
+        workflowStatus: status,
+        permissions: {
+          ...workflowOf().permissions,
+          canRequestCancellation: allowed && status === "MATCHING",
+        },
+      });
+    const requestErrandCancellation = jest.fn(async () => {
+      status = "CANCELLED";
+      return getErrandWorkflow();
+    });
+    const h = await mount(
+      "app/features/(tabs)/errand-detail.js",
+      {
+        getErrand: async () => errand(15, { performerId: null, status }),
+        listErrandApplications: async () => applicationPage([]),
+        getErrandWorkflow,
+        requestErrandCancellation,
+      },
+      { id: "15" }
+    );
+    try {
+      expect(h.tree.root.findAllByProps({ accessibilityLabel: "취소 요청" })).toHaveLength(
+        allowed ? 1 : 0
+      );
+      if (allowed) {
+        await pressLabel(h, "취소 요청");
+        await act(async () =>
+          h.tree.root
+            .findByProps({ accessibilityLabel: "취소 사유" })
+            .props.onChangeText("일정 변경")
+        );
+        await pressLabel(h, "취소 요청 보내기");
+        expect(requestErrandCancellation).toHaveBeenCalledWith(
+          "15",
+          { requestId: "request-1", reason: "일정 변경" },
+          "token"
+        );
+        expect(texts(h.tree)).toContain("취소된 심부름이에요");
+        expect(h.tree.root.findAllByProps({ accessibilityLabel: "심부름 삭제" })).toHaveLength(0);
+      }
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
+test("an expired response reloads the detail and shows the review form", async () => {
+  const getErrand = jest.fn(async () =>
+    errand(15, { requesterId: 1, performerId: 2, status: "IN_PROGRESS" })
+  );
+  const getErrandWorkflow = jest
+    .fn()
+    .mockResolvedValueOnce(
+      workflowOf({
+        workflowStatus: "COMPLETION_PENDING",
+        currentAction: { id: 5, kind: "COMPLETION", status: "PENDING" },
+        permissions: { ...workflowOf().permissions, canRespond: true },
+      })
+    )
+    .mockResolvedValue(
+      workflowOf({
+        workflowStatus: "UNDER_REVIEW",
+        currentAction: { id: 5, kind: "COMPLETION", status: "ESCALATED" },
+        permissions: { ...workflowOf().permissions, canSubmitOpinion: true },
+      })
+    );
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand,
+      getErrandWorkflow,
+      listErrandActionOpinions: async () => applicationPage([]),
+      respondToErrandAction: async () => {
+        throw Object.assign(new Error("검토 이관"), {
+          status: 409,
+          data: { code: "ERRAND_REVIEW_REQUIRED" },
+        });
+      },
+    },
+    { id: "15" }
+  );
+  try {
+    await pressLabel(h, "완료 확인");
+    expect(getErrand).toHaveBeenCalledTimes(2);
+    expect(getErrandWorkflow).toHaveBeenCalledTimes(2);
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "완료 확인" })).toHaveLength(0);
+    expect(h.tree.root.findByProps({ accessibilityLabel: "검토 의견" })).toBeDefined();
+  } finally {
     await h.dispose();
   }
 });
