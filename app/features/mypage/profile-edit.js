@@ -26,9 +26,11 @@ export default function ProfileEdit() {
 
 function ProfileForm({ profile, saveProfile }) {
   const router = useRouter();
-  const [nickname, setNickname] = useState(profile.nickname);
-  const [bio, setBio] = useState(profile.introduction ?? "");
-  const [selectedAvatar, setSelectedAvatar] = useState(profile.avatarId ?? "default");
+  const [draft, setDraft] = useState({});
+  const nickname = draft.nickname ?? profile.nickname;
+  const bio = draft.introduction ?? profile.introduction ?? "";
+  const selectedAvatar = draft.avatarId ?? profile.avatarId ?? "default";
+  const edit = (field, value) => setDraft(previous => ({ ...previous, [field]: value }));
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const pending = useRef(false),
@@ -53,13 +55,25 @@ function ProfileForm({ profile, saveProfile }) {
     const view = focusedView.current;
     const current = () => active.current && view !== null && focusedView.current === view;
     if (pending.current || !current()) return;
-    if (!nickname.trim() || nickname.trim().length > 30) {
+    const changes = {};
+    if (draft.nickname !== undefined && nickname.trim() !== profile.nickname)
+      changes.nickname = nickname.trim();
+    if (draft.avatarId !== undefined && selectedAvatar !== (profile.avatarId ?? "default"))
+      changes.avatarId = selectedAvatar;
+    if (draft.introduction !== undefined && bio.trim() !== (profile.introduction ?? ""))
+      changes.introduction = bio.trim();
+    if (!Object.keys(changes).length) {
+      setNotice("변경된 내용이 없습니다.");
+      if (Platform.OS !== "web") Alert.alert("알림", "변경된 내용이 없습니다.");
+      return;
+    }
+    if (changes.nickname !== undefined && (!changes.nickname || changes.nickname.length > 30)) {
       setNotice("닉네임은 1~30자로 입력해주세요.");
       Alert.alert("알림", "닉네임은 1~30자로 입력해주세요.");
       return;
     }
 
-    if (bio.length > 500) {
+    if (changes.introduction !== undefined && bio.length > 500) {
       setNotice("자기소개는 500자 이내로 입력해주세요.");
       Alert.alert("알림", "자기소개는 500자 이내로 입력해주세요.");
       return;
@@ -68,7 +82,8 @@ function ProfileForm({ profile, saveProfile }) {
     setSaving(true);
     setNotice("");
     try {
-      await saveProfile({ nickname: nickname.trim(), avatarId: selectedAvatar, introduction: bio });
+      await saveProfile(changes);
+      if (active.current) setDraft({});
       if (!current()) return;
       setNotice("프로필이 변경되었습니다.");
       Alert.alert("저장 완료", "프로필이 변경되었습니다.", [
@@ -122,7 +137,7 @@ function ProfileForm({ profile, saveProfile }) {
                     accessibilityLabel={`캐릭터 ${preset.label}`}
                     disabled={saving}
                     accessibilityState={{ selected: isSelected, disabled: saving }}
-                    onPress={() => setSelectedAvatar(preset.id)}
+                    onPress={() => edit("avatarId", preset.id)}
                     style={[styles.presetChip, isSelected && styles.presetChipActive]}
                   >
                     <Text
@@ -144,7 +159,7 @@ function ProfileForm({ profile, saveProfile }) {
               <TextInput
                 value={nickname}
                 editable={!saving}
-                onChangeText={setNickname}
+                onChangeText={value => edit("nickname", value)}
                 placeholder="닉네임 입력"
                 placeholderTextColor="#94A3B8"
                 maxLength={30}
@@ -174,7 +189,7 @@ function ProfileForm({ profile, saveProfile }) {
                 value={bio}
                 editable={!saving}
                 accessibilityLabel="자기소개"
-                onChangeText={setBio}
+                onChangeText={value => edit("introduction", value)}
                 placeholder="나를 소개하는 한 줄을 적어주세요."
                 placeholderTextColor="#94A3B8"
                 multiline
