@@ -48,10 +48,29 @@ export default function MyPoint() {
   const [actionModalVisible, setActionModalVisible] = useState(false);
   const [inputAmount, setInputAmount] = useState("");
 
+  // 보관·사용 가능·지급 대기액. undefined는 불러오는 중, null은 조회 실패.
+  const [summary, setSummary] = useState({ ownerId: profile.id, value: undefined });
+  const pointSummary = summary.ownerId === profile.id ? summary.value : undefined;
+  const summaryRequest = useRef(null);
+  const loadSummary = useCallback(() => {
+    summaryRequest.current?.abort();
+    const controller = new AbortController();
+    summaryRequest.current = controller;
+    const ownerId = profile.id;
+    setSummary({ ownerId, value: undefined });
+    getMyPointSummary(undefined, controller.signal)
+      .then(value => !controller.signal.aborted && setSummary({ ownerId, value }))
+      .catch(() => !controller.signal.aborted && setSummary({ ownerId, value: null }));
+  }, [profile.id]);
+
   const loadHistory = useCallback(
     async (nextPage = 0, append = false) => {
       if (append && pending.current) return;
-      if (!append) refreshProfile();
+      if (!append) {
+        // 첫 페이지 조회(진입·당겨서 새로고침·첫 페이지 재시도)마다 잔액과 요약도 새로 받는다.
+        refreshProfile();
+        loadSummary();
+      }
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
@@ -91,21 +110,7 @@ export default function MyPoint() {
         }
       }
     },
-    [profile.id, refreshProfile]
-  );
-  // 보관·사용 가능·지급 대기액. undefined는 불러오는 중, null은 조회 실패.
-  const [summary, setSummary] = useState({ ownerId: profile.id, value: undefined });
-  const pointSummary = summary.ownerId === profile.id ? summary.value : undefined;
-  useFocusEffect(
-    useCallback(() => {
-      const controller = new AbortController();
-      const ownerId = profile.id;
-      setSummary({ ownerId, value: undefined });
-      getMyPointSummary(undefined, controller.signal)
-        .then(value => !controller.signal.aborted && setSummary({ ownerId, value }))
-        .catch(() => !controller.signal.aborted && setSummary({ ownerId, value: null }));
-      return () => controller.abort();
-    }, [profile.id])
+    [profile.id, refreshProfile, loadSummary]
   );
   useFocusEffect(
     useCallback(() => {
@@ -113,6 +118,8 @@ export default function MyPoint() {
       return () => {
         pending.current?.abort();
         pending.current = null;
+        summaryRequest.current?.abort();
+        summaryRequest.current = null;
       };
     }, [loadHistory])
   );
