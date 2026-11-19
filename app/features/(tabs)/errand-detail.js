@@ -4,7 +4,6 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,18 +13,16 @@ import {
 } from "react-native";
 import { getErrandStatusLabel } from "../../../src/constants/errands";
 import { ErrandActions, ErrandApplicants } from "@components/errand/ErrandWorkflow";
+import { ErrandPhoto, ErrandPhotoManager } from "@components/errand/ErrandPhoto";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { ROUTES } from "../../../src/routes/routes";
-import { deleteErrand, getErrand, getErrandRole } from "../../../src/services/api/errand/errandApi";
+import {
+  deleteErrand,
+  getErrand,
+  getErrandPhotos,
+  getErrandRole,
+} from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
-
-function getImage(item) {
-  const image =
-    item?.thumbnailUrl ??
-    item?.imageUrl ??
-    (Array.isArray(item?.images) ? (item.images[0]?.url ?? item.images[0]) : null);
-  return typeof image === "string" && image.length > 0 ? image : null;
-}
 
 function formatDate(value) {
   if (!value) return "";
@@ -48,12 +45,14 @@ export default function ErrandDetail() {
   const [deleteError, setDeleteError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
 
   const load = useCallback(async () => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     setItem(null);
+    setPhotoIndex(0);
     setDetailRevision(revision => revision + 1);
     setConfirmDelete(false);
     setDeleteError("");
@@ -81,7 +80,8 @@ export default function ErrandDetail() {
     }, [load])
   );
 
-  const image = getImage(item);
+  const photos = getErrandPhotos(item);
+  const heroPhoto = photos[Math.min(photoIndex, photos.length - 1)];
   const role = getErrandRole(item || {}, profile?.id);
   const own = role === "requested";
   const canManage = own && item.status === "MATCHING";
@@ -116,14 +116,29 @@ export default function ErrandDetail() {
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.hero, { height: Math.min(390, Math.max(250, height * 0.43)) }]}>
-          {image ? (
-            <Image source={{ uri: image }} resizeMode="cover" style={StyleSheet.absoluteFill} />
+          {heroPhoto ? (
+            <ErrandPhoto key={heroPhoto.id} photo={heroPhoto} style={StyleSheet.absoluteFill} />
           ) : (
             <View style={styles.heroFallback}>
               <Ionicons name="camera-outline" size={42} color="#BBC2CA" />
-              <Text style={styles.heroFallbackText}>사진 정보 제공 준비 중</Text>
+              <Text style={styles.heroFallbackText}>
+                {loading ? "사진을 불러오는 중" : "등록된 사진이 없어요"}
+              </Text>
             </View>
           )}
+          {photos.length > 1 ? (
+            <View style={styles.photoDots}>
+              {photos.map((photo, index) => (
+                <Pressable
+                  key={photo.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`사진 ${index + 1}번 보기`}
+                  onPress={() => setPhotoIndex(index)}
+                  style={[styles.photoDot, index === photoIndex && styles.photoDotActive]}
+                />
+              ))}
+            </View>
+          ) : null}
           <Pressable
             accessibilityLabel="뒤로 가기"
             accessibilityRole="button"
@@ -204,7 +219,10 @@ export default function ErrandDetail() {
                 </View>
               ) : null}
               {canManage ? (
-                <ErrandApplicants key={item.id} errandId={item.id} onChanged={load} />
+                <>
+                  <ErrandPhotoManager errandId={item.id} photos={photos} onChanged={load} />
+                  <ErrandApplicants key={item.id} errandId={item.id} onChanged={load} />
+                </>
               ) : null}
             </>
           ) : null}
@@ -299,6 +317,15 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   statusBadgeText: { color: "#42464C", fontSize: 12, fontWeight: "600" },
+  photoDots: {
+    position: "absolute",
+    bottom: 20,
+    alignSelf: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  photoDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.55)" },
+  photoDotActive: { backgroundColor: "#FFFFFF" },
   body: { flex: 1, paddingHorizontal: 30, paddingTop: 14, paddingBottom: 18 },
   authorRow: { minHeight: 48, flexDirection: "row", alignItems: "center" },
   avatar: {
