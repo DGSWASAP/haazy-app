@@ -371,3 +371,23 @@ test("reopening the route waits for an in-flight save before reading the same re
     await h.close();
   }
 });
+
+test("a processed report displays the final result instead of a local selection", async () => {
+  let latest = report;
+  const h = await mount({ getAdminReport: jest.fn(async () => latest) });
+  try {
+    await h.press("신고 2 상세");
+    await h.press("기각");
+    latest = { ...report, status: "RESOLVED", resolutionNote: "서버 처리 메모" };
+    await h.focus(false);
+    await h.focus(true);
+    const result = h.tree.root.findByProps({ accessibilityLabel: "해결" });
+    expect(result.props.accessibilityState.selected).toBe(true);
+    expect(result.props.disabled).toBe(true);
+    expect(h.tree.root.findByProps({ accessibilityLabel: "처리 메모" }).props.value).toBe(
+      "서버 처리 메모"
+    );
+  } finally {
+    await h.close();
+  }
+});
