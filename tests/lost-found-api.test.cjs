@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
 const contract = require("./fixtures/contracts/lost-found.openapi.json");
+const mediaContract = require("./fixtures/contracts/lost-found-media.openapi.json");
 
 const payload = {
   type: "LOST",
@@ -22,19 +23,32 @@ const item = {
   createdAt: "2026-11-07T00:00:00Z",
   updatedAt: "2026-11-07T00:00:00Z",
 };
-function harness() {
+function harness(platform = "ios") {
   let result = item,
     failure;
   const calls = [];
-  const load = createLoader({
-    "../api": {
-      request: async (path, token, options = {}) => {
-        calls.push({ path, token, method: "GET", ...options });
-        if (failure) throw failure;
-        return result;
+  const load = createLoader(
+    {
+      "react-native": { Platform: { OS: platform } },
+      "../api": {
+        request: async (path, token, options = {}) => {
+          calls.push({ path, token, method: "GET", ...options });
+          if (failure) throw failure;
+          return result;
+        },
       },
     },
-  });
+    {
+      FormData: class {
+        constructor() {
+          this.fields = [];
+        }
+        append(...field) {
+          this.fields.push(field);
+        }
+      },
+    }
+  );
   return {
     api: load("src/services/api/lostFound/lostFoundApi.js"),
     calls,
@@ -78,6 +92,59 @@ test("all_six_lost_operations_match_published_fields_without_points_or_status_mu
     assert.equal(call.body.location, "본관 1층");
   }
   assert.ok(h.calls.every(call => call.path.startsWith("/lost/items")));
+});
+
+test("photo upload retries preserve UUID, validate limits, and authenticated download is binary", async () => {
+  const h = harness(),
+    requestId = "11111111-1111-4111-8111-111111111111";
+  const asset = {
+    uri: "file:///photo.jpg",
+    mimeType: "image/jpeg",
+    fileSize: 100,
+    width: 100,
+    height: 100,
+  };
+  h.reply({ id: 3, requestId, url: "/lost/items/15/photos/3" });
+  await h.api.uploadLostPhoto(15, asset, requestId, "token");
+  await h.api.uploadLostPhoto(15, asset, requestId, "token");
+  assert.equal(h.calls[0].body.fields[0][1], requestId);
+  assert.equal(h.calls[1].body.fields[0][1], requestId);
+  assert.equal(h.calls[0].body.fields[1][1].uri, asset.uri);
+  assert.ok(
+    mediaContract.paths["/lost/items/{itemId}/photos"].post.requestBody.content[
+      "multipart/form-data"
+    ]
+  );
+  assert.equal(h.calls[0].path, "/lost/items/15/photos");
+  assert.equal(h.calls[0].method, "POST");
+  assert.ok(h.calls[0].timeoutMs > 42_000);
+  const before = h.calls.length;
+  for (const invalid of [
+    { mimeType: "image/heic" },
+    { fileSize: 5242881 },
+    { fileSize: undefined },
+    { width: 20000001 },
+    { height: 0 },
+  ])
+    await assert.rejects(() => h.api.uploadLostPhoto(15, { ...asset, ...invalid }, requestId));
+  await assert.rejects(() => h.api.uploadLostPhoto(15, asset, "bad"));
+  assert.equal(h.calls.length, before);
+  h.reply("bytes");
+  assert.equal(await h.api.getLostPhoto(15, 3, "token"), "bytes");
+  assert.equal(h.calls.at(-1).responseType, "blob");
+  assert.equal(h.calls.at(-1).path, "/lost/items/15/photos/3");
+  assert.ok(
+    mediaContract.paths["/lost/items/{itemId}/photos/{photoId}"].get.responses[200].content[
+      "image/jpeg"
+    ]
+  );
+  h.reply(null);
+  await h.api.deleteLostPhoto(15, 3, "token");
+  assert.equal(h.calls.at(-1).method, "DELETE");
+  assert.ok(mediaContract.paths["/lost/items/{itemId}/photos/{photoId}"].delete.responses[204]);
+  assert.ok(h.calls.every(call => call.token === "token"));
+  h.reply({ ...item, photos: [{ id: 3, url: "https://other.example/photo" }] });
+  await assert.rejects(() => h.api.getLostItem(15));
 });
 
 test("invalid_calendar_dates_times_and_lengths_stop_before_request", async () => {
@@ -132,4 +199,123 @@ test("malformed_or_different_item_responses_are_rejected", async () => {
   const before = h.calls.length;
   await assert.rejects(() => h.api.getLostItem(Number.MAX_SAFE_INTEGER + 1));
   assert.equal(h.calls.length, before);
+});
+
+test("completion preserves photo metadata and uses a bodyless PATCH", async () => {
+  const h = harness();
+  const photo = { id: 3, url: "/lost/items/15/photos/3", requestId: "upload-id" };
+  h.reply({
+    ...item,
+    status: "COMPLETED",
+    statusLabel: "찾았어요",
+    completedAt: "now",
+    photos: [photo],
+  });
+  const completed = await h.api.completeLostItem(15, "token");
+  assert.equal(completed.completedAt, "now");
+  assert.equal(completed.statusLabel, "찾았어요");
+  assert.equal(completed.photos[0].id, "3");
+  assert.equal(h.calls[0].path, "/lost/items/15/complete");
+  assert.equal(h.calls[0].method, "PATCH");
+  assert.equal(h.calls[0].body, undefined);
+  assert.equal(mediaContract.paths["/lost/items/{id}/complete"].patch.requestBody, undefined);
+  h.reply(item);
+  assert.equal((await h.api.getLostItem(15)).photos.length, 0);
+  await assert.rejects(() => h.api.completeLostItem(15));
+});
+
+test("web upload sends the selected File and verifies its actual MIME and byte size", async () => {
+  const h = harness("web"),
+    requestId = "11111111-1111-4111-8111-111111111111";
+  const file = { type: "image/png", size: 1024 };
+  const asset = { uri: "blob:released-picker-url", file, width: 100, height: 100 };
+  h.reply({ id: 3, requestId, url: "/lost/items/15/photos/3" });
+  await h.api.uploadLostPhoto(15, asset, requestId, "token");
+  assert.equal(h.calls[0].body.fields[1][1], file);
+  await assert.rejects(() => h.api.uploadLostPhoto(15, { ...asset, file: undefined }, requestId));
+  await assert.rejects(() =>
+    h.api.uploadLostPhoto(
+      15,
+      { ...asset, file: { ...file, size: 5242881 }, fileSize: 100 },
+      requestId
+    )
+  );
+  await assert.rejects(() =>
+    h.api.uploadLostPhoto(15, { ...asset, file: { ...file, type: "image/heic" } }, requestId)
+  );
+  assert.equal(h.calls.length, 1);
+});
+
+test("binary photo requests refresh 401 and preserve structured permission errors", async () => {
+  const calls = [];
+  const load = createLoader(
+    { "react-native": { Platform: { OS: "ios" } } },
+    {
+      process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://backend.example.com" } },
+      fetch: async (url, options) => {
+        calls.push({ url, options });
+        const refresh = url.endsWith("/auth/user/refresh");
+        return {
+          ok: calls.length > 1,
+          status: calls.length === 1 ? 401 : 200,
+          text: async () =>
+            JSON.stringify(
+              refresh
+                ? { accessToken: "rotated", refreshToken: "b".repeat(43), expiresIn: 3600 }
+                : {}
+            ),
+          blob: async () => "jpeg-bytes",
+        };
+      },
+    }
+  );
+  await load("src/services/session.js").saveSession({
+    accessToken: "original",
+    refreshToken: "a".repeat(43),
+    expiresIn: 3600,
+  });
+  assert.equal(
+    await load("src/services/api/lostFound/lostFoundApi.js").getLostPhoto(15, 3),
+    "jpeg-bytes"
+  );
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].options.headers.Authorization, "Bearer rotated");
+  assert.equal(calls[0].options.redirect, "error");
+  const forbidden = Object.assign(new Error("작성자만 삭제할 수 있습니다."), { status: 403 });
+  const h = harness();
+  h.fail(forbidden);
+  await assert.rejects(
+    () => h.api.deleteLostPhoto(15, 3),
+    error => error === forbidden
+  );
+});
+
+test("binary bytes from an old account are rejected after an account switch", async () => {
+  let start, finish;
+  const started = new Promise(resolve => {
+    start = resolve;
+  });
+  const bytes = new Promise(resolve => {
+    finish = resolve;
+  });
+  const load = createLoader(
+    {},
+    {
+      process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://backend.example.com" } },
+      fetch: async () => {
+        start();
+        return { ok: true, status: 200, blob: () => bytes };
+      },
+    }
+  );
+  const session = load("src/services/session.js");
+  await session.saveSession({ accessToken: "account-a", expiresIn: 3600 });
+  const photo = load("src/services/api/lostFound/lostFoundApi.js").getLostPhoto(15, 3);
+  await started;
+  await session.saveSession({ accessToken: "account-b", expiresIn: 3600 });
+  finish("private-jpeg");
+  await assert.rejects(
+    () => photo,
+    error => error.code === "SESSION_CHANGED"
+  );
 });
