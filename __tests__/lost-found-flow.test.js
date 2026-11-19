@@ -354,7 +354,7 @@ test("completed type is locked and other authors have no photo or completion con
   await h.dispose();
 });
 
-test("failed photo upload retries the same selection and UUID without reopening picker", async () => {
+test("failed photo upload retries the same selection and adds the photo to the gallery", async () => {
   const asset = {
     uri: "file:///photo.jpg",
     mimeType: "image/jpeg",
@@ -366,7 +366,7 @@ test("failed photo upload retries the same selection and UUID without reopening 
   const uploadLostPhoto = jest
     .fn()
     .mockRejectedValueOnce(new Error("offline"))
-    .mockRejectedValueOnce(new Error("offline"));
+    .mockResolvedValueOnce({ id: "3", url: "/lost/items/15/photos/3" });
   const h = await mount(
     "src/screens/lostFound/LostItemDetailScreen.js",
     { getLostItem: async () => lostItem(15), uploadLostPhoto },
@@ -382,8 +382,10 @@ test("failed photo upload retries the same selection and UUID without reopening 
     expect(uploadLostPhoto.mock.calls[0].slice(0, 4)).toEqual(
       uploadLostPhoto.mock.calls[1].slice(0, 4)
     );
-    await act(async () => button(h, "사진 선택 취소").props.onPress());
-    expect(button(h, "사진 선택 및 첨부")).toBeDefined();
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(1);
+    expect(button(h, "사진 1 삭제")).toBeDefined();
+    expect(button(h, "같은 사진 첨부 재시도")).toBeUndefined();
+    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(false);
   } finally {
     await h.dispose();
   }
