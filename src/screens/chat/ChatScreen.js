@@ -263,7 +263,11 @@ export default function ChatScreen({
   }
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.select({ ios: "padding", android: "height" })}
+      keyboardVerticalOffset={insets.top}
+    >
       <StatusBar style="dark" translucent backgroundColor="transparent" />
       <SafeAreaView edges={["bottom"]} style={styles.safeArea}>
         <FlatList
@@ -335,71 +339,69 @@ export default function ChatScreen({
             {sendUnavailableReason}
           </Text>
         ) : null}
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}>
-          <View style={styles.composerWrap}>
-            <View style={styles.composer}>
-              <GlassBlur
-                intensity={72}
-                tint="light"
-                experimentalBlurMethod="dimezisBlurView"
-                pointerEvents="none"
-                style={StyleSheet.absoluteFill}
+        <View style={styles.composerWrap}>
+          <View style={styles.composer}>
+            <GlassBlur
+              intensity={72}
+              tint="light"
+              experimentalBlurMethod="dimezisBlurView"
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
+            <View pointerEvents="none" style={styles.composerRim} />
+            {attachment && (
+              <View style={styles.attachmentPreview}>
+                <Image source={{ uri: attachment.uri }} style={styles.attachmentImage} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="첨부 사진 제거"
+                  onPress={() => setAttachment(null)}
+                  style={styles.removeAttachment}
+                >
+                  <Ionicons name="close-circle" size={16} color="#555555" />
+                </Pressable>
+              </View>
+            )}
+            <TextInput
+              editable={Boolean(onSendMessage) && !sending}
+              accessibilityLabel="메시지 입력"
+              style={styles.input}
+              value={input}
+              onChangeText={setInput}
+              placeholder={attachment ? "사진에 메시지 추가" : "메시지를 입력하세요"}
+              placeholderTextColor="#8F8F8F"
+              multiline
+              maxLength={CHAT_MESSAGE_LIMIT}
+              textAlignVertical="center"
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="사진 첨부"
+              disabled={!onSendMessage || !canSendPhoto || sending}
+              hitSlop={10}
+              onPress={pickPhoto}
+              style={styles.iconButton}
+            >
+              <Ionicons name="add-circle-outline" size={28} color="#929292" />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="메시지 보내기"
+              disabled={!onSendMessage || (!input.trim() && !attachment) || sending}
+              hitSlop={10}
+              onPress={handleSend}
+              style={styles.sendButton}
+            >
+              <Ionicons
+                name={sending ? "time-outline" : "send-outline"}
+                size={29}
+                color={(input.trim() || attachment) && !sending ? "#0088FF" : "#A9A9A9"}
               />
-              <View pointerEvents="none" style={styles.composerRim} />
-              {attachment && (
-                <View style={styles.attachmentPreview}>
-                  <Image source={{ uri: attachment.uri }} style={styles.attachmentImage} />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="첨부 사진 제거"
-                    onPress={() => setAttachment(null)}
-                    style={styles.removeAttachment}
-                  >
-                    <Ionicons name="close-circle" size={16} color="#555555" />
-                  </Pressable>
-                </View>
-              )}
-              <TextInput
-                editable={Boolean(onSendMessage) && !sending}
-                accessibilityLabel="메시지 입력"
-                style={styles.input}
-                value={input}
-                onChangeText={setInput}
-                placeholder={attachment ? "사진에 메시지 추가" : "메시지를 입력하세요"}
-                placeholderTextColor="#8F8F8F"
-                multiline
-                maxLength={CHAT_MESSAGE_LIMIT}
-                textAlignVertical="center"
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="사진 첨부"
-                disabled={!onSendMessage || !canSendPhoto || sending}
-                hitSlop={10}
-                onPress={pickPhoto}
-                style={styles.iconButton}
-              >
-                <Ionicons name="add-circle-outline" size={28} color="#929292" />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="메시지 보내기"
-                disabled={!onSendMessage || (!input.trim() && !attachment) || sending}
-                hitSlop={10}
-                onPress={handleSend}
-                style={styles.sendButton}
-              >
-                <Ionicons
-                  name={sending ? "time-outline" : "send-outline"}
-                  size={29}
-                  color={(input.trim() || attachment) && !sending ? "#0088FF" : "#A9A9A9"}
-                />
-              </Pressable>
-            </View>
+            </Pressable>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </SafeAreaView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
