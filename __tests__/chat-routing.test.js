@@ -76,8 +76,15 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
         getChatRoom,
         getChatApiConfigError: () => null,
       },
+      "../../services/api/chat/chatRealtime": {
+        watchChatRooms: () => ({ setRooms() {}, close() {} }),
+      },
     },
-    { setInterval: () => 1, clearInterval: () => {} }
+    {
+      setInterval: () => {
+        throw new Error("Chat should not poll");
+      },
+    }
   );
   const ChatRoom = load("app/chat.js").default;
   let tree;

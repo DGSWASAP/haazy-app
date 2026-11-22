@@ -50,10 +50,11 @@ function toConversation(raw) {
     members: Array.isArray(raw.members) ? raw.members : [],
   };
 }
-function toMessage(raw, conversationId) {
+export function toMessage(raw, conversationId) {
   if (
     !raw ||
     roomId(raw.chatRoomId) !== conversationId ||
+    (raw.revision != null && (!Number.isSafeInteger(raw.revision) || raw.revision < 0)) ||
     (raw.kind !== "PHOTO" && typeof raw.content !== "string")
   )
     throw new Error("메시지 응답이 올바르지 않습니다.");

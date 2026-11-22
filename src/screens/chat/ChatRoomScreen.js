@@ -11,6 +11,7 @@ import {
   markChatRead,
   syncChatMessages,
 } from "../../services/api/chat/chatApi";
+import { watchChatRooms } from "../../services/api/chat/chatRealtime";
 
 export default function ChatRoomScreen() {
   const params = useLocalSearchParams();
@@ -35,8 +36,8 @@ function ChatRoom({ conversationId, userId }) {
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [liveError, setLiveError] = useState("");
   const foreground = useRef(null);
-  const loading = useRef(false);
   const cursor = useRef("0");
   const readCursor = useRef("0");
   const configError = getChatApiConfigError();
@@ -60,9 +61,14 @@ function ChatRoom({ conversationId, userId }) {
   );
 
   const loadMessages = useCallback(
-    async ({ showLoading = true } = {}) => {
-      const signal = foreground.current?.signal;
-      if (!signal || loading.current) return;
+    async ({ showLoading = true, queue = false } = {}) => {
+      const scope = foreground.current;
+      if (!scope) return;
+      const { signal } = scope.controller;
+      if (scope.loading) {
+        if (queue) scope.needsSync = true;
+        return;
+      }
       if (configError || !conversationId || !userId) {
         setErrorMessage(
           configError || (!conversationId ? "채팅방 정보를 확인해주세요." : "로그인이 필요합니다.")
@@ -70,12 +76,30 @@ function ChatRoom({ conversationId, userId }) {
         setIsLoading(false);
         return;
       }
-      loading.current = true;
+      scope.loading = true;
       if (showLoading) setIsLoading(true);
       try {
         const currentRoom = await getChatRoom(conversationId, undefined, signal);
         if (signal.aborted) return;
         setRoom(currentRoom);
+        if (!scope.socket) {
+          scope.socket = watchChatRooms({
+            onReady() {
+              if (signal.aborted) return;
+              setLiveError("");
+              return loadMessages({ showLoading: false, queue: true });
+            },
+            onUpdate(id, message) {
+              if (signal.aborted || id !== conversationId) return;
+              if (message) mergeMessages([message]);
+              return loadMessages({ showLoading: false, queue: true });
+            },
+            onUnavailable() {
+              if (!signal.aborted) setLiveError("실시간 연결을 다시 시도하고 있어요.");
+            },
+          });
+          scope.socket.setRooms([conversationId]);
+        }
         if (compareChatIds(currentRoom.lastReadMessageId, readCursor.current) > 0)
           readCursor.current = currentRoom.lastReadMessageId;
 
@@ -101,8 +125,12 @@ function ChatRoom({ conversationId, userId }) {
         if (!signal.aborted) setErrorMessage(error.message || "대화를 동기화하지 못했습니다.");
       } finally {
         if (!signal.aborted) {
-          loading.current = false;
+          scope.loading = false;
           setIsLoading(false);
+          if (scope.needsSync) {
+            scope.needsSync = false;
+            void loadMessages({ showLoading: false });
+          }
         }
       }
     },
@@ -112,23 +140,20 @@ function ChatRoom({ conversationId, userId }) {
   useForegroundEffect(
     useCallback(() => {
       const controller = new AbortController();
-      foreground.current = controller;
+      const scope = { controller, socket: null, loading: false, needsSync: false };
+      foreground.current = scope;
+      setLiveError("");
       loadMessages();
-      const timer =
-        conversationId && userId && !configError
-          ? setInterval(() => loadMessages({ showLoading: false }), 10000)
-          : null;
       return () => {
         controller.abort();
+        scope.socket?.close();
         foreground.current = null;
-        loading.current = false;
-        clearInterval(timer);
       };
-    }, [loadMessages, conversationId, configError, userId])
+    }, [loadMessages])
   );
 
   async function sendMessage({ text, requestId }) {
-    const signal = foreground.current?.signal;
+    const signal = foreground.current?.controller.signal;
     if (!signal) return false;
     const message = await createChatMessage({
       conversationId,
@@ -158,7 +183,7 @@ function ChatRoom({ conversationId, userId }) {
       conversationName={room?.name || "채팅방"}
       initialMessages={displayedMessages}
       isLoading={isLoading}
-      errorMessage={errorMessage}
+      errorMessage={errorMessage || liveError}
       onRetry={() => loadMessages()}
       onSendMessage={room ? sendMessage : undefined}
       canSendPhoto={false}

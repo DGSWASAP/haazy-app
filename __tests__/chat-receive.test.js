@@ -1,3 +1,4 @@
+/* global test, expect, jest */
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -22,13 +23,20 @@ const room = id => ({
   members: [],
 });
 
-async function mount(file, api = {}, props = {}, params = { conversationId: "15" }) {
+async function mount(
+  file,
+  api = {},
+  props = {},
+  params = { conversationId: "15" },
+  platform = "ios"
+) {
   const makeUuid = jest.fn(() => "83ced5c2-1136-4638-9e07-fc72d3efc89f");
   let focused = true,
     currentParams = params,
     nextTimer = 0;
   const intervals = new Map(),
     appListeners = new Set();
+  const sockets = [];
   const router = { push: jest.fn(), back: jest.fn() };
   const openNotificationSettings = jest.fn();
   const load = createLoader(
@@ -62,7 +70,7 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
               : props.ListEmptyComponent
           ),
         StyleSheet: { create: styles => styles },
-        Platform: { OS: "ios", select: values => values.ios || values.default },
+        Platform: { OS: platform, select: values => values[platform] || values.default },
         AppState: {
           currentState: "active",
           addEventListener: (_, listener) => {
@@ -85,9 +93,9 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
       "expo-router": {
         useRouter: () => router,
         useLocalSearchParams: () => currentParams,
-        // The harness explicitly rerenders when focus changes.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
         useFocusEffect: callback =>
+          // The harness explicitly rerenders when focus changes.
+          // eslint-disable-next-line react-hooks/exhaustive-deps
           React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       },
       "../../services/api/chat/chatApi": {
@@ -102,6 +110,13 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
         __esModule: true,
       },
       "../../services/notificationSettings": { openNotificationSettings },
+      "../../services/api/chat/chatRealtime": {
+        watchChatRooms(options) {
+          const socket = { ...options, setRooms: jest.fn(), close: jest.fn() };
+          sockets.push(socket);
+          return socket;
+        },
+      },
       "expo-blur": {},
       "expo-image-picker": {},
       "expo-linear-gradient": {},
@@ -125,6 +140,7 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
     tree,
     makeUuid,
     intervals,
+    sockets,
     router,
     openNotificationSettings,
     async tick() {
@@ -265,7 +281,7 @@ test("conversation_row_only_marks_server_confirmed_unread_messages", async () =>
   }
 });
 
-test("authoritative_room_list_removes_missing_rooms_and_polling_stops_offscreen", async () => {
+test("room events refresh the authoritative list and the socket closes offscreen", async () => {
   let response = [room(15), room(16)];
   const fetchConversations = jest.fn(async () => response);
   const h = await mount("src/screens/chat/ConversationListScreen.js", { fetchConversations });
@@ -275,16 +291,18 @@ test("authoritative_room_list_removes_missing_rooms_and_polling_stops_offscreen"
       "16",
     ]);
     response = [room(16)];
-    await h.tick();
+    expect(h.sockets[0].setRooms).toHaveBeenLastCalledWith(["15", "16"]);
+    expect(h.intervals.size).toBe(0);
+    await act(async () => h.sockets[0].onUpdate("16"));
     expect(h.tree.root.findByType("FlatList").props.data.map(item => item.id)).toEqual(["16"]);
     await h.state("background");
-    expect(h.intervals.size).toBe(0);
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
     await h.state("active");
-    expect(h.intervals.size).toBe(1);
+    expect(h.sockets).toHaveLength(2);
     await h.focus(false);
-    expect(h.intervals.size).toBe(0);
+    expect(h.sockets[1].close).toHaveBeenCalledTimes(1);
     const calls = fetchConversations.mock.calls.length;
-    await h.tick();
+    await act(async () => h.sockets[1].onUpdate("16"));
     expect(fetchConversations).toHaveBeenCalledTimes(calls);
   } finally {
     await h.dispose();
@@ -473,10 +491,68 @@ test("room_merges_sent_and_synced_messages_once_and_marks_the_synced_cursor_read
       ["42", "other"],
     ]);
     members = [{ id: 9, lastReadMessageId: 43 }];
-    await h.tick();
+    expect(h.sockets[0].setRooms).toHaveBeenLastCalledWith(["15"]);
+    expect(h.intervals.size).toBe(0);
+    await act(async () => h.sockets[0].onReady());
     expect(messageList().map(message => message.id)).toEqual(["43", "42"]);
     expect(messageList()[0].isRead).toBe(true);
     expect(markChatRead.mock.calls.map(([, cursor]) => cursor)).toEqual(["42", "43"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test.each(["ios", "android"])(
+  "keyboard avoidance contains the list and composer on %s",
+  async platform => {
+    const h = await mount("src/screens/chat/ChatScreen.js", {}, {}, {}, platform);
+    try {
+      const container = h.tree.root.findByType("KeyboardAvoidingView");
+      expect(container.props.style.flex).toBe(1);
+      expect(container.props.behavior).toBe(platform === "ios" ? "padding" : "height");
+      expect(container.props.keyboardVerticalOffset).toBe(24);
+      expect(container.findByType("FlatList")).toBeDefined();
+      expect(container.findByProps({ accessibilityLabel: "메시지 입력" })).toBeDefined();
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
+test("live messages display immediately and do not advance the REST catch-up cursor", async () => {
+  const inFlight = pending();
+  const syncChatMessages = jest.fn(async ({ afterId }) => ({
+    messages: [],
+    nextCursor: afterId,
+    hasMore: false,
+  }));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages,
+  });
+  try {
+    const latest = { id: "43", text: "실시간", senderId: "9", revision: 1 };
+    syncChatMessages.mockReturnValueOnce(inFlight.promise);
+    await act(async () => {
+      void h.sockets[0].onUpdate("15", latest);
+    });
+    expect(h.tree.root.findByType("FlatList").props.data[0].text).toBe("실시간");
+    syncChatMessages.mockResolvedValueOnce({
+      messages: [
+        { id: "42", text: "누락분", senderId: "9", revision: 0 },
+        { ...latest, text: "이전 상태", revision: 0 },
+      ],
+      nextCursor: "43",
+      hasMore: false,
+    });
+    await act(async () => h.sockets[0].onReady());
+    await act(async () => inFlight.resolve({ messages: [], nextCursor: "0", hasMore: false }));
+    expect(syncChatMessages).toHaveBeenCalledTimes(3);
+    expect(syncChatMessages.mock.lastCall[0].afterId).toBe("0");
+    expect(h.tree.root.findByType("FlatList").props.data.map(message => message.text)).toEqual([
+      "실시간",
+      "누락분",
+    ]);
   } finally {
     await h.dispose();
   }

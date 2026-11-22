@@ -14,13 +14,13 @@ import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { fetchConversations } from "../../services/api/chat/chatApi";
+import { watchChatRooms } from "../../services/api/chat/chatRealtime";
 import { openNotificationSettings } from "../../services/notificationSettings";
 import { ROUTES } from "../../routes/routes";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ConversationRow from "../../components/chat/ConversationRow";
 import ChatManagementForm from "./ChatManagementForm";
 
-const REFRESH_INTERVAL_MS = 15000;
 const SCREEN_BACKGROUND = "#F2F2F2";
 
 export default function ConversationListScreen({ onSelectConversation }) {
@@ -29,14 +29,15 @@ export default function ConversationListScreen({ onSelectConversation }) {
   const [conversations, setConversations] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [liveError, setLiveError] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [showRoomSettings, setShowRoomSettings] = useState(false);
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
   const [requiresListReview, setRequiresListReview] = useState(false);
   const creationPending = useRef(false);
-  const active = useRef(false);
-  const pending = useRef(null);
+  const foreground = useRef(null);
+  const visibleError = error || liveError;
 
   const onCreationPendingChange = useCallback(value => {
     creationPending.current = value;
@@ -44,31 +45,64 @@ export default function ConversationListScreen({ onSelectConversation }) {
   }, []);
   const onCreationUncertain = useCallback(() => setRequiresListReview(true), []);
 
-  const loadConversations = useCallback(async ({ showLoader = false, force = false } = {}) => {
-    if (!active.current || (pending.current && !force)) return false;
-    if (force) pending.current?.abort();
-    const controller = new AbortController();
-    pending.current = controller;
-    if (showLoader) setIsLoading(true);
-    try {
-      const data = await fetchConversations({ signal: controller.signal });
-      if (controller.signal.aborted) return false;
-      setConversations(data);
-      setError(null);
-      return true;
-    } catch (error) {
-      if (!controller.signal.aborted) setError(error.message);
-      return false;
-    } finally {
-      if (pending.current === controller && !controller.signal.aborted) {
-        pending.current = null;
-        setIsLoading(false);
+  const loadConversations = useCallback(
+    async ({ showLoader = false, force = false, queue = false } = {}) => {
+      const scope = foreground.current;
+      if (!scope) return false;
+      if (scope.pending && !force) {
+        if (queue) scope.needsRefresh = true;
+        return false;
       }
-    }
-  }, []);
+      scope.pending?.abort();
+      const controller = new AbortController();
+      scope.pending = controller;
+      if (showLoader) setIsLoading(true);
+      try {
+        const data = await fetchConversations({ signal: controller.signal });
+        if (controller.signal.aborted) return false;
+        setConversations(data);
+        setError(null);
+        if (!scope.socket) {
+          const refresh = () => {
+            if (foreground.current === scope) return loadConversations({ queue: true });
+          };
+          scope.socket = watchChatRooms({
+            onUpdate: refresh,
+            onReady() {
+              if (foreground.current !== scope) return;
+              setLiveError(null);
+              return refresh();
+            },
+            onUnavailable() {
+              if (foreground.current === scope) setLiveError("실시간 연결을 다시 시도하고 있어요.");
+            },
+          });
+        }
+        scope.socket.setRooms(data.map(room => room.id));
+        return true;
+      } catch (error) {
+        if (!controller.signal.aborted) setError(error.message);
+        return false;
+      } finally {
+        if (!controller.signal.aborted) {
+          scope.pending = null;
+          setIsLoading(false);
+          if (scope.needsRefresh) {
+            scope.needsRefresh = false;
+            void loadConversations();
+          }
+        }
+      }
+    },
+    []
+  );
 
   const reviewRooms = useCallback(async () => {
-    if (!(await loadConversations({ showLoader: true, force: true })) || !active.current)
+    const scope = foreground.current;
+    if (
+      !(await loadConversations({ showLoader: true, force: true })) ||
+      foreground.current !== scope
+    )
       return false;
     setSearchQuery("");
     setRequiresListReview(false);
@@ -78,14 +112,14 @@ export default function ConversationListScreen({ onSelectConversation }) {
 
   useForegroundEffect(
     useCallback(() => {
-      active.current = true;
+      const scope = { socket: null, pending: null, needsRefresh: false };
+      foreground.current = scope;
+      setLiveError(null);
       loadConversations({ showLoader: true });
-      const timer = setInterval(loadConversations, REFRESH_INTERVAL_MS);
       return () => {
-        active.current = false;
-        pending.current?.abort();
-        pending.current = null;
-        clearInterval(timer);
+        foreground.current = null;
+        scope.pending?.abort();
+        scope.socket?.close();
       };
     }, [loadConversations])
   );
@@ -227,14 +261,14 @@ export default function ConversationListScreen({ onSelectConversation }) {
               {isLoading && !conversations.length && (
                 <ActivityIndicator size="large" color="#00AEFF" style={styles.loader} />
               )}
-              {!!error && (
+              {!!visibleError && (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="채팅방 다시 불러오기"
                   onPress={() => loadConversations({ showLoader: true })}
                 >
                   <Text accessibilityRole="alert" style={styles.error}>
-                    {error} 다시 시도
+                    {visibleError} 다시 시도
                   </Text>
                 </Pressable>
               )}
