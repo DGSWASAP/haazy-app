@@ -1,7 +1,14 @@
 import { BASE_URL } from "../../constants/api";
 import { Platform } from "react-native";
-import { clearSessionIfCurrent, getSession, replaceSession } from "../session";
+import {
+  clearSessionIfCurrent,
+  forgetPendingSessionLogout,
+  getPendingSessionLogouts,
+  getSession,
+  replaceSession,
+} from "../session";
 let refreshFlight;
+let logoutRetry;
 const endingSessions = new Set();
 export class ApiError extends Error {
   constructor(message, status, data) {
@@ -124,6 +131,36 @@ export async function request(path, token, options = {}) {
   }
 }
 
+function revokeSession(refreshToken) {
+  return request("/auth/user/logout", null, {
+    authenticated: false,
+    method: "POST",
+    body: { refreshToken },
+  });
+}
+
+export async function retryPreviousSessionLogouts() {
+  if (Platform.OS === "web") return;
+  logoutRetry ??= (async () => {
+    const attempted = new Set();
+    let token;
+    while ((token = (await getPendingSessionLogouts()).find(entry => !attempted.has(entry)))) {
+      attempted.add(token);
+      try {
+        await revokeSession(token);
+        await forgetPendingSessionLogout(token);
+      } catch {
+        // Leave failed revocations in secure storage for the next retry.
+      }
+    }
+  })()
+    .catch(() => {})
+    .finally(() => {
+      logoutRetry = undefined;
+    });
+  return logoutRetry;
+}
+
 export async function logoutCurrentSession() {
   const initial = await getSession();
   if (!initial) return { remoteConfirmed: false, localCleared: true };
@@ -139,18 +176,16 @@ export async function logoutCurrentSession() {
       }
     }
     if (snapshot.refreshToken) {
-      await request("/auth/user/logout", null, {
-        authenticated: false,
-        method: "POST",
-        body: { refreshToken: snapshot.refreshToken },
-      });
+      await revokeSession(snapshot.refreshToken);
       remoteConfirmed = true;
     }
   } catch {
     // 원격 종료 실패와 관계없이 해당 로컬 세션만 정리한다.
   }
   try {
-    const localCleared = await clearSessionIfCurrent(snapshot.revision);
+    const localCleared = await clearSessionIfCurrent(snapshot.revision, {
+      retryLogout: !remoteConfirmed,
+    });
     return { remoteConfirmed, localCleared };
   } finally {
     endingSessions.delete(initial.identityRevision);
