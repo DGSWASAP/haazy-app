@@ -14,7 +14,6 @@ import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { fetchConversations } from "../../services/api/chat/chatApi";
-import { openNotificationSettings } from "../../services/notificationSettings";
 import { ROUTES } from "../../routes/routes";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ConversationRow from "../../components/chat/ConversationRow";
@@ -111,7 +110,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="알림 설정"
-              onPress={openNotificationSettings}
+              onPress={() => router.push(ROUTES.NOTIFICATIONS)}
               style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
             >
               <Ionicons name="notifications" size={24} color="#484848" />
