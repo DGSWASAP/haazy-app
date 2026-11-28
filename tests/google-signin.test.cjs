@@ -142,7 +142,7 @@ test("iOS app config derives callback scheme and preserves existing configuratio
   const base = { name: "haazy", plugins: ["expo-router"], extra: { setting: true } };
   const build = value =>
     createLoader(
-      {},
+      { "node:fs": { existsSync: () => false } },
       { process: { env: { EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: value } } }
     )("app.config.js")({ config: base });
   assert.equal(build(undefined), base);

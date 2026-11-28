@@ -50,6 +50,7 @@ export function CurrentUserProvider({ children }) {
         setState(previous => ({
           ...previous,
           status: "authenticated",
+          identityRevision: latest.identityRevision,
           profile,
           error: null,
           previewPointsDelta: cached?.previewPointsDelta ?? previous.previewPointsDelta,
