@@ -157,7 +157,7 @@ Expo Router가 경로로 인식하는 파일과 레이아웃은 `app/`에 둡니
 
 ## API 연동
 
-2026-11-07에 확인한 Swagger의 54개 operation와 화면 연결, 소셜 로그인 SDK 연결 방법, 검증 범위는 [API 연동 문서](docs/api-integration.md)를 참고하세요.
+2026-11-28에 확인한 Swagger의 111개 operation과 계약 검증 범위는 [API 연동 문서](docs/api-integration.md)를 참고하세요.
 
 ```bash
 npm run test:api
