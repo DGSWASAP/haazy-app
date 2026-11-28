@@ -409,3 +409,14 @@ for (const code of ["INVALID_CREDENTIALS", "INVALID_GOOGLE_TOKEN"]) {
     await h.session.clearSession();
   });
 }
+
+test("push registration requiring a newer login leaves the active session intact", async () => {
+  const h = await mobileHarness(async () => reply(401, { code: "PUSH_LOGIN_REQUIRED" }));
+  await assert.rejects(
+    h.request("/api/push/devices/id", "original", { method: "PUT" }),
+    error => error.data.code === "PUSH_LOGIN_REQUIRED"
+  );
+  assert.equal(h.calls.length, 1);
+  assert.equal((await h.session.getSession()).accessToken, "original");
+  await h.session.clearSession();
+});
