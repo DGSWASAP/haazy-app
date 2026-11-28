@@ -23,8 +23,8 @@
     "@expo-google-fonts/oxygen": "^0.4.1",
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "2.2.0",
-    "@react-native-firebase/app": "^27.1.1",
-    "@react-native-firebase/messaging": "^27.1.1",
+    "@react-native-firebase/app": "23.8.8",
+    "@react-native-firebase/messaging": "23.8.8",
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@react-native-masked-view/masked-view": "0.3.2",
     "@react-navigation/bottom-tabs": "^7.4.0",
@@ -41,6 +41,7 @@
     "expo-image-picker": "~17.0.11",
     "expo-linear-gradient": "~15.0.8",
     "expo-linking": "~8.0.12",
+    "expo-notifications": "0.32.17",
     "expo-router": "~6.0.24",
     "expo-secure-store": "~15.0.8",
     "expo-splash-screen": "~31.0.13",
@@ -76,6 +77,21 @@
     "prettier": "^3.9.6",
     "react-native-svg-transformer": "^1.5.3",
     "react-test-renderer": "19.1.0"
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "@react-native-firebase/app",
+          "@react-native-firebase/messaging"
+        ]
+      },
+      "ios": {
+        "exclude": [
+          "expo-notifications"
+        ]
+      }
+    }
   },
   "private": true,
   "overrides": {

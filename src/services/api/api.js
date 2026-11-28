@@ -33,7 +33,9 @@ function isSessionUnauthorized(error) {
   return (
     error.status === 401 &&
     error.code !== "SESSION_CHANGED" &&
-    !["INVALID_CREDENTIALS", "INVALID_GOOGLE_TOKEN"].includes(error.data?.code)
+    !["INVALID_CREDENTIALS", "INVALID_GOOGLE_TOKEN", "PUSH_LOGIN_REQUIRED"].includes(
+      error.data?.code
+    )
   );
 }
 async function assertCurrent(snapshot) {

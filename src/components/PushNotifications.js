@@ -1,0 +1,49 @@
+import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
+import { useEffect, useRef } from "react";
+import { Alert } from "react-native";
+import { useCurrentUser } from "../providers/CurrentUserProvider";
+import { ROUTES } from "../routes/routes";
+import { startPushLifecycle } from "../services/pushRegistration";
+import { subscribeSession } from "../services/session";
+
+export default function PushNotifications() {
+  const { status, profile, identityRevision } = useCurrentUser();
+  const userId = profile?.id;
+  const router = useRouter();
+  const pathname = usePathname();
+  const { conversationId } = useGlobalSearchParams();
+  const currentRoom = useRef(null);
+  const loginRevision = useRef(null);
+  useEffect(() => {
+    currentRoom.current = pathname === ROUTES.CHAT_ROOM ? conversationId : null;
+  }, [pathname, conversationId]);
+  useEffect(
+    () =>
+      subscribeSession((token, event) => {
+        if (event.reason === "login") loginRevision.current = event.identityRevision;
+      }),
+    []
+  );
+  useEffect(() => {
+    if (status !== "authenticated" || !userId) return;
+    return startPushLifecycle({
+      userId,
+      identityRevision,
+      freshLogin: loginRevision.current === identityRevision,
+      onNavigate: target => router.push(target),
+      onForegroundMessage(target, open) {
+        const chat = target.pathname === ROUTES.CHAT_ROOM;
+        if (chat && target.params.conversationId === currentRoom.current) return;
+        Alert.alert(
+          "haazy",
+          chat ? "새 채팅 메시지가 도착했어요." : "심부름 처리 상태가 변경됐어요.",
+          [
+            { text: "닫기", style: "cancel" },
+            { text: "열기", onPress: open },
+          ]
+        );
+      },
+    });
+  }, [status, userId, identityRevision, router]);
+  return null;
+}

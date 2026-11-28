@@ -5,6 +5,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import PushNotifications from "../src/components/PushNotifications";
 import AppLoading from "../src/components/AppLoading";
 import { CurrentUserProvider } from "../src/providers/CurrentUserProvider";
 
@@ -32,6 +33,7 @@ export default function RootLayout() {
       <SafeAreaView style={{ flex: 1, backgroundColor: "#F8F8F8" }}>
         <StatusBar style="dark" />
         <CurrentUserProvider>
+          <PushNotifications />
           <Stack initialRouteName="index" screenOptions={{ headerShown: false }}>
             <Stack.Screen name="features" />
           </Stack>

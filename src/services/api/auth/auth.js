@@ -1,5 +1,6 @@
 import { API_ENDPOINTS } from "../../../constants/api";
-import { saveSession } from "../../session";
+import { Platform } from "react-native";
+import { getSession, saveSession } from "../../session";
 import { request } from "../api";
 export { logoutCurrentSession } from "../api";
 
@@ -23,8 +24,14 @@ export function normalizeAccessToken(value) {
 }
 
 async function authenticate(path, body) {
+  const previous = Platform.OS !== "web" ? await getSession() : null;
   const response = await publicRequest(path, { method: "POST", body });
   const accessToken = normalizeAccessToken(response?.accessToken || "");
+  if (previous && (await getSession(previous.accessToken))) {
+    // A direct account switch can replace a still-active server session.
+    const { releasePreviousPushDevice } = require("../../pushRegistration");
+    await releasePreviousPushDevice(previous.accessToken);
+  }
   await saveSession({ ...response, accessToken });
   return accessToken;
 }
