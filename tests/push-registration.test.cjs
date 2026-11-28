@@ -12,9 +12,11 @@ function harness({
   fcmToken = "fcm-native-token",
   initialNotification = null,
   devices = [],
+  storage = new Map(),
+  failRegistration = () => false,
+  failRemoval = () => false,
 } = {}) {
   const calls = [];
-  const storage = new Map();
   let listenerState;
   let current = { accessToken: "token", revision: 1, identityRevision: 1 };
   let previousToken;
@@ -138,6 +140,7 @@ function harness({
     "@react-native-async-storage/async-storage": {
       getItem: async k => storage.get(k) || null,
       setItem: async (k, v) => storage.set(k, v),
+      removeItem: async k => storage.delete(k),
     },
     "@react-native-firebase/messaging": firebaseMessaging,
     "./session": {
@@ -146,15 +149,18 @@ function harness({
           ? current
           : null,
     },
+    "./api/api": { retryPreviousSessionLogouts: async () => {} },
     "./api/settings/settingsApi": {
       registerPushDevice: async (id, body, token) => {
         calls.push({ type: "register", id, body, token });
+        if (failRegistration()) throw new Error("temporary failure");
         if (!devices.some(d => d.installationId === id))
           devices.push({ installationId: id, registered: true });
         return { installationId: id, ...body, registered: true };
       },
       deletePushDevice: async (id, token) => {
         calls.push({ type: "delete", id, token });
+        if (failRemoval()) throw new Error("temporary failure");
         devices = devices.filter(d => d.installationId !== id);
       },
       listPushDevices: async () => devices,
@@ -194,13 +200,13 @@ function harness({
 
 test("Android explicit action requests permission then registers native Firebase FCM token with a stable installation ID", async () => {
   const h = harness({ platform: "android" });
-  await assert.rejects(() => h.api.registerThisDevice("token"), /권한/);
+  await assert.rejects(() => h.api.registerThisDevice(7, "token"), /권한/);
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0])), ["channel", "haazy_updates"]);
   assert.equal(h.calls[1], "android:requestPermission");
 
   h.grant();
-  await h.api.registerThisDevice("token");
-  await h.api.registerThisDevice("token");
+  await h.api.registerThisDevice(7, "token");
+  await h.api.registerThisDevice(7, "token");
 
   const registrations = h.calls.filter(c => c.type === "register");
   assert.equal(registrations.length, 2);
@@ -209,7 +215,7 @@ test("Android explicit action requests permission then registers native Firebase
   assert.equal(registrations[0].body.platform, "ANDROID");
   assert.equal(registrations[0].body.token, "fcm-native-token");
 
-  await h.api.deregisterThisDevice("token");
+  await h.api.deregisterThisDevice(7, "token");
   assert.equal(h.calls.at(-1).type, "delete");
   assert.equal(h.calls.at(-1).id, registrations[0].id);
 });
@@ -220,7 +226,7 @@ test("Android builds without working Expo Notifications keep startup available a
   for (const h of [missingNative, missingPackage]) {
     const stop = h.api.startPushLifecycle({ userId: 7, identityRevision: 1, freshLogin: true });
     stop();
-    await assert.rejects(h.api.registerThisDevice("token"), /새 Android 빌드를 설치/);
+    await assert.rejects(h.api.registerThisDevice(7, "token"), /새 Android 빌드를 설치/);
     assert.deepEqual(h.calls, []);
   }
   assert.equal(missingNative.notificationsLoads(), 0);
@@ -230,7 +236,7 @@ test("Android builds without working Expo Notifications keep startup available a
 test("iOS registers for remote messages and submits IOS platform FCM token", async () => {
   const h = harness({ platform: "ios" });
   h.grant();
-  await h.api.registerThisDevice("token");
+  await h.api.registerThisDevice(7, "token");
 
   assert.ok(h.calls.includes("firebase:registerDeviceForRemoteMessages"));
   const reg = h.calls.find(c => c.type === "register");
@@ -240,16 +246,16 @@ test("iOS registers for remote messages and submits IOS platform FCM token", asy
 
 test("background silent refresh never prompts; web and Expo Go never reach FCM registration", async () => {
   const h = harness({ platform: "android" });
-  await assert.rejects(() => h.api.registerThisDevice("token", undefined, false), /권한/);
+  await assert.rejects(() => h.api.registerThisDevice(7, "token", undefined, false), /권한/);
   assert.equal(h.calls.includes("android:requestPermission"), false);
   assert.equal(h.calls.includes("firebase:requestPermission"), false);
 
   const web = harness({ platform: "web" });
-  await assert.rejects(() => web.api.registerThisDevice("token"), /웹/);
+  await assert.rejects(() => web.api.registerThisDevice(7, "token"), /웹/);
   assert.equal(web.calls.length, 0);
 
   const expoGo = harness({ platform: "android", executionEnvironment: "storeClient" });
-  await assert.rejects(() => expoGo.api.registerThisDevice("token"), /개발 빌드/);
+  await assert.rejects(() => expoGo.api.registerThisDevice(7, "token"), /개발 빌드/);
   assert.equal(expoGo.calls.length, 0);
 });
 
@@ -259,14 +265,14 @@ test("cancelled requests and account switches during FCM token resolution cannot
 
   const controller = new AbortController();
   controller.abort();
-  await h.api.registerThisDevice("token", controller.signal);
+  await h.api.registerThisDevice(7, "token", controller.signal);
   assert.equal(h.calls.filter(c => c.type === "register").length, 0);
 
   h.expoNotifications.getDevicePushTokenAsync = async () => {
     h.switchAccount();
     return { data: "late-fcm-token" };
   };
-  await assert.rejects(() => h.api.registerThisDevice("token"), /변경/);
+  await assert.rejects(() => h.api.registerThisDevice(7, "token"), /변경/);
   assert.equal(h.calls.filter(c => c.type === "register").length, 0);
 });
 
@@ -284,7 +290,7 @@ for (const platform of ["android", "ios"]) {
       },
     });
 
-    await h.api.registerThisDevice("token");
+    await h.api.registerThisDevice(7, "token");
     const stop = h.api.startPushLifecycle({
       userId: 7,
       identityRevision: 1,
@@ -352,7 +358,7 @@ for (const platform of ["android", "ios"]) {
       });
     }
     assert.equal(navigated.length, 2);
-    await h.api.deregisterThisDevice("rotated-session-token");
+    await h.api.deregisterThisDevice(7, "rotated-session-token");
     const before = h.calls.length;
     h.resume();
     await h.rotateFcmToken("after-removal");
@@ -372,8 +378,6 @@ test("a fresh mobile login enrolls an authorized installation without prompting"
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.calls.filter(call => call.type === "register").length, 1);
   assert.equal(h.calls.includes("android:requestPermission"), false);
-  await h.api.releasePreviousPushDevice("token");
-  assert.equal(h.calls.at(-1).type, "delete");
   stop();
 });
 
@@ -421,4 +425,55 @@ test("push settings API uses the six deployed operations and rejects malformed d
     () => api.registerPushDevice(id, { platform: "ANDROID", token: "broken token" }, "token"),
     /FCM/
   );
+});
+
+test("the first push registration retries on foreground and restart until explicitly removed", async () => {
+  const options = { userId: 7, identityRevision: 1 };
+  let unavailable = true;
+  const first = harness({ androidGranted: true, failRegistration: () => unavailable });
+  const registrations = h => h.calls.filter(call => call.type === "register");
+  const stop = first.api.startPushLifecycle({ ...options, freshLogin: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(registrations(first).length, 1);
+  first.resume();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(registrations(first).length, 2);
+  stop();
+
+  unavailable = false;
+  const restored = harness({ androidGranted: true, storage: first.storage });
+  const stopRestored = restored.api.startPushLifecycle(options);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(registrations(restored).length, 1);
+  assert.equal(registrations(restored)[0].id, registrations(first)[0].id);
+  await restored.api.deregisterThisDevice(7, "token");
+  stopRestored();
+
+  const removed = harness({ androidGranted: true, storage: first.storage });
+  const stopRemoved = removed.api.startPushLifecycle({ ...options, freshLogin: true });
+  removed.resume();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(registrations(removed).length, 0);
+  await removed.api.registerThisDevice(7, "token");
+  assert.equal(registrations(removed).length, 1);
+  stopRemoved();
+});
+
+test("a failed explicit removal is retried before restoring push registration", async () => {
+  const options = { userId: 7, identityRevision: 1, freshLogin: true };
+  const first = harness({ androidGranted: true, failRemoval: () => true });
+  const device = await first.api.registerThisDevice(7, "token");
+  await assert.rejects(first.api.deregisterThisDevice(7, "token"), /temporary failure/);
+
+  const restored = harness({
+    androidGranted: true,
+    storage: first.storage,
+    devices: [{ installationId: device.installationId, registered: true }],
+  });
+  const stop = restored.api.startPushLifecycle(options);
+  await new Promise(resolve => setImmediate(resolve));
+  restored.resume();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(restored.calls, [{ type: "delete", id: device.installationId, token: "token" }]);
+  stop();
 });

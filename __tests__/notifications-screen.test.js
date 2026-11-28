@@ -65,7 +65,9 @@ function setupScreen({
       Platform: { OS: platform, select: values => values[platform] || values.default },
     },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
-    "@/providers/CurrentUserProvider": { useCurrentUser: () => ({ identityRevision: 1 }) },
+    "@/providers/CurrentUserProvider": {
+      useCurrentUser: () => ({ identityRevision: 1, profile: { id: 7 } }),
+    },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "expo-router": {
       useRouter: () => ({ back: jest.fn(), canGoBack: () => true, navigate: jest.fn() }),
@@ -148,7 +150,7 @@ test("Notifications screen loads preferences and devices, updates switches, regi
     await act(async () => {
       registerBtn.props.onPress();
     });
-    expect(ctx.registerThisDevice).toHaveBeenCalledWith("token", expect.any(AbortSignal), true);
+    expect(ctx.registerThisDevice).toHaveBeenCalledWith(7, "token", expect.any(AbortSignal));
 
     // Open confirmation and remove device registration
     const removeBtn = tree.root.findByProps({ accessibilityLabel: "기기 등록 제거" });
@@ -159,7 +161,7 @@ test("Notifications screen loads preferences and devices, updates switches, regi
     await act(async () => {
       confirmBtn.props.onPress();
     });
-    expect(ctx.deregisterThisDevice).toHaveBeenCalledWith("token", expect.any(AbortSignal));
+    expect(ctx.deregisterThisDevice).toHaveBeenCalledWith(7, "token", expect.any(AbortSignal));
   } finally {
     if (tree) await act(async () => tree.unmount());
   }

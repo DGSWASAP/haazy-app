@@ -166,3 +166,27 @@ test("another_web_tabs_login_invalidates_old_revision_before_conditional_clear",
   assert.equal((await first.getSession()).refreshToken, null);
   await second.clearSession();
 });
+
+test("pending mobile logouts survive token rotation, sign out and app restart", async () => {
+  const { session, storage } = sessionHarness({ platform: "android" });
+  const second = "b".repeat(43);
+  const rotated = "c".repeat(43);
+  await session.saveSession({ accessToken: "account-a", refreshToken });
+  await session.saveSession({ accessToken: "account-b", refreshToken: second });
+  const current = await session.getSession();
+  assert.equal(Object.hasOwn(current, "pendingLogouts"), false);
+  assert.ok(
+    await session.replaceSession(current.revision, {
+      accessToken: "rotated",
+      refreshToken: rotated,
+    })
+  );
+  await session.clearSessionIfCurrent((await session.getSession()).revision, { retryLogout: true });
+
+  const restarted = sessionHarness({ platform: "android", storage }).session;
+  assert.equal(await restarted.getSession(), null);
+  assert.deepEqual(Array.from(await restarted.getPendingSessionLogouts()), [refreshToken, rotated]);
+  await restarted.forgetPendingSessionLogout(refreshToken);
+  await restarted.forgetPendingSessionLogout(rotated);
+  assert.equal(storage.has("haazySessionV1"), false);
+});

@@ -2,11 +2,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { uuid } from "expo-modules-core";
 import { AppState, Platform } from "react-native";
 import { ROUTES } from "../routes/routes";
+import { retryPreviousSessionLogouts } from "./api/api";
 import { deletePushDevice, listPushDevices, registerPushDevice } from "./api/settings/settingsApi";
 import { getPushMessaging } from "./pushMessaging";
 import { getSession } from "./session";
 
 const INSTALLATION_KEY = "haazy.push.installation";
+const registrationKey = userId => `haazy.push.registration.${userId}`;
 const ERRAND_EVENTS = new Set([
   "ERRAND_APPLICATION",
   "ERRAND_SELECTED",
@@ -41,7 +43,7 @@ export function getInstallationId() {
   return installationFlight;
 }
 
-async function register(token, signal, prompt, nextToken) {
+async function register(userId, token, signal, prompt, nextToken) {
   if (signal?.aborted) return;
   const owner = await getSession(token);
   if (!owner) throw new Error("로그인이 필요합니다.");
@@ -51,6 +53,7 @@ async function register(token, signal, prompt, nextToken) {
     throw new Error("알림 권한이 필요합니다. 기기 설정에서 허용해주세요.");
   const installationId = await getInstallationId();
   const fcmToken = nextToken ?? (await messaging.getToken());
+  await retryPreviousSessionLogouts();
   const current = await getSession(token);
   if (signal?.aborted) return;
   if (current?.identityRevision !== owner.identityRevision)
@@ -62,26 +65,29 @@ async function register(token, signal, prompt, nextToken) {
     signal
   );
   lastRegistration = { identityRevision: owner.identityRevision, token: fcmToken };
+  await AsyncStorage.removeItem(registrationKey(userId));
   return device;
 }
 
-export function registerThisDevice(token, signal, prompt = true) {
-  return queueDeviceWork(() => register(token, signal, prompt));
-}
-
-export function deregisterThisDevice(token, signal) {
-  return queueDeviceWork(async () => deletePushDevice(await getInstallationId(), token, signal));
-}
-
-export function releasePreviousPushDevice(token) {
+export function registerThisDevice(userId, token, signal, prompt = true) {
   return queueDeviceWork(async () => {
-    const id = await AsyncStorage.getItem(INSTALLATION_KEY);
-    if (!id) return;
-    try {
-      await deletePushDevice(id, token);
-    } catch (error) {
-      if (error.status !== 404 && error.status !== 401) throw error;
-    }
+    if (!(await getSession(token)) || signal?.aborted) return;
+    await AsyncStorage.setItem(registrationKey(userId), "pending");
+    return register(userId, token, signal, prompt);
+  });
+}
+
+async function removeRegistration(userId, token, signal) {
+  await deletePushDevice(await getInstallationId(), token, signal);
+  await AsyncStorage.setItem(registrationKey(userId), "removed");
+  lastRegistration = undefined;
+}
+
+export function deregisterThisDevice(userId, token, signal) {
+  return queueDeviceWork(async () => {
+    if (!(await getSession(token)) || signal?.aborted) return;
+    await AsyncStorage.setItem(registrationKey(userId), "removing");
+    return removeRegistration(userId, token, signal);
   });
 }
 
@@ -121,22 +127,30 @@ export function startPushLifecycle({
     const snapshot = await getSession();
     return !signal.aborted && snapshot?.identityRevision === identityRevision ? snapshot : null;
   };
-  const sync = (allowNew, nextToken) =>
+  const sync = (beginRegistration, nextToken) =>
     queueDeviceWork(async () => {
       const owner = await currentSession();
       if (!owner) return;
+      const key = registrationKey(userId);
+      const intent = await AsyncStorage.getItem(key);
+      if (signal.aborted || intent === "removed") return;
+      if (intent === "removing") {
+        await removeRegistration(userId, owner.accessToken, signal);
+        return;
+      }
       if (
         nextToken &&
         lastRegistration?.identityRevision === identityRevision &&
         lastRegistration.token === nextToken
       )
         return;
-      if (!allowNew) {
+      if (beginRegistration && intent !== "pending") await AsyncStorage.setItem(key, "pending");
+      if (!beginRegistration && intent !== "pending") {
         const id = await getInstallationId();
         const devices = await listPushDevices(owner.accessToken, signal);
         if (!devices.some(device => device.installationId === id)) return;
       }
-      await register(owner.accessToken, signal, false, nextToken);
+      await register(userId, owner.accessToken, signal, false, nextToken);
     }).catch(() => {});
 
   const opened = new Set();

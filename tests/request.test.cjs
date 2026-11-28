@@ -420,3 +420,34 @@ test("push registration requiring a newer login leaves the active session intact
   assert.equal((await h.session.getSession()).accessToken, "original");
   await h.session.clearSession();
 });
+
+test("a new mobile login survives failed revocation and retries only the previous session", async () => {
+  const revocation = deferred();
+  const started = deferred();
+  let logoutAttempts = 0;
+  const h = await mobileHarness(async (url, options) => {
+    if (url.endsWith("/login"))
+      return reply(200, { accessToken: "account-b", refreshToken: refreshB, expiresIn: 3600 });
+    assert.ok(url.endsWith("/logout"));
+    assert.equal(JSON.parse(options.body).refreshToken, refreshA);
+    logoutAttempts += 1;
+    if (logoutAttempts === 1) {
+      started.resolve();
+      return revocation.promise;
+    }
+    return reply(204);
+  });
+  const auth = h.load("src/services/api/auth/auth.js");
+  assert.equal(await auth.login("a@example.com", "test-password"), "account-b");
+  await started.promise;
+  assert.equal((await h.session.getSession()).accessToken, "account-b");
+  const attempt = h.retryPreviousSessionLogouts();
+  revocation.resolve(reply(503));
+  await attempt;
+  assert.deepEqual(Array.from(await h.session.getPendingSessionLogouts()), [refreshA]);
+  await h.retryPreviousSessionLogouts();
+  assert.equal(logoutAttempts, 2);
+  assert.equal((await h.session.getSession()).refreshToken, refreshB);
+  assert.equal((await h.session.getPendingSessionLogouts()).length, 0);
+  await h.session.clearSession();
+});
