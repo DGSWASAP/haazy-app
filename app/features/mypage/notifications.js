@@ -42,7 +42,7 @@ const DEVICE_PREF_LABELS = [
 ];
 
 export default function NotificationsScreen() {
-  const { identityRevision } = useCurrentUser();
+  const { identityRevision, profile } = useCurrentUser();
   const [prefs, setPrefs] = useState(null);
   const [devices, setDevices] = useState([]);
   const [currentInstallationId, setCurrentInstallationId] = useState(null);
@@ -135,7 +135,7 @@ export default function NotificationsScreen() {
 
   const handleRegisterCurrentDevice = () => {
     runOperation(async (token, signal) => {
-      await registerThisDevice(token, signal, true);
+      await registerThisDevice(profile.id, token, signal);
       if (!signal.aborted) {
         await reloadAll(token, signal);
       }
@@ -145,7 +145,7 @@ export default function NotificationsScreen() {
   const handleDeleteDevice = device => {
     runOperation(async (token, signal) => {
       if (currentInstallationId && device.installationId === currentInstallationId) {
-        await deregisterThisDevice(token, signal);
+        await deregisterThisDevice(profile.id, token, signal);
       } else {
         await deletePushDevice(device.installationId, token, signal);
       }

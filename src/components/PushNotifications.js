@@ -1,8 +1,9 @@
 import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import { useCurrentUser } from "../providers/CurrentUserProvider";
 import { ROUTES } from "../routes/routes";
+import { retryPreviousSessionLogouts } from "../services/api/api";
 import { startPushLifecycle } from "../services/pushRegistration";
 import { subscribeSession } from "../services/session";
 
@@ -24,6 +25,13 @@ export default function PushNotifications() {
       }),
     []
   );
+  useEffect(() => {
+    retryPreviousSessionLogouts();
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "active") retryPreviousSessionLogouts();
+    });
+    return () => subscription.remove();
+  }, []);
   useEffect(() => {
     if (status !== "authenticated" || !userId) return;
     return startPushLifecycle({
