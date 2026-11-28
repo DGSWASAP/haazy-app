@@ -43,6 +43,14 @@ npx expo start -c
 
 ```
 
+
+### 4. 모바일 푸시 개발 빌드
+
+- Android는 Firebase의 `google-services.json`을 `GOOGLE_SERVICES_JSON`에 파일 경로로 지정합니다. 로컬에서는 `credentials/android/google-services.json`도 인식합니다.
+- iOS는 `GOOGLE_SERVICES_PLIST`에 `GoogleService-Info.plist` 경로를 지정하고 Firebase 프로젝트에 앱의 APNs 인증 키를 설정합니다. Android와 iOS의 앱 식별자는 `com.heepal.haazyrn`입니다.
+- EAS에서는 빌드 환경에 같은 이름의 File 변수를 지정합니다. Firebase 파일을 변경한 뒤 개발 빌드를 다시 설치하고 마이페이지의 알림 설정에서 기기를 등록합니다.
+- 서버 발송이 켜진 환경에서 다른 계정으로 채팅을 보내거나 심부름 상태를 바꾼 뒤 전경·백그라운드·종료 상태의 수신과 알림 탭 이동을 확인합니다.
+
 ---
 
 ## ⚙️ CI/CD Workflow & Automation
