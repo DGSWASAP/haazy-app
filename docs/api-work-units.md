@@ -2,19 +2,19 @@
 
 ## 기준과 현재 상태
 
-2026-11-17 배포 OpenAPI의 80개 경로, 110개 operation을 정확히 두 작업으로 나눈다. operation은 HTTP method와 경로의 조합으로 센다. 기준 원문은 [배포 Swagger JSON](https://haazy-aws.duckdns.org/v3/api-docs/haazy)이다.
+2026-11-28 배포 OpenAPI의 81개 경로, 111개 operation을 정확히 두 작업으로 나눈다. operation은 HTTP method와 경로의 조합으로 센다. 기준 원문은 [배포 Swagger JSON](https://haazy-aws.duckdns.org/v3/api-docs/haazy)이다.
 
-- 원문 SHA-256은 `530f172e96cefcaeb6af20061a1897ddae5917c25a65de8ccf3f92e9efa57df9`이다.
-- 비교 기준은 `develop`의 `ba71669`에 있는 `tests/fixtures/openapi.json`이며 51개 operation이다. 최신 명세에서 59개가 추가되었고 삭제된 operation은 없다.
-- 이 채팅의 구현 담당은 작업 2다. 작업 1은 별도 담당자가 진행한다.
-- 두 작업의 상태는 계획 및 기존 초안 정리 단계다. 작업 트리에 있는 구현 초안은 검증과 PR 완료 전까지 완료로 집계하지 않는다.
-- 현재 요청의 산출물은 이 분담 문서이며 기능 구현은 후속 작업으로 진행한다.
+- 원문 SHA-256은 `7bfc6c7adf26454b3565d71ad0d23ac905703b82525832065f8466a42d22eba3`이다.
+- 비교 기준은 `develop`의 `ba71669`에 있는 `tests/fixtures/openapi.json`이며 51개 operation이다. 최신 명세에서 60개가 추가되었고 삭제된 operation은 없다.
+- 당시 구현 담당은 작업 2였다. 작업 1은 별도 담당자가 진행한다.
+- 이 문서는 작업 분담을 기록하며 실제 구현 상태는 각 브랜치와 PR에서 확인한다.
+- 2026-11-28에 무작위 수행자 매칭 API를 작업 1에 추가했다.
 
 | 작업 | 전체 | 신규 | 기존 | 이슈 | 구현 브랜치 |
 | --- | --- | --- | --- | --- | --- |
-| 1 서비스 이용 | 69 | 32 | 37 | [#42](https://github.com/DGSWASAP/haazy-app/issues/42) | `feature/#42-service-api` |
+| 1 서비스 이용 | 70 | 33 | 37 | [#42](https://github.com/DGSWASAP/haazy-app/issues/42) | `feature/#42-service-api` |
 | 2 계정·설정·운영 | 41 | 27 | 14 | [#43](https://github.com/DGSWASAP/haazy-app/issues/43) | `feature/#43-account-settings-operations` |
-| 합계 | 110 | 59 | 51 | | |
+| 합계 | 111 | 60 | 51 | | |
 
 기존 operation도 요청·응답 DTO, 인증, 페이지 형식 변경을 최신 명세와 대조한다. 신규 여부만으로 구현과 검증 범위를 줄이지 않는다.
 
@@ -25,7 +25,7 @@
 | 기능 | 전체 | 신규 | 기존 |
 | --- | --- | --- | --- |
 | 커뮤니티 | 15 | 0 | 15 |
-| 심부름 | 22 | 15 | 7 |
+| 심부름 | 23 | 16 | 7 |
 | 포인트 | 2 | 1 | 1 |
 | 채팅 | 16 | 11 | 5 |
 | 분실물 | 10 | 4 | 6 |
@@ -80,6 +80,7 @@
 | POST | `/api/errands/{id}/applications/{applicationId}/select` | 작성자의 수행자 선정 | 신규 |
 | POST | `/api/errands/{id}/applications/{applicationId}/withdraw` | 본인 신청 철회 | 신규 |
 | POST | `/api/errands/{id}/cancellation-requests` | 심부름 취소 요청 | 신규 |
+| POST | `/api/errands/{id}/random-match` | 작성자의 무작위 수행자 매칭 | 신규 |
 | POST | `/api/errands/{id}/completion-requests` | 수행자의 완료 요청 | 신규 |
 | GET | `/api/errands/{id}/workflow` | 심부름 진행 상세 조회 | 신규 |
 | GET | `/api/points/me/summary` | 내 포인트 잔액·활동 통계 | 신규 |
@@ -194,7 +195,7 @@
 | `src/services/api/mypageApi.js` | 프로필·포인트는 작업 1, 비밀번호는 작업 2가 담당한다. 서로의 함수를 보존한다. |
 | `src/providers/CurrentUserProvider.js` | 작업 2는 기존 인증 상태를 재사용한다. 프로필·포인트 변경은 작업 1이 담당한다. |
 | `src/routes/routes.js`와 마이페이지 진입점 | 각 작업이 자기 화면의 경로·메뉴를 추가하며 공통 메뉴 수정은 상호 확인한다. |
-| `tests/fixtures/openapi.json`, `tests/fixtures/contracts/`, `tests/api.test.cjs` | 최신 Swagger 전체를 공유 기준으로 유지한다. 각 작업의 실제 어댑터 호출을 method·경로·인증·query·body에 대응시키고 합산 110개 누락·중복을 확인한다. |
+| `tests/fixtures/openapi.json`, `tests/fixtures/contracts/`, `tests/api.test.cjs` | 최신 Swagger 전체를 공유 기준으로 유지한다. 각 작업의 실제 어댑터 호출을 method·경로·인증·query·body에 대응시키고 합산 111개 누락·중복을 확인한다. |
 | 심부름 검토 | 작업 1은 workflow·검토 요청·의견 조회와 제출을 담당한다. 작업 2는 관리자 검토 목록과 최종 판정을 담당하며 `errandId`, `actionId`, 판정 후 갱신 계약을 인계한다. 관리자 화면의 의견 조회는 작업 1 어댑터를 재사용한다. |
 | 신고·차단 | 작업 2가 API와 `MemberActions`를 제공하고 작업 1은 작성자 ID와 대상 종류·ID를 전달한다. 차단 후 화면 갱신 동작을 함께 확인한다. |
 

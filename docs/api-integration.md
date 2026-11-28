@@ -1,6 +1,18 @@
 # Swagger API 연동
 
-2026-11-12에 확인한 [AWS OpenAPI](https://haazy-aws.duckdns.org/v3/api-docs/haazy)의 51개 operation을 기준으로 한다. 배포 주소는 `https://haazy-aws.duckdns.org`이며 전체 `/v3/api-docs`와 그룹 명세의 메서드·경로 집합이 같다. 공개 `GET /auth/user/google-config`의 응답도 확인했다. 원본 JSON의 SHA256은 `988afcd6703747cf48b6785931b6c7c8c8df6a3353ec14cbe13360afc0c2f06e`이며, 포맷한 snapshot은 `tests/fixtures/openapi.json`에 보관한다.
+## 최신 명세
+
+2026-11-28 확인한 [배포 OpenAPI](https://haazy-aws.duckdns.org/v3/api-docs/haazy)는 81개 경로와 111개 operation이다. 원문 SHA-256은 `7bfc6c7adf26454b3565d71ad0d23ac905703b82525832065f8466a42d22eba3`이며 전체 명세는 `tests/fixtures/openapi.json`에 보관한다. [API 작업 분담](api-work-units.md)에 111개 메서드와 경로를 정리했다.
+
+기존 2026-11-17 목록에 `POST /api/errands/{id}/random-match`가 추가됐다. 작성자가 신청자 중 수행자 한 명을 무작위 선정하며 후보가 없으면 409를 반환한다.
+
+`tests/api.test.cjs`는 기존 50개 호출을 최신 명세와 비교하고, 나머지 61개는 해당 테스트의 범위 밖으로 명시한다. 이 중 일부는 기능별 테스트에서 검증한다. 기능별 `tests/fixtures/contracts/`는 해당 기능 개발 당시의 계약 기록이며 전체 최신 계약은 `tests/fixtures/openapi.json`을 기준으로 한다.
+
+아래 내용은 2026-11-12 기준 기록과 이후 일부 기능별 변경 기록이다. 현재 앱 구현 현황은 최신 코드와 각 기능 문서를 확인한다.
+
+## 2026-11-12 기준 연동 기록
+
+2026-11-12에 확인한 [AWS OpenAPI](https://haazy-aws.duckdns.org/v3/api-docs/haazy)의 51개 operation을 기준으로 한다. 배포 주소는 `https://haazy-aws.duckdns.org`이며 전체 `/v3/api-docs`와 그룹 명세의 메서드·경로 집합이 같다. 공개 `GET /auth/user/google-config`의 응답도 확인했다. 원본 JSON의 SHA256은 `988afcd6703747cf48b6785931b6c7c8c8df6a3353ec14cbe13360afc0c2f06e`이며, 당시 포맷한 snapshot을 `tests/fixtures/openapi.json`에 보관했다.
 
 기존 54개 명세에서 `GET /auth/user/check-email`, `POST /auth/user/naver-login`, `GET /auth/user/naver/config`, `GET /auth/user/naver/start`, `GET /auth/user/naver/callback`이 제거됐고, Google 계정 연결·AI 초안 생성이 추가됐다. 제거된 경로의 상수·어댑터와 Naver 전용 HTML 응답 처리를 삭제했다. 기존 화면은 이메일 중복 조회나 Naver 어댑터를 사용하지 않아 화면 흐름은 유지한다. 회원가입은 실제 이메일 인증·가입 API의 결과를 사용한다.
 
@@ -85,6 +97,6 @@ Google 로그인 버튼은 Android/iOS의 Google Sign-In SDK와 Web의 Google Id
 
 ## 검증의 범위
 
-`npm run test:api`는 배포 snapshot을 기준으로 구현된 50개 operation의 실제 호출 메서드·경로·인증·필수/추가 JSON 필드·query 인코딩을 검사한다. 아직 어댑터가 없는 AI 초안 1개는 미연동으로 명시하며, snapshot과 구현 집합의 차이가 정확히 이 1개인지 검사해 새 경로를 무시하지 않는다. 이 1개 API의 동작은 테스트하지 않는다. 빈 응답·오류·HTML 성공 응답 거부·세션 호환 회귀도 검사하며, 기능별 fragment는 별도 상세 테스트에서 사용한다.
+2026-11-12 기준 `npm run test:api`는 당시 snapshot을 기준으로 구현된 50개 operation의 실제 호출 메서드·경로·인증·필수/추가 JSON 필드·query 인코딩을 검사한다. 아직 어댑터가 없는 AI 초안 1개는 미연동으로 명시하며, snapshot과 구현 집합의 차이가 정확히 이 1개인지 검사해 새 경로를 무시하지 않는다. 이 1개 API의 동작은 테스트하지 않는다. 빈 응답·오류·HTML 성공 응답 거부·세션 호환 회귀도 검사하며, 기능별 fragment는 별도 상세 테스트에서 사용한다.
 
 이 검사는 mock HTTP 응답을 사용한다. 모든 응답 스키마나 실서버 권한·원자성까지 검증한 것은 아니다. `npm run lint -- --no-cache`, Jest, Expo SDK 호환성, 전체 export는 [현재 검사 기록](development-progress.md)을 확인한다. 실계정·메일·네이티브 바이너리·푸시·서버 정산은 별도 통합 검증이 필요하다.
