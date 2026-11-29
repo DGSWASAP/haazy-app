@@ -26,11 +26,12 @@ const OTHER_BUBBLE = "rgba(231, 231, 231, 0.70)";
 // A running dev client may predate these native modules. Do not crash the whole
 // chat screen; a rebuilt client transparently switches these fallbacks to native.
 let NativeBlurView = null;
+let NativeBlurTargetView = null;
 let ImagePicker = null;
 let NativeLinearGradient = null;
 let NativeMaskedView = null;
 try {
-  NativeBlurView = require("expo-blur").BlurView;
+  ({ BlurView: NativeBlurView, BlurTargetView: NativeBlurTargetView } = require("expo-blur"));
 } catch {
   // A dev client may predate the native modules.
 }
@@ -46,11 +47,15 @@ try {
   // A plain BlurView fallback keeps the screen usable until the client rebuilds.
 }
 
-function GlassBlur(props) {
-  return NativeBlurView ? <NativeBlurView {...props} /> : <View {...props} />;
+function GlassBlur({ style, pointerEvents, ...props }) {
+  return NativeBlurView ? (
+    <NativeBlurView {...props} style={style} pointerEvents={pointerEvents} />
+  ) : (
+    <View style={style} pointerEvents={pointerEvents} />
+  );
 }
 
-function FadingTopBlur({ style }) {
+function FadingTopBlur({ blurTarget, style }) {
   // MaskedView + BlurView: 블러 위에 그라데이션 마스크 적용 (최상급)
   if (NativeBlurView && NativeLinearGradient && NativeMaskedView) {
     return (
@@ -68,7 +73,8 @@ function FadingTopBlur({ style }) {
         <NativeBlurView
           intensity={48}
           tint="light"
-          experimentalBlurMethod="dimezisBlurView"
+          blurMethod="dimezisBlurView"
+          blurTarget={blurTarget}
           style={StyleSheet.absoluteFill}
         />
       </NativeMaskedView>
@@ -97,7 +103,8 @@ function FadingTopBlur({ style }) {
     <GlassBlur
       intensity={48}
       tint="light"
-      experimentalBlurMethod="dimezisBlurView"
+      blurMethod="dimezisBlurView"
+      blurTarget={blurTarget}
       pointerEvents="none"
       style={style}
     />
@@ -121,6 +128,9 @@ export default function ChatScreen({
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const blurTarget = useRef(null);
+  const MessageListSurface =
+    Platform.OS === "android" && NativeBlurTargetView ? NativeBlurTargetView : View;
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState(null);
   const flatListRef = useRef(null);
@@ -268,24 +278,29 @@ export default function ChatScreen({
       behavior={Platform.select({ ios: "padding", android: "height" })}
       keyboardVerticalOffset={insets.top}
     >
-      <StatusBar style="dark" translucent backgroundColor="transparent" />
+      <StatusBar style="dark" />
       <SafeAreaView edges={["bottom"]} style={styles.safeArea}>
-        <FlatList
-          ref={flatListRef}
-          data={newestFirst}
-          keyExtractor={item => item.id.toString()}
-          renderItem={renderMessage}
-          inverted
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.messageList, { paddingBottom: insets.top + 72 }]}
-          ListEmptyComponent={
-            isLoading ? <Text style={styles.loadingText}>메시지를 불러오는 중...</Text> : null
-          }
-        />
+        <MessageListSurface ref={blurTarget} style={styles.blurTarget}>
+          <FlatList
+            ref={flatListRef}
+            data={newestFirst}
+            keyExtractor={item => item.id.toString()}
+            renderItem={renderMessage}
+            inverted
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[styles.messageList, { paddingBottom: insets.top + 72 }]}
+            ListEmptyComponent={
+              isLoading ? <Text style={styles.loadingText}>메시지를 불러오는 중...</Text> : null
+            }
+          />
+        </MessageListSurface>
 
         {/* The list deliberately sits below this blur layer: messages fade as they scroll under the profile bar. */}
-        <FadingTopBlur style={[styles.topBlur, { height: insets.top + 196 }]} />
+        <FadingTopBlur
+          blurTarget={blurTarget}
+          style={[styles.topBlur, { height: insets.top + 196 }]}
+        />
 
         <View style={[styles.header, { height: insets.top + 72, paddingTop: insets.top + 13 }]}>
           <Pressable
@@ -344,7 +359,8 @@ export default function ChatScreen({
             <GlassBlur
               intensity={72}
               tint="light"
-              experimentalBlurMethod="dimezisBlurView"
+              blurMethod="dimezisBlurView"
+              blurTarget={blurTarget}
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
             />
@@ -447,6 +463,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF0F0",
   },
   errorText: { color: "#B42318", fontSize: 13 },
+  blurTarget: { flex: 1 },
   messageList: { flexGrow: 1, paddingHorizontal: 11, paddingTop: 0, paddingBottom: 10 },
   loadingText: { marginTop: 24, textAlign: "center", color: "#999999", fontSize: 14 },
   messageRow: { flexDirection: "row", alignItems: "flex-end", marginVertical: 5 },

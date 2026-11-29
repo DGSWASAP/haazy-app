@@ -28,7 +28,6 @@ jobs:
           EXPO_PUBLIC_API_BASE_URL: ${{ vars.EXPO_PUBLIC_API_BASE_URL || 'https://haazy-aws.duckdns.org' }}
         run: npx expo export --platform all --max-workers 2
       - name: Block critical dependency vulnerabilities
-        # Remaining SDK 54 advisories are tracked in docs/development-audit.md.
         run: npm audit --audit-level=critical
 
   build:

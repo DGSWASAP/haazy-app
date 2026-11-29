@@ -23,7 +23,7 @@ function setup({ clientId = "web-client.apps.googleusercontent.com", sdkLoaded =
   const browser = sdkLoaded ? { google: { accounts: { id: google } } } : {};
   const load = createLoader(
     {
-      "@react-navigation/native": { useIsFocused: () => focused },
+      "expo-router": { useIsFocused: () => focused },
       "../../services/api/auth/auth": {
         getGoogleConfig: async () => {
           if (failConfig) throw new Error("offline");

@@ -7,7 +7,6 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
 import { getSession } from "@services/session";
-import { openNotificationSettings } from "@services/notificationSettings";
 import Constants from "expo-constants";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -231,7 +230,7 @@ export default function MyConfig() {
           <Shift
             icon={<Ionicons name="notifications" size={22} color={PALETTE.green} />}
             title="알림 설정"
-            onPress={openNotificationSettings}
+            onPress={() => router.push(ROUTES.NOTIFICATIONS)}
           />
           <Shift
             icon={<Ionicons name="bed" size={22} color="#FF9827" />}

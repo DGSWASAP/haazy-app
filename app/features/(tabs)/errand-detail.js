@@ -4,8 +4,6 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,18 +12,17 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { getErrandStatusLabel } from "../../../src/constants/errands";
+import { ErrandActions, ErrandApplicants } from "@components/errand/ErrandWorkflow";
+import { ErrandPhoto, ErrandPhotoManager } from "@components/errand/ErrandPhoto";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { ROUTES } from "../../../src/routes/routes";
-import { deleteErrand, getErrand, getErrandRole } from "../../../src/services/api/errand/errandApi";
+import {
+  deleteErrand,
+  getErrand,
+  getErrandPhotos,
+  getErrandRole,
+} from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
-
-function getImage(item) {
-  const image =
-    item?.thumbnailUrl ??
-    item?.imageUrl ??
-    (Array.isArray(item?.images) ? (item.images[0]?.url ?? item.images[0]) : null);
-  return typeof image === "string" && image.length > 0 ? image : null;
-}
 
 function formatDate(value) {
   if (!value) return "";
@@ -42,17 +39,21 @@ export default function ErrandDetail() {
   const deleting = useRef(false);
   const { height } = useWindowDimensions();
   const [item, setItem] = useState(null);
+  const [detailRevision, setDetailRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
 
   const load = useCallback(async () => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     setItem(null);
+    setPhotoIndex(0);
+    setDetailRevision(revision => revision + 1);
     setConfirmDelete(false);
     setDeleteError("");
     if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
@@ -79,10 +80,11 @@ export default function ErrandDetail() {
     }, [load])
   );
 
-  const image = getImage(item);
-  const own = getErrandRole(item || {}, profile?.id) === "requested";
+  const photos = getErrandPhotos(item);
+  const heroPhoto = photos[Math.min(photoIndex, photos.length - 1)];
+  const role = getErrandRole(item || {}, profile?.id);
+  const own = role === "requested";
   const canManage = own && item.status === "MATCHING";
-  const unavailable = item?.status !== "MATCHING" || own;
 
   function back() {
     if (router.canGoBack()) router.back();
@@ -108,16 +110,35 @@ export default function ErrandDetail() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={[styles.hero, { height: Math.min(390, Math.max(250, height * 0.43)) }]}>
-          {image ? (
-            <Image source={{ uri: image }} resizeMode="cover" style={StyleSheet.absoluteFill} />
+          {heroPhoto ? (
+            <ErrandPhoto key={heroPhoto.id} photo={heroPhoto} style={StyleSheet.absoluteFill} />
           ) : (
             <View style={styles.heroFallback}>
               <Ionicons name="camera-outline" size={42} color="#BBC2CA" />
-              <Text style={styles.heroFallbackText}>사진 정보 제공 준비 중</Text>
+              <Text style={styles.heroFallbackText}>
+                {loading ? "사진을 불러오는 중" : "등록된 사진이 없어요"}
+              </Text>
             </View>
           )}
+          {photos.length > 1 ? (
+            <View style={styles.photoDots}>
+              {photos.map((photo, index) => (
+                <Pressable
+                  key={photo.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`사진 ${index + 1}번 보기`}
+                  onPress={() => setPhotoIndex(index)}
+                  style={[styles.photoDot, index === photoIndex && styles.photoDotActive]}
+                />
+              ))}
+            </View>
+          ) : null}
           <Pressable
             accessibilityLabel="뒤로 가기"
             accessibilityRole="button"
@@ -192,66 +213,72 @@ export default function ErrandDetail() {
                 </View>
                 <Text style={styles.mapCaption}>위치 정보 제공 준비 중</Text>
               </View>
+              {role ? (
+                <View style={styles.workflowActions}>
+                  <ErrandActions key={detailRevision} item={item} role={role} onChanged={load} />
+                </View>
+              ) : null}
+              {canManage ? (
+                <>
+                  <ErrandPhotoManager errandId={item.id} photos={photos} onChanged={load} />
+                  <ErrandApplicants key={item.id} errandId={item.id} onChanged={load} />
+                </>
+              ) : null}
             </>
           ) : null}
         </View>
       </ScrollView>
 
-      <View style={styles.bottomAction}>
-        {canManage ? (
-          <>
-            {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
-            {confirmDelete ? <Text>이 심부름을 삭제할까요?</Text> : null}
-            <View style={styles.manageActions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={confirmDelete ? "심부름 삭제 취소" : "심부름 수정"}
-                disabled={busy}
-                onPress={() => {
-                  if (confirmDelete) {
-                    setConfirmDelete(false);
-                    setDeleteError("");
-                  } else {
-                    router.push({ pathname: ROUTES.ERRAND_WRITE, params: { id: item.id } });
-                  }
-                }}
-                style={[styles.helpButton, styles.manageButton]}
-              >
-                <Text style={styles.helpButtonText}>{confirmDelete ? "취소" : "수정"}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={confirmDelete ? "심부름 삭제 확인" : "심부름 삭제"}
-                disabled={busy}
-                onPress={confirmDelete ? remove : () => setConfirmDelete(true)}
-                style={[styles.helpButton, styles.manageButton, styles.deleteButton]}
-              >
-                <Text style={styles.helpButtonText}>{busy ? "삭제 중…" : "삭제"}</Text>
-              </Pressable>
-            </View>
-          </>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="심부름 도움 신청"
-            disabled={loading || !item || unavailable}
-            onPress={() => Alert.alert("도움 신청", "도움 신청 기능은 아직 연결되지 않았어요.")}
-            style={({ pressed }) => [
-              styles.helpButton,
-              (loading || !item || unavailable) && styles.helpButtonDisabled,
-              pressed && styles.helpButtonPressed,
-            ]}
-          >
-            <Text style={styles.helpButtonText}>
-              {own
-                ? "내가 요청한 심부름"
-                : unavailable
-                  ? getErrandStatusLabel(item?.status)
-                  : "내가 도와주기"}
-            </Text>
-          </Pressable>
-        )}
-      </View>
+      {(!role || canManage) && (
+        <View style={styles.bottomAction}>
+          {canManage ? (
+            <>
+              {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
+              {confirmDelete ? <Text>이 심부름을 삭제할까요?</Text> : null}
+              <View style={styles.manageActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={confirmDelete ? "심부름 삭제 취소" : "심부름 수정"}
+                  disabled={busy}
+                  onPress={() => {
+                    if (confirmDelete) {
+                      setConfirmDelete(false);
+                      setDeleteError("");
+                    } else {
+                      router.push({ pathname: ROUTES.ERRAND_WRITE, params: { id: item.id } });
+                    }
+                  }}
+                  style={[styles.helpButton, styles.manageButton]}
+                >
+                  <Text style={styles.helpButtonText}>{confirmDelete ? "취소" : "수정"}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={confirmDelete ? "심부름 삭제 확인" : "심부름 삭제"}
+                  disabled={busy}
+                  onPress={confirmDelete ? remove : () => setConfirmDelete(true)}
+                  style={[styles.helpButton, styles.manageButton, styles.deleteButton]}
+                >
+                  <Text style={styles.helpButtonText}>{busy ? "삭제 중…" : "삭제"}</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : item ? (
+            <ErrandActions key={item.id} item={item} role={role} onChanged={load} />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="심부름 도움 신청"
+              disabled
+              style={[styles.helpButton, styles.helpButtonDisabled]}
+            >
+              <Text style={styles.helpButtonText}>
+                {loading ? "불러오는 중…" : "내가 도와주기"}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -290,6 +317,15 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   statusBadgeText: { color: "#42464C", fontSize: 12, fontWeight: "600" },
+  photoDots: {
+    position: "absolute",
+    bottom: 20,
+    alignSelf: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  photoDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.55)" },
+  photoDotActive: { backgroundColor: "#FFFFFF" },
   body: { flex: 1, paddingHorizontal: 30, paddingTop: 14, paddingBottom: 18 },
   authorRow: { minHeight: 48, flexDirection: "row", alignItems: "center" },
   avatar: {
@@ -365,6 +401,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   retryText: { color: "#4D79C8", fontWeight: "700" },
+  workflowActions: { marginTop: 24 },
   bottomAction: {
     paddingHorizontal: 44,
     paddingTop: 8,
@@ -383,6 +420,5 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   helpButtonDisabled: { backgroundColor: "#AEBED9" },
-  helpButtonPressed: { opacity: 0.86 },
   helpButtonText: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
 });

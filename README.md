@@ -6,8 +6,8 @@ React Native (Expo) 기반의 Android/iOS 모바일 애플리케이션 프로젝
 
 ## 🛠️ Tech Stack
 
-- **Framework**: React Native (Expo Managed Workflow)
-- **Language**: JavaScript (Node.js v22)
+- **Framework**: React Native 0.88 (Expo SDK 58)
+- **Language**: JavaScript (Node.js 22.13 이상, 22 계열 기준)
 - **Package Manager**: npm (`package-lock.json` 기반)
 - **CI/CD Platform**: GitHub Actions
 - **Build Engine**: EAS Build (Expo Application Services)
@@ -37,17 +37,27 @@ Expo는 표준 `.env` 파일을 읽습니다. `expo export`는 production 환경
 
 ### 3. Local Development
 
+SDK 58에서 iOS 빌드는 iOS 16.4 이상과 Xcode 26.4 이상을 사용합니다. Android 빌드는 Android SDK 37이 필요합니다. 이전 SDK의 개발 빌드를 사용하던 기기는 SDK 58으로 다시 빌드해 설치합니다. [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/)
+
 ```bash
 # Expo 개발 서버 실행 (캐시 초기화 포함)
 npx expo start -c
 
 ```
 
+
+### 4. 모바일 푸시 개발 빌드
+
+- Android는 Firebase의 `google-services.json`을 `GOOGLE_SERVICES_JSON`에 파일 경로로 지정합니다. 로컬에서는 `credentials/android/google-services.json`도 인식합니다.
+- iOS는 `GOOGLE_SERVICES_PLIST`에 `GoogleService-Info.plist` 경로를 지정하고 Firebase 프로젝트에 앱의 APNs 인증 키를 설정합니다. Android와 iOS의 앱 식별자는 `com.heepal.haazyrn`입니다.
+- EAS에서는 빌드 환경에 같은 이름의 File 변수를 지정합니다. Firebase 파일을 변경한 뒤 개발 빌드를 다시 설치하고 마이페이지의 알림 설정에서 기기를 등록합니다.
+- 서버 발송이 켜진 환경에서 다른 계정으로 채팅을 보내거나 심부름 상태를 바꾼 뒤 전경·백그라운드·종료 상태의 수신과 알림 탭 이동을 확인합니다.
+
 ---
 
 ## ⚙️ CI/CD Workflow & Automation
 
-모든 PR과 `main`·`develop` push에서 lint, Jest, API/화면 회귀 테스트, Expo 의존성 호환성 검사, Android·iOS·Web 번들 내보내기를 실행합니다. 치명적 의존성 취약점이 발견되면 실패합니다. SDK 54에 남은 취약점과 수동 검증 범위는 [개발 점검 기록](docs/development-audit.md)에 정리합니다.
+모든 PR과 `main`·`develop` push에서 lint, Jest, API/화면 회귀 테스트, Expo 의존성 호환성 검사, Android·iOS·Web 번들 내보내기를 실행합니다. 치명적 의존성 취약점이 발견되면 실패합니다. SDK 54 시점의 보안 점검과 수동 검증 범위는 [개발 점검 기록](docs/development-audit.md)에 정리합니다.
 
 `main` push는 품질 검사를 통과한 뒤 기존 Android Preview APK EAS 빌드를 실행합니다. PR 검사는 EAS 토큰 없이 실행되며, 원격 빌드는 `EXPO_TOKEN` secret이 필요합니다. 저장소 브랜치 보호에서 `quality`를 필수 검사로 지정할 수 있습니다.
 
@@ -157,7 +167,7 @@ Expo Router가 경로로 인식하는 파일과 레이아웃은 `app/`에 둡니
 
 ## API 연동
 
-2026-11-07에 확인한 Swagger의 54개 operation와 화면 연결, 소셜 로그인 SDK 연결 방법, 검증 범위는 [API 연동 문서](docs/api-integration.md)를 참고하세요.
+2026-11-28에 확인한 Swagger의 111개 operation과 계약 검증 범위는 [API 연동 문서](docs/api-integration.md)를 참고하세요.
 
 ```bash
 npm run test:api
