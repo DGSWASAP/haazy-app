@@ -27,7 +27,6 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
   const intervals = new Map(),
     appListeners = new Set();
   const router = { push: jest.fn(), back: jest.fn() };
-  const openNotificationSettings = jest.fn();
   const load = createLoader(
     {
       "react-native": {
@@ -92,7 +91,6 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
         default: ({ children }) => React.createElement("Glass", null, children),
         __esModule: true,
       },
-      "../../services/notificationSettings": { openNotificationSettings },
       "expo-blur": {},
       "expo-image-picker": {},
       "expo-linear-gradient": {},
@@ -116,7 +114,6 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
     tree,
     intervals,
     router,
-    openNotificationSettings,
     async tick() {
       await act(async () => Promise.all([...intervals.values()].map(callback => callback())));
     },
@@ -181,7 +178,8 @@ test("chat_header_opens_notification_settings_and_toggles_room_settings", async 
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress()
     );
-    expect(h.openNotificationSettings).toHaveBeenCalledTimes(1);
+    expect(h.router.push).toHaveBeenCalledWith("/features/mypage/notifications");
+    h.router.push.mockClear();
     expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 15 설정" })).toHaveLength(0);
     await act(async () => h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.onPress());
     expect(h.router.push).not.toHaveBeenCalled();

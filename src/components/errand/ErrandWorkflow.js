@@ -27,11 +27,23 @@ const WORKFLOW_LABELS = {
   CANCELLED: "취소된 심부름이에요",
 };
 
+async function loadWorkflowEntries(fetchPage, signal, stopAt) {
+  const entries = new Map();
+  let totalPages = 1;
+  for (let page = 0; page < totalPages && !signal?.aborted; page += 1) {
+    const result = await fetchPage(page);
+    for (const entry of result.content) entries.set(entry.id, entry);
+    if (stopAt && result.content.some(stopAt)) break;
+    totalPages = result.totalPages;
+  }
+  return [...entries.values()];
+}
+
 /**
  * 같은 동작의 재시도에는 같은 requestId를 보내고, 성공한 뒤에만 새 ID를 만든다.
  * 동시에 하나의 요청만 보내도록 막는다.
  */
-function useAction(onDone) {
+function useAction(onDone, onReviewRequired) {
   const keys = useRef({});
   const running = useRef(false);
   const alive = useRef(true);
@@ -56,13 +68,23 @@ function useAction(onDone) {
         delete keys.current[name];
         if (alive.current) await onDone?.(result);
       } catch (actionError) {
-        if (alive.current) setError(actionError?.message || "요청을 처리하지 못했어요.");
+        if (!alive.current) return;
+        if (
+          onReviewRequired &&
+          actionError?.status === 409 &&
+          actionError.data?.code === "ERRAND_REVIEW_REQUIRED"
+        ) {
+          delete keys.current[name];
+          await onReviewRequired();
+        } else {
+          setError(actionError?.message || "요청을 처리하지 못했어요.");
+        }
       } finally {
         running.current = false;
         if (alive.current) setBusy(null);
       }
     },
-    [onDone]
+    [onDone, onReviewRequired]
   );
   // 보낼 내용이 바뀌면 이전 요청과 다른 요청이므로 새 ID를 쓴다.
   const forget = useCallback(name => {
@@ -78,30 +100,30 @@ export function ErrandApplicants({ errandId, onChanged }) {
   const { run, busy, error } = useAction(onChanged);
 
   const load = useCallback(
-    async signal => {
-      setState(previous => ({ ...previous, loading: true, error: "" }));
-      try {
-        const page = await listErrandApplications(
-          errandId,
-          { page: 0, size: 50 },
-          await getAccessToken(),
-          signal
-        );
-        if (!signal.aborted)
-          setState({
-            loading: false,
-            error: "",
-            applicants: page.content.filter(application => application.status === "APPLIED"),
-          });
-      } catch (loadError) {
-        if (!signal.aborted)
-          setState({
-            loading: false,
-            error: loadError?.message || "신청자를 불러오지 못했어요.",
-            applicants: [],
-          });
-      }
-    },
+    signal =>
+      getAccessToken()
+        .then(token =>
+          loadWorkflowEntries(
+            page => listErrandApplications(errandId, { page, size: 50 }, token, signal),
+            signal
+          )
+        )
+        .then(applicants => {
+          if (!signal.aborted)
+            setState({
+              loading: false,
+              error: "",
+              applicants: applicants.filter(application => application.status === "APPLIED"),
+            });
+        })
+        .catch(loadError => {
+          if (!signal.aborted)
+            setState({
+              loading: false,
+              error: loadError?.message || "신청자를 불러오지 못했어요.",
+              applicants: [],
+            });
+        }),
     [errandId]
   );
   useEffect(() => {
@@ -121,7 +143,10 @@ export function ErrandApplicants({ errandId, onChanged }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="신청자 다시 불러오기"
-            onPress={() => load(new AbortController().signal)}
+            onPress={() => {
+              setState(previous => ({ ...previous, loading: true, error: "" }));
+              load(new AbortController().signal);
+            }}
           >
             <Text style={styles.link}>다시 시도</Text>
           </Pressable>
@@ -195,17 +220,16 @@ function ApplyAction({ errandId, onChanged }) {
     const controller = new AbortController();
     (async () => {
       try {
-        const page = await listMyErrandApplications(
-          { page: 0, size: 100 },
-          await getAccessToken(),
-          controller.signal
+        const { signal } = controller;
+        const token = await getAccessToken();
+        const isActiveApplication = entry =>
+          entry.errandId === String(errandId) && entry.status === "APPLIED";
+        const entries = await loadWorkflowEntries(
+          page => listMyErrandApplications({ page, size: 100 }, token, signal),
+          signal,
+          isActiveApplication
         );
-        if (!controller.signal.aborted)
-          setApplication(
-            page.content.find(
-              entry => entry.errandId === String(errandId) && entry.status === "APPLIED"
-            ) ?? null
-          );
+        if (!signal.aborted) setApplication(entries.find(isActiveApplication) ?? null);
       } catch {
         // 내 신청 여부를 몰라도 신청은 서버가 기존 신청을 돌려주므로 그대로 허용한다.
         if (!controller.signal.aborted) setApplication(null);
@@ -253,15 +277,15 @@ function WorkflowActions({ errandId, onChanged }) {
   const [loadError, setLoadError] = useState("");
   const [input, setInput] = useState(null); // { kind: "cancel" | "disagree", text }
   const load = useCallback(
-    async signal => {
-      setLoadError("");
-      try {
-        const result = await getErrandWorkflow(errandId, await getAccessToken(), signal);
-        if (!signal?.aborted) setWorkflow(result);
-      } catch (error) {
-        if (!signal?.aborted) setLoadError(error?.message || "진행 상태를 불러오지 못했어요.");
-      }
-    },
+    signal =>
+      getAccessToken()
+        .then(token => getErrandWorkflow(errandId, token, signal))
+        .then(result => {
+          if (!signal?.aborted) setWorkflow(result);
+        })
+        .catch(error => {
+          if (!signal?.aborted) setLoadError(error?.message || "진행 상태를 불러오지 못했어요.");
+        }),
     [errandId]
   );
   const after = useCallback(
@@ -272,7 +296,7 @@ function WorkflowActions({ errandId, onChanged }) {
     },
     [onChanged]
   );
-  const { run, busy, error, forget } = useAction(after);
+  const { run, busy, error, forget } = useAction(after, onChanged);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -289,7 +313,10 @@ function WorkflowActions({ errandId, onChanged }) {
         <MainButton
           label="다시 시도"
           accessibilityLabel="진행 상태 다시 불러오기"
-          onPress={() => load()}
+          onPress={() => {
+            setLoadError("");
+            load();
+          }}
         />
       </>
     );
@@ -305,6 +332,7 @@ function WorkflowActions({ errandId, onChanged }) {
       <Text style={styles.status}>{WORKFLOW_LABELS[workflow.workflowStatus]}</Text>
       {workflow.workflowStatus === "UNDER_REVIEW" && currentAction?.id ? (
         <ReviewOpinions
+          key={currentAction.id}
           errandId={errandId}
           actionId={currentAction.id}
           canSubmit={permissions.canSubmitOpinion}
@@ -326,6 +354,9 @@ function WorkflowActions({ errandId, onChanged }) {
 
       {input ? (
         <>
+          {input.kind === "cancel" && workflow.workflowStatus === "MATCHING" ? (
+            <Text style={styles.muted}>보내면 심부름이 취소되고 보관된 포인트가 반환돼요.</Text>
+          ) : null}
           <TextInput
             accessibilityLabel={input.kind === "cancel" ? "취소 사유" : "이견 사유"}
             placeholder={
@@ -436,25 +467,25 @@ function ReviewOpinions({ errandId, actionId, canSubmit }) {
   const [loadError, setLoadError] = useState("");
   const [draft, setDraft] = useState("");
   const load = useCallback(
-    async signal => {
-      setLoadError("");
-      try {
-        const page = await listErrandActionOpinions(
-          errandId,
-          actionId,
-          { page: 0, size: 50 },
-          await getAccessToken(),
-          signal
-        );
-        if (!signal?.aborted) setOpinions(page.content);
-      } catch (error) {
-        if (!signal?.aborted) setLoadError(error?.message || "의견을 불러오지 못했어요.");
-      }
-    },
+    signal =>
+      getAccessToken()
+        .then(token =>
+          loadWorkflowEntries(
+            page => listErrandActionOpinions(errandId, actionId, { page, size: 50 }, token, signal),
+            signal
+          )
+        )
+        .then(entries => {
+          if (!signal?.aborted) setOpinions(entries);
+        })
+        .catch(error => {
+          if (!signal?.aborted) setLoadError(error?.message || "의견을 불러오지 못했어요.");
+        }),
     [errandId, actionId]
   );
   const after = useCallback(async () => {
     setDraft("");
+    setLoadError("");
     await load();
   }, [load]);
   const { run, busy, error, forget } = useAction(after);

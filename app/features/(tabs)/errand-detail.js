@@ -40,6 +40,7 @@ export default function ErrandDetail() {
   const deleting = useRef(false);
   const { height } = useWindowDimensions();
   const [item, setItem] = useState(null);
+  const [detailRevision, setDetailRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [deleteError, setDeleteError] = useState("");
@@ -53,6 +54,7 @@ export default function ErrandDetail() {
     pending.current = controller;
     setItem(null);
     setPhotoIndex(0);
+    setDetailRevision(revision => revision + 1);
     setConfirmDelete(false);
     setDeleteError("");
     if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
@@ -110,7 +112,11 @@ export default function ErrandDetail() {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={[styles.hero, { height: Math.min(390, Math.max(250, height * 0.43)) }]}>
           {heroPhoto ? (
             <ErrandPhoto key={heroPhoto.id} photo={heroPhoto} style={StyleSheet.absoluteFill} />
@@ -221,6 +227,11 @@ export default function ErrandDetail() {
                 </View>
                 <Text style={styles.mapCaption}>위치 정보 제공 준비 중</Text>
               </View>
+              {role ? (
+                <View style={styles.workflowActions}>
+                  <ErrandActions key={detailRevision} item={item} role={role} onChanged={load} />
+                </View>
+              ) : null}
               {canManage ? (
                 <>
                   <ErrandPhotoManager errandId={item.id} photos={photos} onChanged={load} />
@@ -232,52 +243,56 @@ export default function ErrandDetail() {
         </View>
       </ScrollView>
 
-      <View style={styles.bottomAction}>
-        {canManage ? (
-          <>
-            {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
-            {confirmDelete ? <Text>이 심부름을 삭제할까요?</Text> : null}
-            <View style={styles.manageActions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={confirmDelete ? "심부름 삭제 취소" : "심부름 수정"}
-                disabled={busy}
-                onPress={() => {
-                  if (confirmDelete) {
-                    setConfirmDelete(false);
-                    setDeleteError("");
-                  } else {
-                    router.push({ pathname: ROUTES.ERRAND_WRITE, params: { id: item.id } });
-                  }
-                }}
-                style={[styles.helpButton, styles.manageButton]}
-              >
-                <Text style={styles.helpButtonText}>{confirmDelete ? "취소" : "수정"}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={confirmDelete ? "심부름 삭제 확인" : "심부름 삭제"}
-                disabled={busy}
-                onPress={confirmDelete ? remove : () => setConfirmDelete(true)}
-                style={[styles.helpButton, styles.manageButton, styles.deleteButton]}
-              >
-                <Text style={styles.helpButtonText}>{busy ? "삭제 중…" : "삭제"}</Text>
-              </Pressable>
-            </View>
-          </>
-        ) : item ? (
-          <ErrandActions key={item.id} item={item} role={role} onChanged={load} />
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="심부름 도움 신청"
-            disabled
-            style={[styles.helpButton, styles.helpButtonDisabled]}
-          >
-            <Text style={styles.helpButtonText}>{loading ? "불러오는 중…" : "내가 도와주기"}</Text>
-          </Pressable>
-        )}
-      </View>
+      {(!role || canManage) && (
+        <View style={styles.bottomAction}>
+          {canManage ? (
+            <>
+              {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
+              {confirmDelete ? <Text>이 심부름을 삭제할까요?</Text> : null}
+              <View style={styles.manageActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={confirmDelete ? "심부름 삭제 취소" : "심부름 수정"}
+                  disabled={busy}
+                  onPress={() => {
+                    if (confirmDelete) {
+                      setConfirmDelete(false);
+                      setDeleteError("");
+                    } else {
+                      router.push({ pathname: ROUTES.ERRAND_WRITE, params: { id: item.id } });
+                    }
+                  }}
+                  style={[styles.helpButton, styles.manageButton]}
+                >
+                  <Text style={styles.helpButtonText}>{confirmDelete ? "취소" : "수정"}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={confirmDelete ? "심부름 삭제 확인" : "심부름 삭제"}
+                  disabled={busy}
+                  onPress={confirmDelete ? remove : () => setConfirmDelete(true)}
+                  style={[styles.helpButton, styles.manageButton, styles.deleteButton]}
+                >
+                  <Text style={styles.helpButtonText}>{busy ? "삭제 중…" : "삭제"}</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : item ? (
+            <ErrandActions key={item.id} item={item} role={role} onChanged={load} />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="심부름 도움 신청"
+              disabled
+              style={[styles.helpButton, styles.helpButtonDisabled]}
+            >
+              <Text style={styles.helpButtonText}>
+                {loading ? "불러오는 중…" : "내가 도와주기"}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -400,6 +415,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   retryText: { color: "#4D79C8", fontWeight: "700" },
+  workflowActions: { marginTop: 24 },
   bottomAction: {
     paddingHorizontal: 44,
     paddingTop: 8,

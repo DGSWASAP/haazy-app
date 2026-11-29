@@ -5,7 +5,7 @@ import { getSession, subscribeSession } from "@services/session";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { REGEX } from "@constants/regex";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -54,7 +54,9 @@ export default function AdminScreen() {
   const searchVersion = useRef(0);
   const searchController = useRef(null);
   const selection = useRef(null);
-  selection.current = searchedUser;
+  useLayoutEffect(() => {
+    selection.current = searchedUser;
+  }, [searchedUser]);
   const searching = busy === "search";
   const creating = busy === "create";
   const updating = busy === "update";

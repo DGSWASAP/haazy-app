@@ -51,31 +51,34 @@ export default function EmailVerification() {
   const [verificationError, setVerificationError] = useState(null);
   const [verificationSuccess, setVerificationSuccess] = useState(null);
   const [deadline, setDeadline] = useState(0);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
   const generation = useRef(0);
   const pending = useRef(false);
-  const cooldowns = useRef(new Map());
+  const [cooldowns, setCooldowns] = useState(() => new Map());
   const timer = Math.max(0, Math.ceil((deadline - now) / 1000));
-  const coolingDown = (cooldowns.current.get(email) || 0) > now;
+  const coolingDown = (cooldowns.get(email) || 0) > now;
 
   useEffect(() => {
     clearSignupVerification();
-    const interval = setInterval(() => setNow(Date.now()), 1000);
     return () => {
       generation.current += 1;
-      clearInterval(interval);
     };
   }, []);
   useEffect(() => {
-    if (isEmailVerified && !getSignupVerification()) {
-      setIsEmailVerified(false);
-      setIsCodeSent(false);
-      setVerificationSuccess(null);
-      setVerificationError("이메일 인증이 만료되었습니다. 다시 인증해주세요.");
-    } else if (isCodeSent && !isEmailVerified && timer === 0) {
-      setVerificationError("인증번호 유효 시간이 만료되었습니다. 다시 요청해주세요.");
-    }
-  }, [now, timer, isCodeSent, isEmailVerified]);
+    const interval = setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (isEmailVerified && !getSignupVerification()) {
+        setIsEmailVerified(false);
+        setIsCodeSent(false);
+        setVerificationSuccess(null);
+        setVerificationError("이메일 인증이 만료되었습니다. 다시 인증해주세요.");
+      } else if (isCodeSent && !isEmailVerified && time >= deadline) {
+        setVerificationError("인증번호 유효 시간이 만료되었습니다. 다시 요청해주세요.");
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [deadline, isCodeSent, isEmailVerified]);
 
   const formatTimer = seconds =>
     `${Math.floor(seconds / 60)
@@ -99,13 +102,18 @@ export default function EmailVerification() {
     setNow(Date.now());
   };
 
+  const startCooldown = address => {
+    const until = Date.now() + 60000;
+    setCooldowns(previous => new Map(previous).set(address, until));
+  };
+
   const handleSendCode = async () => {
     if (
       !email ||
       emailError ||
       pending.current ||
       isEmailVerified ||
-      (cooldowns.current.get(email) || 0) > Date.now()
+      (cooldowns.get(email) || 0) > Date.now()
     )
       return;
     const requestId = ++generation.current;
@@ -117,7 +125,7 @@ export default function EmailVerification() {
     try {
       await sendEmailVerification(email);
       // Preserve this address's cooldown even if the user changed the input.
-      cooldowns.current.set(email, Date.now() + 60000);
+      startCooldown(email);
       if (requestId !== generation.current) return;
       setIsCodeSent(true);
       setVerificationCode("");
@@ -125,7 +133,7 @@ export default function EmailVerification() {
       setNow(Date.now());
       setVerificationSuccess("인증번호가 전송되었습니다. 이메일을 확인해주세요.");
     } catch (error) {
-      if (error.status === 429) cooldowns.current.set(email, Date.now() + 60000);
+      if (error.status === 429) startCooldown(email);
       if (requestId === generation.current)
         setVerificationError(error.message || "인증번호 발송에 실패했습니다.");
     } finally {
