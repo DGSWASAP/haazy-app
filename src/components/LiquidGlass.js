@@ -10,12 +10,7 @@ try {
 
 function GlassBlur({ intensity, style }) {
   return NativeBlurView ? (
-    <NativeBlurView
-      intensity={intensity}
-      tint="light"
-      experimentalBlurMethod="dimezisBlurView"
-      style={style}
-    />
+    <NativeBlurView intensity={intensity} tint="light" style={style} />
   ) : (
     <View style={[style, styles.fallbackBlur]} />
   );

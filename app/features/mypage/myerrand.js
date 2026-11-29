@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import SubPageHeader from "@components/mypage/SubPageHeader";
@@ -41,7 +41,8 @@ export default function MyErrand() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const { profile } = useCurrentUser();
-  const [activeTab, setActiveTab] = useState(TAB_IDS.includes(params.tab) ? params.tab : "history");
+  const routeTab = TAB_IDS.includes(params.tab) ? params.tab : null;
+  const [activeTab, setActiveTab] = useState(routeTab ?? "history");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [errands, setErrands] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -51,13 +52,14 @@ export default function MyErrand() {
   const [error, setError] = useState(null);
   const pending = useRef(null);
 
-  useEffect(() => {
-    if (TAB_IDS.includes(params.tab)) setActiveTab(params.tab);
-  }, [params.tab]);
-
-  useEffect(() => {
-    setStatusFilter("ALL");
-  }, [activeTab]);
+  const [previousTabParam, setPreviousTabParam] = useState(routeTab);
+  if (routeTab !== previousTabParam) {
+    setPreviousTabParam(routeTab);
+    if (routeTab && routeTab !== activeTab) {
+      setActiveTab(routeTab);
+      setStatusFilter("ALL");
+    }
+  }
 
   const loadData = useCallback(
     async (nextPage = 0, append = false) => {
@@ -158,7 +160,11 @@ export default function MyErrand() {
                 key={tab.id}
                 accessibilityRole="tab"
                 accessibilityLabel={tab.label}
-                onPress={() => setActiveTab(tab.id)}
+                onPress={() => {
+                  if (tab.id === activeTab) return;
+                  setActiveTab(tab.id);
+                  setStatusFilter("ALL");
+                }}
                 style={[styles.tabButton, isSelected && styles.tabButtonActive]}
               >
                 <Text style={[styles.tabButtonText, isSelected && styles.tabButtonTextActive]}>

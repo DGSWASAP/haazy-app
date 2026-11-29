@@ -23,13 +23,14 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
   const [target, setTarget] = useState(null);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [mutating, setMutating] = useState(false);
+  const [loaded, setLoaded] = useState(null);
+  const busy = mutating || loaded?.postId !== post.id || loaded?.token !== token;
   const [confirm, setConfirm] = useState(null);
   const pending = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     pending.current = true;
-    setBusy(true);
     Promise.all([
       listComments(post.id, token, controller.signal),
       getLikeCount(post.id, token, controller.signal),
@@ -46,7 +47,7 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
       .finally(() => {
         if (!controller.signal.aborted) {
           pending.current = false;
-          setBusy(false);
+          setLoaded({ postId: post.id, token });
         }
       });
     return () => controller.abort();
@@ -54,7 +55,7 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
   async function run(task) {
     if (pending.current) return;
     pending.current = true;
-    setBusy(true);
+    setMutating(true);
     setError("");
     try {
       await task();
@@ -62,7 +63,7 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
       setError(e.message);
     } finally {
       pending.current = false;
-      setBusy(false);
+      setMutating(false);
     }
   }
   function publish() {

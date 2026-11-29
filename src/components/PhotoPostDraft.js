@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -21,7 +21,9 @@ export default function PhotoPostDraft({ postType, title, content, onApply, disa
   const revision = useRef(0);
   const selecting = useRef(false);
   const latest = useRef({ title, content, postType, disabled, onApply });
-  latest.current = { title, content, postType, disabled, onApply };
+  useLayoutEffect(() => {
+    latest.current = { title, content, postType, disabled, onApply };
+  }, [title, content, postType, disabled, onApply]);
   const cancel = useCallback(() => {
     revision.current += 1;
     selecting.current = false;
@@ -31,9 +33,7 @@ export default function PhotoPostDraft({ postType, title, content, onApply, disa
     setDraft(null);
   }, []);
   useFocusEffect(useCallback(() => () => cancel(), [cancel]));
-  useEffect(() => {
-    cancel();
-  }, [title, content, postType, disabled, cancel]);
+  useLayoutEffect(() => cancel, [title, content, postType, disabled, cancel]);
   useEffect(
     () =>
       subscribeSession((token, event) => {
