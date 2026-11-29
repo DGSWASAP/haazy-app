@@ -126,6 +126,52 @@ const card = (tree, title) =>
     .findAllByType("Pressable")
     .find(node => node.findAllByType("Text").some(text => text.props.children === title));
 
+test("returning to a photo URL does not render the previously revoked Web object URL", async () => {
+  const second = deferred();
+  const reopened = deferred();
+  const getErrandPhotoSource = jest
+    .fn()
+    .mockResolvedValueOnce({ uri: "blob:first" })
+    .mockReturnValueOnce(second.promise)
+    .mockReturnValueOnce(reopened.promise);
+  const revokeObjectURL = jest.fn();
+  const { ErrandPhoto } = createLoader(
+    {
+      "react-native": {
+        View: "View",
+        Image: "Image",
+        Platform: { OS: "web" },
+        StyleSheet: { create: styles => styles },
+      },
+      "expo-image-picker": {},
+      "@expo/vector-icons": {},
+      "@services/requestId": {},
+      "@services/session": {},
+      "@services/api/errand/errandApi": { getErrandPhotoSource },
+    },
+    { URL: { revokeObjectURL } }
+  )("src/components/errand/ErrandPhoto.js");
+  const photo = url => React.createElement(ErrandPhoto, { photo: { url } });
+  let tree;
+  await act(async () => {
+    tree = create(photo("/first"));
+  });
+  try {
+    expect(tree.root.findByType("Image").props.source.uri).toBe("blob:first");
+    await act(async () => tree.update(photo("/second")));
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:first");
+    await act(async () => tree.update(photo("/first")));
+    expect(tree.root.findAllByType("Image")).toHaveLength(0);
+    await act(async () => reopened.resolve({ uri: "blob:reopened" }));
+    expect(tree.root.findByType("Image").props.source.uri).toBe("blob:reopened");
+  } finally {
+    await act(async () => {
+      tree.unmount();
+      second.resolve({ uri: "blob:late" });
+    });
+  }
+});
+
 test("late_search_page_is_ignored_and_duplicate_load_more_merges_once", async () => {
   const old = deferred(),
     more = deferred();

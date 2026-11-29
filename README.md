@@ -39,6 +39,8 @@ Expo는 표준 `.env` 파일을 읽습니다. `expo export`는 production 환경
 
 SDK 58에서 iOS 빌드는 iOS 16.4 이상과 Xcode 26.4 이상을 사용합니다. Android 빌드는 Android SDK 37이 필요합니다. 이전 SDK의 개발 빌드를 사용하던 기기는 SDK 58으로 다시 빌드해 설치합니다. [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/)
 
+SDK가 다른 브랜치에서 전환한 뒤 Metro에 `UnableToResolveError`가 표시되면, 기존 Metro를 종료하고 프로젝트 폴더에서 `npm ci`를 실행해 잠금 파일의 의존성을 설치합니다. 이전 SDK에서 생성한 `android/`가 있으면 로컬 변경을 백업한 뒤 `npx expo prebuild --clean --platform android`로 생성하고 `npm run android`로 개발 빌드를 다시 설치합니다.
+
 ```bash
 # Expo 개발 서버 실행 (캐시 초기화 포함)
 npx expo start -c
