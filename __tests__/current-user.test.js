@@ -296,3 +296,14 @@ test("late balance from another account cannot replace the current owner's balan
     await h.dispose();
   }
 });
+
+test("activity_counts_use_server_values_including_zero", async () => {
+  const h = await mount({
+    getProfile: async () => ({ ...profile(1), completedErrandCount: 3, communityPostCount: 0 }),
+  });
+  try {
+    expect(h.value.stats).toMatchObject({ errandsCount: 3, postsCount: 0 });
+  } finally {
+    await h.dispose();
+  }
+});

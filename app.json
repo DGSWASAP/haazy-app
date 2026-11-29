@@ -8,7 +8,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "haazyrn",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.heepal.haazyrn",
@@ -23,9 +22,9 @@
         "backgroundImage": "./assets/images/icon.png",
         "monochromeImage": "./assets/images/favicon.png"
       },
-      "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.heepal.haazyrn"
+      "package": "com.heepal.haazyrn",
+      "permissions": ["android.permission.POST_NOTIFICATIONS"]
     },
     "web": {
       "output": "static",
@@ -54,7 +53,9 @@
         }
       ],
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      ["expo-notifications", { "defaultChannel": "haazy_updates" }],
+      "./plugins/withPushNotifications"
     ],
     "experiments": {
       "typedRoutes": true,
