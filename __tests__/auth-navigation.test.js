@@ -42,6 +42,24 @@ test("the shared features navigator survives logout until the login route can mo
   }
 });
 
+test("errand detail and editor stay reachable through Expo Router tabs", () => {
+  const Tabs = { Screen: "Screen" };
+  const load = createLoader({
+    "expo-router": { Tabs },
+    "../../../src/components/BottomMenuBar": {},
+    "../../../src/components/SessionGate": {},
+  });
+  const MainTabs = load("app/features/(tabs)/_layout.js").default;
+  const screens = MainTabs().props.children.props.children;
+
+  for (const name of ["errands-write", "errand-detail"]) {
+    const screen = screens.find(child => child.props.name === name);
+    expect(screen).toBeDefined();
+    expect(screen.props.options?.href).not.toBeNull();
+    expect(screen.props.options?.hidden).not.toBe(true);
+  }
+});
+
 describe.each([
   "app/features/(tabs)/_layout.js",
   "app/features/mypage/_layout.js",
