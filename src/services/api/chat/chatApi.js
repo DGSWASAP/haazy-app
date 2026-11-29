@@ -2,6 +2,8 @@ import { BASE_URL } from "../../../constants/api";
 import { request } from "../api";
 
 export const CHAT_MESSAGE_LIMIT = 1000;
+export const CHAT_REFRESH_INTERVAL_MS = 10000;
+export const CHAT_LOOKUP_LIMIT = 100;
 
 function roomId(value) {
   if (
@@ -61,6 +63,7 @@ export function toMessage(raw, conversationId) {
   return {
     id: roomId(raw.id),
     chatRoomId: conversationId,
+    kind: raw.kind ?? "TEXT",
     text: raw.kind === "PHOTO" ? (raw.photo?.deletedAt ? "삭제된 사진" : "사진") : raw.content,
     senderUsername: raw.username || "",
     senderId: raw.senderId == null ? null : roomId(raw.senderId),
@@ -157,6 +160,24 @@ export async function markChatRead(conversationId, messageId, signal) {
     method: "PUT",
     body: { lastReadMessageId: Number(messageId) },
     signal,
+  });
+}
+
+export async function lookupChatMessages(conversationId, messageIds, signal) {
+  const id = roomId(conversationId);
+  const ids = [...new Set(messageIds.map(roomId))];
+  if (!ids.length || ids.length > CHAT_LOOKUP_LIMIT)
+    throw new Error("조회할 메시지 ID를 확인해주세요.");
+  const response = await request(`/api/chat/rooms/${id}/messages/lookup`, undefined, {
+    query: { ids: ids.join(",") },
+    signal,
+  });
+  if (!Array.isArray(response) || response.length !== ids.length)
+    throw new Error("메시지 조회 응답이 올바르지 않습니다.");
+  return response.map((raw, index) => {
+    const message = toMessage(raw, id);
+    if (message.id !== ids[index]) throw new Error("다른 메시지의 응답을 받았습니다.");
+    return message;
   });
 }
 
