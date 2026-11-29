@@ -13,7 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { fetchConversations } from "../../services/api/chat/chatApi";
+import { CHAT_REFRESH_INTERVAL_MS, fetchConversations } from "../../services/api/chat/chatApi";
 import { watchChatRooms } from "../../services/api/chat/chatRealtime";
 import { ROUTES } from "../../routes/routes";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
@@ -116,7 +116,9 @@ export default function ConversationListScreen({ onSelectConversation }) {
       foreground.current = scope;
       setLiveError(null);
       loadConversations({ showLoader: true });
+      const interval = setInterval(() => loadConversations(), CHAT_REFRESH_INTERVAL_MS);
       return () => {
+        clearInterval(interval);
         foreground.current = null;
         scope.pending?.abort();
         scope.socket?.close();

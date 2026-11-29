@@ -81,9 +81,8 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
       },
     },
     {
-      setInterval: () => {
-        throw new Error("Chat should not poll");
-      },
+      setInterval: () => 1,
+      clearInterval: () => {},
     }
   );
   const ChatRoom = load("app/chat.js").default;

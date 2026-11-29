@@ -4,10 +4,13 @@ import ChatScreen from "./ChatScreen";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import {
+  CHAT_LOOKUP_LIMIT,
+  CHAT_REFRESH_INTERVAL_MS,
   compareChatIds,
   createChatMessage,
   getChatApiConfigError,
   getChatRoom,
+  lookupChatMessages,
   markChatRead,
   syncChatMessages,
 } from "../../services/api/chat/chatApi";
@@ -40,10 +43,14 @@ function ChatRoom({ conversationId, userId }) {
   const foreground = useRef(null);
   const cursor = useRef("0");
   const readCursor = useRef("0");
+  const photoIds = useRef(new Set());
   const configError = getChatApiConfigError();
 
   const mergeMessages = useCallback(
     incoming => {
+      for (const message of incoming) {
+        if (message.kind === "PHOTO") photoIds.current.add(message.id);
+      }
       setMessages(previous => {
         const byId = new Map(previous.map(message => [message.id, message]));
         for (const message of incoming) {
@@ -78,24 +85,31 @@ function ChatRoom({ conversationId, userId }) {
       }
       scope.loading = true;
       if (showLoading) setIsLoading(true);
+      let roomVerified = false;
       try {
         const currentRoom = await getChatRoom(conversationId, undefined, signal);
         if (signal.aborted) return;
+        roomVerified = true;
+        scope.permission ??= {};
         setRoom(currentRoom);
         if (!scope.socket) {
           scope.socket = watchChatRooms({
             onReady() {
               if (signal.aborted) return;
+              scope.socketReady = true;
               setLiveError("");
+              scope.refreshPhotos = true;
               return loadMessages({ showLoading: false, queue: true });
             },
             onUpdate(id, message) {
-              if (signal.aborted || id !== conversationId) return;
+              if (signal.aborted || !scope.permission || id !== conversationId) return;
               if (message) mergeMessages([message]);
               return loadMessages({ showLoading: false, queue: true });
             },
             onUnavailable() {
-              if (!signal.aborted) setLiveError("실시간 연결을 다시 시도하고 있어요.");
+              if (signal.aborted) return;
+              scope.socketReady = false;
+              setLiveError("실시간 연결을 다시 시도하고 있어요.");
             },
           });
           scope.socket.setRooms([conversationId]);
@@ -120,9 +134,40 @@ function ChatRoom({ conversationId, userId }) {
           if (signal.aborted) return;
           readCursor.current = cursor.current;
         }
-        setErrorMessage("");
+        if (scope.refreshPhotos) {
+          scope.refreshPhotos = false;
+          const ids = [...photoIds.current];
+          try {
+            for (
+              let offset = 0;
+              offset < ids.length && !signal.aborted;
+              offset += CHAT_LOOKUP_LIMIT
+            ) {
+              const batch = ids.slice(offset, offset + CHAT_LOOKUP_LIMIT);
+              const latest = await lookupChatMessages(conversationId, batch, signal);
+              if (!signal.aborted) mergeMessages(latest);
+            }
+          } catch (error) {
+            scope.refreshPhotos = true;
+            throw error;
+          }
+        }
+        if (!signal.aborted) setErrorMessage("");
       } catch (error) {
-        if (!signal.aborted) setErrorMessage(error.message || "대화를 동기화하지 못했습니다.");
+        if (signal.aborted) return;
+        if (error.status === 403 || (!roomVerified && error.status === 404)) {
+          scope.permission = null;
+          scope.socket?.close();
+          scope.socket = null;
+          scope.socketReady = false;
+          cursor.current = "0";
+          readCursor.current = "0";
+          photoIds.current.clear();
+          setRoom(null);
+          setMessages([]);
+          setLiveError("");
+        }
+        setErrorMessage(error.message || "대화를 동기화하지 못했습니다.");
       } finally {
         if (!signal.aborted) {
           scope.loading = false;
@@ -140,28 +185,46 @@ function ChatRoom({ conversationId, userId }) {
   useForegroundEffect(
     useCallback(() => {
       const controller = new AbortController();
-      const scope = { controller, socket: null, loading: false, needsSync: false };
+      const scope = {
+        controller,
+        socket: null,
+        socketReady: false,
+        loading: false,
+        needsSync: false,
+        refreshPhotos: photoIds.current.size > 0,
+        permission: null,
+      };
       foreground.current = scope;
       setLiveError("");
       loadMessages();
+      const interval =
+        conversationId && userId && !configError
+          ? setInterval(() => {
+              if (!scope.socketReady) scope.refreshPhotos = true;
+              return loadMessages({ showLoading: false });
+            }, CHAT_REFRESH_INTERVAL_MS)
+          : null;
       return () => {
+        clearInterval(interval);
         controller.abort();
         scope.socket?.close();
         foreground.current = null;
       };
-    }, [loadMessages])
+    }, [configError, conversationId, loadMessages, userId])
   );
 
   async function sendMessage({ text, requestId }) {
-    const signal = foreground.current?.controller.signal;
-    if (!signal) return false;
+    const scope = foreground.current;
+    const permission = scope?.permission;
+    if (!permission) return false;
+    const { signal } = scope.controller;
     const message = await createChatMessage({
       conversationId,
       content: text,
       requestId,
       signal,
     });
-    if (signal.aborted) return false;
+    if (signal.aborted || scope.permission !== permission) return false;
     mergeMessages([message]);
     return true;
   }

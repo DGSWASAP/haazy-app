@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
 const contract = require("./fixtures/contracts/chat.openapi.json");
+const swagger = require("./fixtures/openapi.json");
 
 function harness(token = "signed-in-token", status = 200, env = {}) {
   const calls = [];
@@ -126,6 +127,23 @@ test("text_send_uses_the_documented_path_and_client_supplied_retry_id", async ()
   await assert.rejects(() => h.api.createChatMessage({ ...args, content: "a".repeat(1001) }));
   await assert.rejects(() => h.api.createChatMessage({ ...args, requestId: "invalid" }));
   assert.equal(h.calls.length, 2);
+});
+
+test("photo lookup uses the documented IDs and rejects an unrelated message", async () => {
+  const h = harness();
+  const photo = { ...message, kind: "PHOTO", revision: 1, photo: { deletedAt: "2026-11-07" } };
+  const controller = new AbortController();
+  h.reply([photo]);
+  const [latest] = await h.api.lookupChatMessages("15", ["42"], controller.signal);
+  const url = new URL(h.calls[0].url);
+  assert.ok(swagger.paths["/api/chat/rooms/{id}/messages/lookup"].get);
+  assert.equal(url.pathname, "/api/chat/rooms/15/messages/lookup");
+  assert.equal(url.searchParams.get("ids"), "42");
+  assert.equal(h.calls[0].options.headers.Authorization, "Bearer signed-in-token");
+  assert.equal(latest.kind, "PHOTO");
+  assert.equal(latest.text, "삭제된 사진");
+  h.reply([{ ...photo, id: 43 }]);
+  await assert.rejects(() => h.api.lookupChatMessages("15", ["42"]), /다른 메시지/);
 });
 
 test("message_sync_checks_progress_and_read_sends_an_integer_position", async () => {
