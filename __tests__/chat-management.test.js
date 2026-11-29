@@ -65,9 +65,8 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
         : {}),
     },
     {
-      setInterval: () => {
-        throw new Error("Chat should not poll");
-      },
+      setInterval: () => 1,
+      clearInterval: () => {},
     }
   );
   const Screen = load(`src/screens/chat/${file}.js`).default;

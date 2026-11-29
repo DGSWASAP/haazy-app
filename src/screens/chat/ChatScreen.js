@@ -141,7 +141,7 @@ export default function ChatScreen({
   const sending = isSending || submitting;
   const visibleError = errorMessage || sendError;
   const newestFirst = [...messages].reverse();
-  const latestOwnMessage = newestFirst.find(message => message.from === "user");
+  const latestReadMessage = newestFirst.find(message => message.from === "user" && message.isRead);
 
   async function pickPhoto() {
     if (!onSendMessage || !canSendPhoto || sending) return;
@@ -228,7 +228,7 @@ export default function ChatScreen({
     const connectsToOlder = sameSender(olderMessage);
     const showAvatar = !isMine && !connectsToNewer;
     const imageUrl = item.imageUrl || item.attachment?.uri;
-    const showReadReceipt = isMine && item.isRead && item.id === latestOwnMessage?.id;
+    const showReadReceipt = item.id === latestReadMessage?.id;
     const connectedCornerStyle = isMine
       ? {
           borderTopRightRadius: connectsToOlder ? 6 : 22,
