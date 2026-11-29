@@ -100,29 +100,30 @@ export function ErrandApplicants({ errandId, onChanged }) {
   const { run, busy, error } = useAction(onChanged);
 
   const load = useCallback(
-    async signal => {
-      setState(previous => ({ ...previous, loading: true, error: "" }));
-      try {
-        const token = await getAccessToken();
-        const applicants = await loadWorkflowEntries(
-          page => listErrandApplications(errandId, { page, size: 50 }, token, signal),
-          signal
-        );
-        if (!signal.aborted)
-          setState({
-            loading: false,
-            error: "",
-            applicants: applicants.filter(application => application.status === "APPLIED"),
-          });
-      } catch (loadError) {
-        if (!signal.aborted)
-          setState({
-            loading: false,
-            error: loadError?.message || "신청자를 불러오지 못했어요.",
-            applicants: [],
-          });
-      }
-    },
+    signal =>
+      getAccessToken()
+        .then(token =>
+          loadWorkflowEntries(
+            page => listErrandApplications(errandId, { page, size: 50 }, token, signal),
+            signal
+          )
+        )
+        .then(applicants => {
+          if (!signal.aborted)
+            setState({
+              loading: false,
+              error: "",
+              applicants: applicants.filter(application => application.status === "APPLIED"),
+            });
+        })
+        .catch(loadError => {
+          if (!signal.aborted)
+            setState({
+              loading: false,
+              error: loadError?.message || "신청자를 불러오지 못했어요.",
+              applicants: [],
+            });
+        }),
     [errandId]
   );
   useEffect(() => {
@@ -142,7 +143,10 @@ export function ErrandApplicants({ errandId, onChanged }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="신청자 다시 불러오기"
-            onPress={() => load(new AbortController().signal)}
+            onPress={() => {
+              setState(previous => ({ ...previous, loading: true, error: "" }));
+              load(new AbortController().signal);
+            }}
           >
             <Text style={styles.link}>다시 시도</Text>
           </Pressable>
@@ -273,15 +277,15 @@ function WorkflowActions({ errandId, onChanged }) {
   const [loadError, setLoadError] = useState("");
   const [input, setInput] = useState(null); // { kind: "cancel" | "disagree", text }
   const load = useCallback(
-    async signal => {
-      setLoadError("");
-      try {
-        const result = await getErrandWorkflow(errandId, await getAccessToken(), signal);
-        if (!signal?.aborted) setWorkflow(result);
-      } catch (error) {
-        if (!signal?.aborted) setLoadError(error?.message || "진행 상태를 불러오지 못했어요.");
-      }
-    },
+    signal =>
+      getAccessToken()
+        .then(token => getErrandWorkflow(errandId, token, signal))
+        .then(result => {
+          if (!signal?.aborted) setWorkflow(result);
+        })
+        .catch(error => {
+          if (!signal?.aborted) setLoadError(error?.message || "진행 상태를 불러오지 못했어요.");
+        }),
     [errandId]
   );
   const after = useCallback(
@@ -309,7 +313,10 @@ function WorkflowActions({ errandId, onChanged }) {
         <MainButton
           label="다시 시도"
           accessibilityLabel="진행 상태 다시 불러오기"
-          onPress={() => load()}
+          onPress={() => {
+            setLoadError("");
+            load();
+          }}
         />
       </>
     );
@@ -325,6 +332,7 @@ function WorkflowActions({ errandId, onChanged }) {
       <Text style={styles.status}>{WORKFLOW_LABELS[workflow.workflowStatus]}</Text>
       {workflow.workflowStatus === "UNDER_REVIEW" && currentAction?.id ? (
         <ReviewOpinions
+          key={currentAction.id}
           errandId={errandId}
           actionId={currentAction.id}
           canSubmit={permissions.canSubmitOpinion}
@@ -459,23 +467,25 @@ function ReviewOpinions({ errandId, actionId, canSubmit }) {
   const [loadError, setLoadError] = useState("");
   const [draft, setDraft] = useState("");
   const load = useCallback(
-    async signal => {
-      setLoadError("");
-      try {
-        const token = await getAccessToken();
-        const entries = await loadWorkflowEntries(
-          page => listErrandActionOpinions(errandId, actionId, { page, size: 50 }, token, signal),
-          signal
-        );
-        if (!signal?.aborted) setOpinions(entries);
-      } catch (error) {
-        if (!signal?.aborted) setLoadError(error?.message || "의견을 불러오지 못했어요.");
-      }
-    },
+    signal =>
+      getAccessToken()
+        .then(token =>
+          loadWorkflowEntries(
+            page => listErrandActionOpinions(errandId, actionId, { page, size: 50 }, token, signal),
+            signal
+          )
+        )
+        .then(entries => {
+          if (!signal?.aborted) setOpinions(entries);
+        })
+        .catch(error => {
+          if (!signal?.aborted) setLoadError(error?.message || "의견을 불러오지 못했어요.");
+        }),
     [errandId, actionId]
   );
   const after = useCallback(async () => {
     setDraft("");
+    setLoadError("");
     await load();
   }, [load]);
   const { run, busy, error, forget } = useAction(after);

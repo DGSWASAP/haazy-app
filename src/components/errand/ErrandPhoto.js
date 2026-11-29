@@ -25,12 +25,12 @@ function releaseWebPhoto(uri) {
 }
 
 export function ErrandPhoto({ photo, style, accessibilityLabel = "심부름 사진" }) {
-  const [source, setSource] = useState(null);
+  const [resolved, setResolved] = useState(null);
   const { url } = photo;
+  const source = resolved && resolved.url === url ? resolved.source : null;
   useEffect(() => {
     const controller = new AbortController();
     let displayedUri;
-    setSource(null);
     getErrandPhotoSource(url, controller.signal)
       .then(next => {
         if (controller.signal.aborted) {
@@ -38,10 +38,10 @@ export function ErrandPhoto({ photo, style, accessibilityLabel = "심부름 사�
           return;
         }
         displayedUri = next.uri;
-        setSource(next);
+        setResolved({ url, source: next });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setSource(null);
+        if (!controller.signal.aborted) setResolved(null);
       });
     return () => {
       controller.abort();

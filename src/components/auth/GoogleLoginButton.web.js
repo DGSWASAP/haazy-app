@@ -1,4 +1,4 @@
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { getGoogleConfig } from "../../services/api/auth/auth";
@@ -40,6 +40,13 @@ export default function GoogleLoginButton({ onLogin, disabled, loading, forLinki
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(null);
+  const requestKey = String(isFocused) + ":" + attempt + ":" + forLinking;
+  const [previousRequestKey, setPreviousRequestKey] = useState(requestKey);
+  if (requestKey !== previousRequestKey) {
+    setPreviousRequestKey(requestKey);
+    setError(null);
+    setReady(false);
+  }
 
   useEffect(() => {
     onLoginRef.current = onLogin;
@@ -50,8 +57,6 @@ export default function GoogleLoginButton({ onLogin, disabled, loading, forLinki
     if (!isFocused) return;
     const controller = new AbortController();
     const node = container.current;
-    setError(null);
-    setReady(false);
     async function prepare() {
       try {
         const [config, google] = await Promise.all([
