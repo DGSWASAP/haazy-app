@@ -32,9 +32,13 @@ import { useCurrentUser } from "../../providers/CurrentUserProvider";
 const DEFAULT_CATEGORY_IDS = [4, 1, 2];
 
 export default function CommunityScreen() {
+  const { profile } = useCurrentUser();
+  return <CommunityContent key={profile?.id ?? "anonymous"} profile={profile} />;
+}
+
+function CommunityContent({ profile }) {
   const router = useRouter();
   const { postId } = useLocalSearchParams();
-  const { profile } = useCurrentUser();
   const [token, setToken] = useState("");
   const [categoryId, setCategoryId] = useState(null);
   const [posts, setPosts] = useState([]);
@@ -73,17 +77,7 @@ export default function CommunityScreen() {
       if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
-  useEffect(() => {
-    setToken("");
-    setPosts([]);
-    setSelected(null);
-    setScreen("feed");
-    setError("");
-    setNotice("");
-    setConfirmDelete(false);
-    if (!profile?.id) setLoading(false);
-    return () => activeRequest.current?.abort();
-  }, [profile?.id]);
+  useEffect(() => () => activeRequest.current?.abort(), []);
 
   const back = useCallback(() => {
     if (mutation.current) return;
@@ -385,6 +379,9 @@ export default function CommunityScreen() {
               post={selected}
               token={token}
               currentUserId={profile?.id}
+              onProfile={userId =>
+                router.push({ pathname: ROUTES.PUBLIC_PROFILE, params: { userId: String(userId) } })
+              }
             />
             {canManageSelected && (
               <View style={{ padding: 16, gap: 8 }}>

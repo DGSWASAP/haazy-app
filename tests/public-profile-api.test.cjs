@@ -12,7 +12,7 @@ const profile = {
   pointBalance: 120,
   completedErrandCount: 4,
   communityPostCount: 2,
-  recruitingErrands: [],
+  recruitingErrands: { content: [], page: 0, size: 1, totalPages: 0, totalElements: 0, hasNext: false },
 };
 
 function harness(response) {
@@ -30,9 +30,10 @@ function harness(response) {
 
 test("public_profile_uses_documented_path_and_keeps_only_public_fields", async () => {
   const { api, calls } = harness(profile);
-  const result = await api.getPublicProfile(3, "token");
+  const result = await api.getPublicProfile(3, { size: 1 }, "token");
   assert.ok(contract.paths["/api/users/{userId}/profile"].get);
   assert.equal(calls[0].path, "/api/users/3/profile");
+  assert.deepEqual({ ...calls[0].query }, { page: 0, size: 1 });
   assert.equal(calls[0].method, undefined);
   assert.equal(result.nickname, "작성자");
   assert.equal(result.tier, "실버");
@@ -42,17 +43,19 @@ test("public_profile_uses_documented_path_and_keeps_only_public_fields", async (
 });
 
 test("public_profile_rejects_mismatched_or_invalid_responses", async () => {
-  await assert.rejects(() => harness({ ...profile, id: 4 }).api.getPublicProfile(3, "t"));
-  await assert.rejects(() => harness({ ...profile, nickname: " " }).api.getPublicProfile(3, "t"));
+  await assert.rejects(() => harness({ ...profile, id: 4 }).api.getPublicProfile(3, { size: 1 }, "t"));
+  await assert.rejects(() =>
+    harness({ ...profile, nickname: " " }).api.getPublicProfile(3, { size: 1 }, "t")
+  );
   const { api, calls } = harness(profile);
-  await assert.rejects(() => api.getPublicProfile("3", "t"));
-  await assert.rejects(() => api.getPublicProfile(0, "t"));
+  await assert.rejects(() => api.getPublicProfile("3", { size: 1 }, "t"));
+  await assert.rejects(() => api.getPublicProfile(0, { size: 1 }, "t"));
   assert.equal(calls.length, 0);
   const unknown = await harness({
     ...profile,
     grade: "NEW",
     completedErrandCount: null,
-  }).api.getPublicProfile(3, "t");
-  assert.equal(unknown.tier, null);
+  }).api.getPublicProfile(3, { size: 1 }, "t");
+  assert.equal(unknown.tier, "미등급");
   assert.equal(unknown.completedErrandCount, null);
 });
