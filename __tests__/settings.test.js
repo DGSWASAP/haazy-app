@@ -85,24 +85,21 @@ test("settings_match_reference_menu_order_without_fake_toggles", () =>
     ]);
   }));
 test("profile_and_device_settings_are_connected", () =>
-  screen(async (root, alerts, openURL, { push, openSettings }) => {
+  screen(async (root, alerts, openURL, { push }) => {
     await act(async () =>
       root.findByProps({ accessibilityLabel: "프로필 수정하기" }).props.onPress()
     );
     expect(push).toHaveBeenCalledWith("/features/mypage/profile-edit");
     await act(async () => root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress());
-    expect(openSettings).toHaveBeenCalledTimes(1);
-    openSettings.mockRejectedValueOnce(new Error("unavailable"));
-    await act(async () => root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress());
-    expect(alerts.mock.calls.at(-1)[1]).toMatch(/열지 못했습니다/);
+    expect(push).toHaveBeenCalledWith("/features/mypage/notifications");
   }));
 
 test("web_settings_and_version_show_real_dialogs", () =>
   screen(
-    async (root, alerts, openURL, { openSettings }) => {
+    async (root, alerts, openURL, { push, openSettings }) => {
       await act(async () => root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress());
       expect(openSettings).not.toHaveBeenCalled();
-      expect(alerts.mock.calls.at(-1)[0]).toMatch(/브라우저/);
+      expect(push).toHaveBeenCalledWith("/features/mypage/notifications");
       await act(async () => root.findByProps({ accessibilityLabel: "버전 정보" }).props.onPress());
       expect(alerts.mock.calls.at(-1)[0]).toMatch(/v2.3.4/);
     },

@@ -7,7 +7,6 @@ import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -17,7 +16,8 @@ import {
 } from "react-native";
 import { getErrandStatusLabel } from "../../../src/constants/errands";
 import { ROUTES } from "../../../src/routes/routes";
-import { listErrands } from "../../../src/services/api/errand/errandApi";
+import { ErrandPhoto } from "@components/errand/ErrandPhoto";
+import { getErrandPhotos, listErrands } from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
 
 const PAGE_SIZE = 20;
@@ -30,14 +30,6 @@ function unpackPage(response) {
   const page = Number(response?.number ?? response?.page ?? 0);
   const pages = Number(response?.totalPages ?? 1);
   return { items, hasMore: pages > page + 1 };
-}
-
-function getImage(item) {
-  const image =
-    item?.thumbnailUrl ??
-    item?.imageUrl ??
-    (Array.isArray(item?.images) ? (item.images[0]?.url ?? item.images[0]) : null);
-  return typeof image === "string" && image.length > 0 ? image : null;
 }
 
 function getTimeLabel(value) {
@@ -54,16 +46,16 @@ function getTimeLabel(value) {
 }
 
 function ErrandCard({ item, onPress }) {
-  const image = getImage(item);
+  const [photo] = getErrandPhotos(item);
   const status = item.status;
-  const isClosed = status === "COMPLETED";
+  const isClosed = status === "COMPLETED" || status === "CANCELLED";
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
     >
-      {image ? <Image source={{ uri: image }} resizeMode="cover" style={styles.thumbnail} /> : null}
+      {photo ? <ErrandPhoto photo={photo} style={styles.thumbnail} /> : null}
       <View style={styles.cardBody}>
         <View style={styles.metaRow}>
           <Text style={styles.time}>{getTimeLabel(item.createdAt)}</Text>

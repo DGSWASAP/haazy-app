@@ -15,7 +15,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { fetchConversations } from "../../services/api/chat/chatApi";
 import { watchChatRooms } from "../../services/api/chat/chatRealtime";
-import { openNotificationSettings } from "../../services/notificationSettings";
 import { ROUTES } from "../../routes/routes";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ConversationRow from "../../components/chat/ConversationRow";
@@ -45,57 +44,58 @@ export default function ConversationListScreen({ onSelectConversation }) {
   }, []);
   const onCreationUncertain = useCallback(() => setRequiresListReview(true), []);
 
-  const loadConversations = useCallback(
-    async ({ showLoader = false, force = false, queue = false } = {}) => {
-      const scope = foreground.current;
-      if (!scope) return false;
-      if (scope.pending && !force) {
-        if (queue) scope.needsRefresh = true;
-        return false;
+  const loadConversations = useCallback(async function loadConversations({
+    showLoader = false,
+    force = false,
+    queue = false,
+  } = {}) {
+    const scope = foreground.current;
+    if (!scope) return false;
+    if (scope.pending && !force) {
+      if (queue) scope.needsRefresh = true;
+      return false;
+    }
+    scope.pending?.abort();
+    const controller = new AbortController();
+    scope.pending = controller;
+    if (showLoader) setIsLoading(true);
+    try {
+      const data = await fetchConversations({ signal: controller.signal });
+      if (controller.signal.aborted) return false;
+      setConversations(data);
+      setError(null);
+      if (!scope.socket) {
+        const refresh = () => {
+          if (foreground.current === scope) return loadConversations({ queue: true });
+        };
+        scope.socket = watchChatRooms({
+          onUpdate: refresh,
+          onReady() {
+            if (foreground.current !== scope) return;
+            setLiveError(null);
+            return refresh();
+          },
+          onUnavailable() {
+            if (foreground.current === scope) setLiveError("실시간 연결을 다시 시도하고 있어요.");
+          },
+        });
       }
-      scope.pending?.abort();
-      const controller = new AbortController();
-      scope.pending = controller;
-      if (showLoader) setIsLoading(true);
-      try {
-        const data = await fetchConversations({ signal: controller.signal });
-        if (controller.signal.aborted) return false;
-        setConversations(data);
-        setError(null);
-        if (!scope.socket) {
-          const refresh = () => {
-            if (foreground.current === scope) return loadConversations({ queue: true });
-          };
-          scope.socket = watchChatRooms({
-            onUpdate: refresh,
-            onReady() {
-              if (foreground.current !== scope) return;
-              setLiveError(null);
-              return refresh();
-            },
-            onUnavailable() {
-              if (foreground.current === scope) setLiveError("실시간 연결을 다시 시도하고 있어요.");
-            },
-          });
-        }
-        scope.socket.setRooms(data.map(room => room.id));
-        return true;
-      } catch (error) {
-        if (!controller.signal.aborted) setError(error.message);
-        return false;
-      } finally {
-        if (!controller.signal.aborted) {
-          scope.pending = null;
-          setIsLoading(false);
-          if (scope.needsRefresh) {
-            scope.needsRefresh = false;
-            void loadConversations();
-          }
+      scope.socket.setRooms(data.map(room => room.id));
+      return true;
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error.message);
+      return false;
+    } finally {
+      if (!controller.signal.aborted) {
+        scope.pending = null;
+        setIsLoading(false);
+        if (scope.needsRefresh) {
+          scope.needsRefresh = false;
+          void loadConversations();
         }
       }
-    },
-    []
-  );
+    }
+  }, []);
 
   const reviewRooms = useCallback(async () => {
     const scope = foreground.current;
@@ -138,14 +138,14 @@ export default function ConversationListScreen({ onSelectConversation }) {
       edges={{ top: "off", right: "additive", bottom: "additive", left: "additive" }}
       style={styles.safeArea}
     >
-      <StatusBar style="dark" backgroundColor={SCREEN_BACKGROUND} translucent={false} />
+      <StatusBar style="dark" />
       <View style={styles.backdrop}>
         <View style={styles.content}>
           <View style={styles.toolbar}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="알림 설정"
-              onPress={openNotificationSettings}
+              onPress={() => router.push(ROUTES.NOTIFICATIONS)}
               style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
             >
               <Ionicons name="notifications" size={24} color="#484848" />

@@ -2,6 +2,7 @@ import { request } from "./api";
 import { listPosts } from "./community/communityApi";
 import { getErrandRole, normalizeErrand } from "./errand/errandApi";
 import { REGEX } from "../../constants/regex";
+import { AVATAR_PRESETS } from "../../constants/profile";
 
 /**
  * 1. 마이페이지 내 정보 조회 (GET /api/users/me)
@@ -17,12 +18,13 @@ const PROFILE_TIERS = new Map([
   ["ADMIN", "관리자"],
 ]);
 
-function normalizeProfile(res) {
+const activityCount = value => (Number.isSafeInteger(value) && value >= 0 ? value : null);
+
+function normalizeProfile(res, publicProfile = false) {
   if (
     !Number.isSafeInteger(res?.id) ||
     res.id <= 0 ||
-    typeof res.email !== "string" ||
-    !res.email.trim() ||
+    (!publicProfile && (typeof res.email !== "string" || !res.email.trim())) ||
     typeof res.nickname !== "string" ||
     !res.nickname.trim()
   ) {
@@ -32,25 +34,76 @@ function normalizeProfile(res) {
     throw new Error("포인트 잔액 응답이 올바르지 않습니다. 다시 확인해주세요.");
   return {
     id: res.id,
-    name: res.name,
+    ...(!publicProfile && { name: res.name, email: res.email, createdAt: res.createdAt }),
     nickname: res.nickname,
-    email: res.email,
     grade: res.grade || "미등급",
     tier: PROFILE_TIERS.get(res.grade) ?? "미등급",
-    createdAt: res.createdAt,
     pointBalance: res.pointBalance ?? null,
+    avatarId: typeof res.avatarId === "string" ? res.avatarId : "default",
+    introduction: typeof res.introduction === "string" ? res.introduction : "",
+    completedErrandCount: activityCount(res.completedErrandCount),
+    communityPostCount: activityCount(res.communityPostCount),
   };
 }
 
 /**
  * 2. 내 정보 수정 (PATCH /api/users/me)
- * name, nickname 중 변경할 값만 전달
+ * 생략/null은 유지하고 빈 introduction은 삭제한다.
  */
-export async function updateProfile({ name, nickname } = {}, token) {
+export async function updateProfile({ name, nickname, avatarId, introduction } = {}, token) {
   const body = {};
-  if (typeof name === "string" && name.trim()) body.name = name.trim();
-  if (typeof nickname === "string" && nickname.trim()) body.nickname = nickname.trim();
+  for (const [field, value] of Object.entries({ name, nickname, introduction })) {
+    if (value == null) continue;
+    const limit = field === "introduction" ? 500 : 30;
+    if (
+      typeof value !== "string" ||
+      value.length > limit ||
+      (field !== "introduction" && !value.trim())
+    )
+      throw new Error(
+        `${field === "introduction" ? "자기소개는 500자" : "이름과 닉네임은 1~30자"}로 입력해주세요.`
+      );
+    body[field] = value.trim();
+  }
+  if (avatarId != null) {
+    if (!AVATAR_PRESETS.some(item => item.id === avatarId))
+      throw new Error("기본 이미지를 선택해주세요.");
+    body.avatarId = avatarId;
+  }
+  if (!Object.keys(body).length) throw new Error("수정할 값을 입력해주세요.");
   return normalizeProfile(await request("/api/users/me", token, { method: "PATCH", body }));
+}
+
+export async function getPublicProfile(userId, { page = 0, size = 20 } = {}, token, signal) {
+  if (
+    !Number.isSafeInteger(userId) ||
+    userId <= 0 ||
+    !Number.isSafeInteger(page) ||
+    page < 0 ||
+    !Number.isSafeInteger(size) ||
+    size < 1 ||
+    size > 100
+  )
+    throw new Error("회원 또는 페이지 정보를 확인해주세요.");
+  const res = await request(`/api/users/${userId}/profile`, token, {
+    query: { page, size },
+    signal,
+  });
+  const profile = normalizeProfile(res, true);
+  const list = res.recruitingErrands;
+  if (
+    profile.id !== userId ||
+    !Array.isArray(list?.content) ||
+    list.page !== page ||
+    list.size !== size ||
+    !Number.isSafeInteger(list.totalPages) ||
+    list.totalPages < 0 ||
+    !Number.isSafeInteger(list.totalElements) ||
+    list.totalElements < 0 ||
+    typeof list.hasNext !== "boolean"
+  )
+    throw new Error("공개 프로필 응답이 올바르지 않습니다.");
+  return { ...profile, recruitingErrands: { ...list, content: list.content.map(normalizeErrand) } };
 }
 
 /**
@@ -191,4 +244,22 @@ export async function getMyPosts(token, signal) {
     listPosts(token, signal),
   ]);
   return posts.filter(post => post.authorId === profile.id);
+}
+
+/**
+ * 내 포인트 잔액·보관액 요약 (GET /api/points/me/summary)
+ * 서버가 계산할 수 없다고 null을 준 값은 0으로 바꾸지 않고 '미확인'으로 둔다.
+ */
+export async function getMyPointSummary(token, signal) {
+  const res = await request("/api/points/me/summary", token, { signal });
+  const amount = value => (Number.isSafeInteger(value) ? value : null);
+  if (!res || amount(res.confirmedBalance) === null)
+    throw new Error("포인트 요약 응답이 올바르지 않습니다.");
+  return {
+    confirmedBalance: res.confirmedBalance,
+    reservedPoints: amount(res.reservedPoints),
+    availableBalance: res.balanceConsistent === false ? null : amount(res.availableBalance),
+    pendingRewardPoints:
+      res.pendingRewardPointsKnown === false ? null : amount(res.pendingRewardPoints),
+  };
 }

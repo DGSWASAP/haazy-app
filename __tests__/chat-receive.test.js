@@ -38,7 +38,6 @@ async function mount(
     appListeners = new Set();
   const sockets = [];
   const router = { push: jest.fn(), back: jest.fn() };
-  const openNotificationSettings = jest.fn();
   const load = createLoader(
     {
       "react-native": {
@@ -109,7 +108,6 @@ async function mount(
         default: ({ children }) => React.createElement("Glass", null, children),
         __esModule: true,
       },
-      "../../services/notificationSettings": { openNotificationSettings },
       "../../services/api/chat/chatRealtime": {
         watchChatRooms(options) {
           const socket = { ...options, setRooms: jest.fn(), close: jest.fn() };
@@ -142,7 +140,6 @@ async function mount(
     intervals,
     sockets,
     router,
-    openNotificationSettings,
     async tick() {
       await act(async () => Promise.all([...intervals.values()].map(callback => callback())));
     },
@@ -207,7 +204,8 @@ test("chat_header_opens_notification_settings_and_toggles_room_settings", async 
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress()
     );
-    expect(h.openNotificationSettings).toHaveBeenCalledTimes(1);
+    expect(h.router.push).toHaveBeenCalledWith("/features/mypage/notifications");
+    h.router.push.mockClear();
     expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 15 설정" })).toHaveLength(0);
     await act(async () => h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.onPress());
     expect(h.router.push).not.toHaveBeenCalled();

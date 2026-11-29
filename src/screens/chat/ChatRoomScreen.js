@@ -61,7 +61,7 @@ function ChatRoom({ conversationId, userId }) {
   );
 
   const loadMessages = useCallback(
-    async ({ showLoading = true, queue = false } = {}) => {
+    async function loadMessages({ showLoading = true, queue = false } = {}) {
       const scope = foreground.current;
       if (!scope) return;
       const { signal } = scope.controller;

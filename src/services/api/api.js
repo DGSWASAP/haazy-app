@@ -1,7 +1,14 @@
 import { BASE_URL } from "../../constants/api";
 import { Platform } from "react-native";
-import { clearSessionIfCurrent, getSession, replaceSession } from "../session";
+import {
+  clearSessionIfCurrent,
+  forgetPendingSessionLogout,
+  getPendingSessionLogouts,
+  getSession,
+  replaceSession,
+} from "../session";
 let refreshFlight;
+let logoutRetry;
 const endingSessions = new Set();
 export class ApiError extends Error {
   constructor(message, status, data) {
@@ -33,7 +40,9 @@ function isSessionUnauthorized(error) {
   return (
     error.status === 401 &&
     error.code !== "SESSION_CHANGED" &&
-    !["INVALID_CREDENTIALS", "INVALID_GOOGLE_TOKEN"].includes(error.data?.code)
+    !["INVALID_CREDENTIALS", "INVALID_GOOGLE_TOKEN", "PUSH_LOGIN_REQUIRED"].includes(
+      error.data?.code
+    )
   );
 }
 async function assertCurrent(snapshot) {
@@ -122,6 +131,36 @@ export async function request(path, token, options = {}) {
   }
 }
 
+function revokeSession(refreshToken) {
+  return request("/auth/user/logout", null, {
+    authenticated: false,
+    method: "POST",
+    body: { refreshToken },
+  });
+}
+
+export async function retryPreviousSessionLogouts() {
+  if (Platform.OS === "web") return;
+  logoutRetry ??= (async () => {
+    const attempted = new Set();
+    let token;
+    while ((token = (await getPendingSessionLogouts()).find(entry => !attempted.has(entry)))) {
+      attempted.add(token);
+      try {
+        await revokeSession(token);
+        await forgetPendingSessionLogout(token);
+      } catch {
+        // Leave failed revocations in secure storage for the next retry.
+      }
+    }
+  })()
+    .catch(() => {})
+    .finally(() => {
+      logoutRetry = undefined;
+    });
+  return logoutRetry;
+}
+
 export async function logoutCurrentSession() {
   const initial = await getSession();
   if (!initial) return { remoteConfirmed: false, localCleared: true };
@@ -137,18 +176,16 @@ export async function logoutCurrentSession() {
       }
     }
     if (snapshot.refreshToken) {
-      await request("/auth/user/logout", null, {
-        authenticated: false,
-        method: "POST",
-        body: { refreshToken: snapshot.refreshToken },
-      });
+      await revokeSession(snapshot.refreshToken);
       remoteConfirmed = true;
     }
   } catch {
     // 원격 종료 실패와 관계없이 해당 로컬 세션만 정리한다.
   }
   try {
-    const localCleared = await clearSessionIfCurrent(snapshot.revision);
+    const localCleared = await clearSessionIfCurrent(snapshot.revision, {
+      retryLogout: !remoteConfirmed,
+    });
     return { remoteConfirmed, localCleared };
   } finally {
     endingSessions.delete(initial.identityRevision);
@@ -158,7 +195,15 @@ export async function logoutCurrentSession() {
 async function sendRequest(
   path,
   token,
-  { method = "GET", body, signal, authenticated = true, query, timeoutMs = 10000 } = {}
+  {
+    method = "GET",
+    body,
+    signal,
+    authenticated = true,
+    query,
+    timeoutMs = 10000,
+    responseType = "json",
+  } = {}
 ) {
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const url = apiUrl(path, query);
@@ -174,6 +219,7 @@ async function sendRequest(
   try {
     const response = await fetch(url, {
       method,
+      ...(responseType === "blob" ? { redirect: "error" } : {}),
       signal: controller.signal,
       headers: {
         ...(authenticated ? { Authorization: `Bearer ${token}` } : {}),
@@ -181,6 +227,7 @@ async function sendRequest(
       },
       ...(body !== undefined ? { body: isFormData ? body : JSON.stringify(body) } : {}),
     });
+    if (response.ok && responseType === "blob") return await response.blob();
     const text = await response.text();
     let payload = null;
     if (text) {
