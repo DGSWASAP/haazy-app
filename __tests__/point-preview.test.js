@@ -43,6 +43,9 @@ test("point_history_error_is_visible_and_charge_preview_never_changes_server_bal
       },
     },
     "@services/api/mypageApi": {
+      getMyPointSummary: async () => {
+        throw new Error("offline");
+      },
       listMyPointTransactions: async () => {
         throw new Error("offline");
       },

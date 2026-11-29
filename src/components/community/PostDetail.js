@@ -13,7 +13,7 @@ import {
   updateComment,
 } from "../../services/api/community/communityApi";
 import { Action, Avatar, styles } from "./CommunityUI";
-export default function PostDetail({ post, token, currentUserId }) {
+export default function PostDetail({ post, token, currentUserId, onProfile }) {
   const isAuthor = item =>
     Number.isSafeInteger(currentUserId) && currentUserId > 0 && item?.authorId === currentUserId;
   const [comments, setComments] = useState([]);
@@ -23,13 +23,14 @@ export default function PostDetail({ post, token, currentUserId }) {
   const [target, setTarget] = useState(null);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [mutating, setMutating] = useState(false);
+  const [loaded, setLoaded] = useState(null);
+  const busy = mutating || loaded?.postId !== post.id || loaded?.token !== token;
   const [confirm, setConfirm] = useState(null);
   const pending = useRef(false);
   useEffect(() => {
     const controller = new AbortController();
     pending.current = true;
-    setBusy(true);
     Promise.all([
       listComments(post.id, token, controller.signal),
       getLikeCount(post.id, token, controller.signal),
@@ -46,7 +47,7 @@ export default function PostDetail({ post, token, currentUserId }) {
       .finally(() => {
         if (!controller.signal.aborted) {
           pending.current = false;
-          setBusy(false);
+          setLoaded({ postId: post.id, token });
         }
       });
     return () => controller.abort();
@@ -54,7 +55,7 @@ export default function PostDetail({ post, token, currentUserId }) {
   async function run(task) {
     if (pending.current) return;
     pending.current = true;
-    setBusy(true);
+    setMutating(true);
     setError("");
     try {
       await task();
@@ -62,7 +63,7 @@ export default function PostDetail({ post, token, currentUserId }) {
       setError(e.message);
     } finally {
       pending.current = false;
-      setBusy(false);
+      setMutating(false);
     }
   }
   function publish() {
@@ -136,6 +137,11 @@ export default function PostDetail({ post, token, currentUserId }) {
             comment.author?.name ||
             `사용자 ${comment.authorId}`}
         </Text>
+        {Number.isSafeInteger(comment.authorId) && comment.authorId > 0 && onProfile && (
+          <Action label="댓글 작성자 프로필" onPress={() => onProfile(comment.authorId)}>
+            <Text>프로필 보기</Text>
+          </Action>
+        )}
         <Text style={{ marginVertical: 8 }}>{comment.content}</Text>
         <View style={{ flexDirection: "row", gap: 16 }}>
           {!parent && (
@@ -190,6 +196,11 @@ export default function PostDetail({ post, token, currentUserId }) {
         <View style={{ flex: 1 }}>
           <Text style={styles.name}>{post.name}</Text>
           <Text style={styles.time}>{post.time}</Text>
+          {Number.isSafeInteger(post.authorId) && post.authorId > 0 && onProfile && (
+            <Action label="게시글 작성자 프로필" onPress={() => onProfile(post.authorId)}>
+              <Text>프로필 보기</Text>
+            </Action>
+          )}
         </View>
         <Text style={styles.tag}>{post.category}</Text>
       </View>

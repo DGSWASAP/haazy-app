@@ -1,6 +1,6 @@
 import { API_ENDPOINTS } from "../../../constants/api";
 import { saveSession } from "../../session";
-import { request } from "../api";
+import { request, retryPreviousSessionLogouts } from "../api";
 export { logoutCurrentSession } from "../api";
 
 const publicRequest = (path, options) => request(path, null, { ...options, authenticated: false });
@@ -26,6 +26,7 @@ async function authenticate(path, body) {
   const response = await publicRequest(path, { method: "POST", body });
   const accessToken = normalizeAccessToken(response?.accessToken || "");
   await saveSession({ ...response, accessToken });
+  retryPreviousSessionLogouts();
   return accessToken;
 }
 

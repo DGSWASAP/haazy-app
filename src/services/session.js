@@ -2,6 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { STORAGE_KEYS } from "../constants/storageKeys";
 const EXPIRY_KEY = "haazyTokenExpiresAt";
+const REFRESH_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const listeners = new Set();
 let storageTask = Promise.resolve();
 let expiryTimer;
@@ -48,10 +49,34 @@ async function remove(key) {
   if (Platform.OS === "web") globalThis.localStorage?.removeItem(key);
   else await SecureStore.deleteItemAsync(key);
 }
-async function removeSession() {
+function parseMobileRecord(raw) {
+  if (!raw) return null;
+  try {
+    const record = JSON.parse(raw);
+    return record?.version === 1 ? record : null;
+  } catch {
+    return null;
+  }
+}
+async function readMobileRecord() {
+  return parseMobileRecord(await read(STORAGE_KEYS.SESSION));
+}
+function pendingLogouts(record) {
+  return Array.isArray(record?.pendingLogouts)
+    ? record.pendingLogouts.filter(token => typeof token === "string" && REFRESH_TOKEN.test(token))
+    : [];
+}
+async function removeSession(logouts = []) {
   clearTimeout(expiryTimer);
   await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]);
-  if (Platform.OS !== "web") await remove(STORAGE_KEYS.SESSION);
+  if (Platform.OS !== "web") {
+    if (logouts.length)
+      await write(
+        STORAGE_KEYS.SESSION,
+        JSON.stringify({ version: 1, accessToken: null, pendingLogouts: logouts })
+      );
+    else await remove(STORAGE_KEYS.SESSION);
+  }
   webRefreshToken = webAccessToken = null;
   observedWebAccess = null;
   revision += 1;
@@ -65,7 +90,7 @@ function validateTokens({ accessToken, refreshToken = null }) {
     throw new Error("로그인 응답에 유효한 토큰이 없습니다.");
   if (
     refreshToken !== null &&
-    (typeof refreshToken !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(refreshToken))
+    (typeof refreshToken !== "string" || !REFRESH_TOKEN.test(refreshToken))
   )
     throw new Error("로그인 응답의 리프레시 토큰이 올바르지 않습니다.");
 }
@@ -75,13 +100,14 @@ async function loadSession() {
     const raw = await read(STORAGE_KEYS.SESSION);
     if (raw) {
       try {
-        record = JSON.parse(raw);
-        if (record.version !== 1) throw new Error("Unsupported session");
+        record = parseMobileRecord(raw);
+        if (!record) throw new Error("Unsupported session");
+        if (record.accessToken === null && pendingLogouts(record).length) return null;
         validateTokens(record);
         if (record.expiresAt !== null && !Number.isFinite(record.expiresAt))
           throw new Error("Invalid expiry");
       } catch {
-        await removeSession();
+        await removeSession(pendingLogouts(record));
         return null;
       }
     }
@@ -115,13 +141,13 @@ async function loadSession() {
   }
   const refreshable = Platform.OS !== "web" && record.refreshToken;
   if (!refreshable && record.expiresAt && Date.now() >= record.expiresAt) {
-    await removeSession();
+    await removeSession(pendingLogouts(record));
     return null;
   }
   scheduleExpiry(refreshable ? null : record.expiresAt);
   return { ...record, revision, identityRevision };
 }
-async function storeSession(tokens, previousAccessToken) {
+async function storeSession(tokens, previousRecord, previousAccessToken) {
   validateTokens(tokens);
   const { accessToken, refreshToken = null, expiresIn } = tokens;
   const expiresAt =
@@ -139,9 +165,24 @@ async function storeSession(tokens, previousAccessToken) {
     webAccessToken = accessToken;
     observedWebAccess = accessToken;
   } else {
+    const logouts = new Set(pendingLogouts(previousRecord));
+    const previousRefreshToken = previousRecord?.refreshToken;
+    if (
+      !previousAccessToken &&
+      typeof previousRefreshToken === "string" &&
+      REFRESH_TOKEN.test(previousRefreshToken)
+    )
+      logouts.add(previousRefreshToken);
+    logouts.delete(refreshToken);
     await write(
       STORAGE_KEYS.SESSION,
-      JSON.stringify({ version: 1, accessToken, refreshToken, expiresAt })
+      JSON.stringify({
+        version: 1,
+        accessToken,
+        refreshToken,
+        expiresAt,
+        ...(logouts.size && { pendingLogouts: [...logouts] }),
+      })
     );
     // 새 레코드가 있으면 legacy 키는 더 이상 읽지 않는다.
     await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]).catch(() => {});
@@ -165,17 +206,21 @@ export function getSession(expectedToken) {
       !previousAccessTokens.has(expectedToken)
     )
       return null;
-    return current;
+    if (!current) return null;
+    const { pendingLogouts: _pending, ...snapshot } = current;
+    return snapshot;
   });
 }
 export function saveSession(tokens) {
-  return withSessionStorage(() => storeSession(tokens));
+  return withSessionStorage(async () =>
+    storeSession(tokens, Platform.OS === "web" ? null : await readMobileRecord())
+  );
 }
 export function replaceSession(expectedRevision, tokens) {
   return withSessionStorage(async () => {
     const current = await loadSession();
     if (!current || current.revision !== expectedRevision) return false;
-    await storeSession(tokens, current.accessToken);
+    await storeSession(tokens, current, current.accessToken);
     return true;
   });
 }
@@ -183,15 +228,32 @@ export function clearSession(expectedToken) {
   return withSessionStorage(async () => {
     const current = await loadSession();
     if (expectedToken !== undefined && current?.accessToken !== expectedToken) return;
-    await removeSession();
+    await removeSession(pendingLogouts(current));
   });
 }
-export function clearSessionIfCurrent(expectedRevision) {
+export function clearSessionIfCurrent(expectedRevision, { retryLogout = false } = {}) {
   return withSessionStorage(async () => {
     const current = await loadSession();
     if (!current || current.revision !== expectedRevision) return false;
-    await removeSession();
+    const logouts = new Set(pendingLogouts(current));
+    if (retryLogout && current.refreshToken) logouts.add(current.refreshToken);
+    await removeSession([...logouts]);
     return true;
+  });
+}
+export function getPendingSessionLogouts() {
+  return withSessionStorage(async () => pendingLogouts(await readMobileRecord()));
+}
+export function forgetPendingSessionLogout(token) {
+  return withSessionStorage(async () => {
+    const record = await readMobileRecord();
+    const logouts = pendingLogouts(record);
+    if (!logouts.includes(token)) return;
+    const remaining = logouts.filter(entry => entry !== token);
+    if (remaining.length) record.pendingLogouts = remaining;
+    else delete record.pendingLogouts;
+    if (!remaining.length && record.accessToken === null) await remove(STORAGE_KEYS.SESSION);
+    else await write(STORAGE_KEYS.SESSION, JSON.stringify(record));
   });
 }
 export function withCurrentSession(expectedIdentityRevision, task) {
