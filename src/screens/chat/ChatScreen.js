@@ -22,6 +22,7 @@ import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 
 const BLUE = "#4BA5FF";
 const OTHER_BUBBLE = "rgba(231, 231, 231, 0.70)";
+const MESSAGE_VIEWABILITY = { viewAreaCoveragePercentThreshold: 50 };
 
 // A running dev client may predate these native modules. Do not crash the whole
 // chat screen; a rebuilt client transparently switches these fallbacks to native.
@@ -117,6 +118,7 @@ export default function ChatScreen({
   sendUnavailableReason = "메시지 전송은 준비 중입니다.",
   partnerAvatar = null,
   initialMessages: messages = [],
+  onViewableItemsChanged,
   onSendMessage,
   canSendPhoto = true,
   isLoading = false,
@@ -283,6 +285,8 @@ export default function ChatScreen({
           <FlatList
             ref={flatListRef}
             data={newestFirst}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={MESSAGE_VIEWABILITY}
             keyExtractor={item => item.id.toString()}
             renderItem={renderMessage}
             inverted
