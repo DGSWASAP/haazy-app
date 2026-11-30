@@ -35,7 +35,7 @@ async function withBar(check, prevented = false) {
         })
       );
     });
-    await check(tree.root.findAllByType("Pressable"), emitter.emit, navigateToTab);
+    await check(tree.root.findAllByType("Pressable"), emitter.emit, navigateToTab, tree.root);
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
@@ -75,4 +75,14 @@ test("tab_long_press_uses_sdk58_emitter", () =>
     await act(async () => tabs[1].props.onLongPress());
     expect(emit).toHaveBeenCalledWith({ type: "tabLongPress", target: "chat-key" });
     expect(navigate).not.toHaveBeenCalled();
+  }));
+
+test("home_tab_bar_floats_over_content_without_an_opaque_container", () =>
+  withBar((tabs, emit, navigate, root) => {
+    const container = root.findAllByType("View")[0];
+    const style = Object.assign({}, ...[container.props.style].flat().filter(Boolean));
+    expect(style.backgroundColor).toBe("transparent");
+    expect(style.position).toBe("absolute");
+    expect(style.bottom).toBe(0);
+    expect(container.props.pointerEvents).toBe("box-none");
   }));

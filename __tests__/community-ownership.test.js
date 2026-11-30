@@ -111,7 +111,20 @@ async function feed(authorId, check, options = {}) {
     },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "../../components/community/CommunityUI": { Action: "Action", Icon: "Icon", styles: {} },
-    "../../components/community/PostCard": { __esModule: true, default: "PostCard" },
+    "../../components/home/HomeFeed": {
+      __esModule: true,
+      default: props =>
+        React.createElement(
+          "HomeFeed",
+          props,
+          React.createElement("FlatList", {
+            data: props.posts,
+            renderItem: ({ item }) =>
+              React.createElement("PostCard", { post: item, onOpen: props.onOpen }),
+          }),
+          React.createElement("Action", { label: "새 게시글 쓰기", onPress: props.onCompose })
+        ),
+    },
     "../../components/community/PostDetail": { __esModule: true, default: "PostDetail" },
     "../../components/community/PostEditor": { __esModule: true, default: "PostEditor" },
     "../../providers/CurrentUserProvider": { useCurrentUser: () => ({ profile: { id: 1 } }) },
@@ -201,6 +214,7 @@ test("saving_a_deep_linked_post_reloads_the_feed_once_after_clearing_the_link", 
       expect(updatePost).toHaveBeenCalledWith("10", "게시글", "본문", "token");
       expect(router.setParams).toHaveBeenCalledWith({ postId: undefined });
       expect(listPosts).toHaveBeenCalledTimes(1);
+      expect(root.findByType("HomeFeed").props.community).toBe("feed");
       expect(listPosts.mock.calls[0][1].aborted).toBe(false);
       await act(async () => action("새 게시글 쓰기").props.onPress());
       expect(root.findByType("PostEditor").props.editing).toBe(false);
@@ -338,6 +352,7 @@ test("detail_shares_the_current_post_and_restores_tabs_on_home", () =>
       );
       await act(async () => root.findByProps({ label: "커뮤니티 홈" }).props.onPress());
       expect(root.findAllByType("PostDetail")).toHaveLength(0);
+      expect(root.findByType("HomeFeed").props.community).toBe("feed");
       expect(navigation.setOptions).toHaveBeenLastCalledWith({ tabBarStyle: undefined });
       expect(router.setParams).toHaveBeenCalledWith({ postId: undefined });
     },

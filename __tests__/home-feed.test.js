@@ -1,0 +1,118 @@
+const React = require("react");
+const { act, create } = require("react-test-renderer");
+const createLoader = require("../tests/helpers/load-module.cjs");
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+test("home switches community modes, searches, and opens existing detail routes", async () => {
+  const push = jest.fn();
+  const onOpen = jest.fn();
+  const onCompose = jest.fn();
+  const previews = {
+    errands: {
+      items: [
+        { id: "1", title: "책 가져다주세요", status: "MATCHING", price: 1000 },
+        { id: "2", title: "완료된 심부름", status: "COMPLETED", price: 2000 },
+        { id: "5", title: "진행중인 심부름", status: "IN_PROGRESS", price: 3000 },
+      ],
+      loading: false,
+      error: "",
+    },
+    lost: {
+      items: [
+        {
+          id: "3",
+          title: "지갑 찾아주세요",
+          type: "LOST",
+          status: "SEARCHING",
+          location: "도서관",
+        },
+        { id: "4", title: "찾은 지갑", type: "LOST", status: "COMPLETED" },
+      ],
+      loading: false,
+      error: "",
+    },
+    refresh: jest.fn(),
+  };
+  const load = createLoader({
+    "react-native": {
+      View: "View",
+      Text: "Text",
+      Image: "Image",
+      Pressable: "Pressable",
+      TextInput: "TextInput",
+      ActivityIndicator: "ActivityIndicator",
+      StyleSheet: { create: value => value },
+      FlatList: props =>
+        React.createElement(
+          "FlatList",
+          props,
+          props.ListHeaderComponent,
+          props.ListEmptyComponent,
+          props.ListFooterComponent
+        ),
+    },
+    "expo-router": { useRouter: () => ({ push }) },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "../../hooks/useHomePreviews": { __esModule: true, default: () => previews },
+    "./ErrandCarousel": { __esModule: true, default: "ErrandCarousel" },
+    "./HomeHighlights": { __esModule: true, default: "HomeHighlights" },
+    "../community/PostCard": { __esModule: true, default: "PostCard" },
+    "../ComingSoonScreen": { __esModule: true, default: "ComingSoonScreen" },
+  });
+  const HomeFeed = load("src/components/home/HomeFeed.js").default;
+  const posts = [{ id: "10", title: "도서관 이야기", body: "안녕하세요", name: "친구" }];
+  function Home() {
+    const [community, onCommunityChange] = React.useState("highlights");
+    return React.createElement(HomeFeed, {
+      posts,
+      community,
+      onCommunityChange,
+      onOpen,
+      onCompose,
+      canCompose: true,
+      onRefresh() {},
+    });
+  }
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(React.createElement(Home));
+    });
+    const root = tree.root;
+    expect(root.findByType("FlatList").props.data).toEqual([]);
+    expect(root.findByType("ErrandCarousel").props.items.map(item => item.id)).toEqual(["1"]);
+    expect(root.findAllByProps({ accessibilityLabel: "진행중인 심부름, 3,000P, 진행중" })).toHaveLength(1);
+    expect(
+      root.findAllByProps({ accessibilityLabel: "지갑 찾아주세요, 도서관 · 찾는 중" })
+    ).toHaveLength(1);
+    expect(root.findAllByProps({ accessibilityLabel: "완료된 심부름, 2,000P, 완료" })).toHaveLength(
+      0
+    );
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "책 가져다주세요, 1,000P, 모집중" }).props.onPress()
+    );
+    expect(push).toHaveBeenCalledWith({
+      pathname: "/features/(tabs)/errand-detail",
+      params: { id: "1" },
+    });
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "커뮤니티 피드" }).props.onPress()
+    );
+    expect(root.findByType("FlatList").props.data).toEqual(posts);
+    const post = root.findByType("FlatList").props.renderItem({ item: posts[0] });
+    post.props.onOpen("10");
+    expect(onOpen).toHaveBeenCalledWith("10");
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "새 게시글 쓰기" }).props.onPress()
+    );
+    expect(onCompose).toHaveBeenCalledTimes(1);
+    await act(async () => root.findByProps({ accessibilityLabel: "홈 검색" }).props.onPress());
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "홈 검색어" }).props.onChangeText("없는 글")
+    );
+    expect(root.findByType("FlatList").props.data).toEqual([]);
+    expect(root.findByType("ErrandCarousel").props.items).toEqual([]);
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
