@@ -95,7 +95,13 @@ module.exports = function createLoader(mocks = {}, globals = {}) {
       if (name === "react-native") {
         return {
           Platform: { OS: "web", select: v => (v ? v.web || v.default : "web") },
-          StyleSheet: { create: v => v },
+          StyleSheet: {
+            create: v => v,
+            flatten: value =>
+              Array.isArray(value)
+                ? Object.assign({}, ...value.flat(Infinity).filter(Boolean))
+                : value,
+          },
           Text: "Text",
           View: "View",
           Image: "Image",

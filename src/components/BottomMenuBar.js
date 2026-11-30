@@ -44,7 +44,15 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
   }, []);
 
   const currentRoute = state.routes[state.index]?.name;
-  if (keyboardVisible || currentRoute === "errand-detail" || currentRoute === "errands-write")
+  const tabBarStyle = StyleSheet.flatten(
+    descriptors[state.routes[state.index]?.key]?.options?.tabBarStyle
+  );
+  if (
+    keyboardVisible ||
+    tabBarStyle?.display === "none" ||
+    currentRoute === "errand-detail" ||
+    currentRoute === "errands-write"
+  )
     return null;
 
   const visibleRoutes = state.routes.filter(
