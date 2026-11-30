@@ -6,9 +6,10 @@ import { getLostStatusLabel, LOST_TYPES } from "../../constants/lostFound";
 import { ROUTES } from "../../routes/routes";
 import { listLostItems } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
-import { styles } from "./styles";
+import { useLostTheme } from "./styles";
 
 export default function LostFoundScreen() {
+  const { styles } = useLostTheme();
   const router = useRouter();
   const [items, setItems] = useState([]),
     [type, setType] = useState("ALL");
