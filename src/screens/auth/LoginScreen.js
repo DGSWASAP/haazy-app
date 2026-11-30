@@ -138,6 +138,7 @@ export default function Login() {
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.form_container}>
             <FormField
+              palette={palette}
               label="이메일"
               value={email}
               onChangeText={value => setEmail(value.trim(" "))}
@@ -147,6 +148,7 @@ export default function Login() {
             />
 
             <FormField
+              palette={palette}
               label="비밀번호"
               value={password}
               onChangeText={setPassword}
