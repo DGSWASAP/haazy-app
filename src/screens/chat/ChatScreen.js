@@ -139,7 +139,6 @@ export default function ChatScreen({
   const [submitting, setSubmitting] = useState(false);
   const [sendError, setSendError] = useState("");
   const sending = isSending || submitting;
-  const visibleError = errorMessage || sendError;
   const newestFirst = [...messages].reverse();
   const latestReadMessage = newestFirst.find(message => message.from === "user" && message.isRead);
 
@@ -335,16 +334,16 @@ export default function ChatScreen({
           </Pressable>
         </View>
 
-        {!!visibleError && (
+        {!!errorMessage && (
           <Pressable
-            accessibilityRole="button"
-            onPress={errorMessage ? onRetry : undefined}
-            disabled={!errorMessage || !onRetry}
+            accessibilityRole={onRetry ? "button" : undefined}
+            onPress={onRetry}
+            disabled={!onRetry}
             style={[styles.errorBanner, { top: insets.top + 74 }]}
           >
             <Text accessibilityRole="alert" style={styles.errorText}>
-              {visibleError}
-              {errorMessage && onRetry ? " 다시 시도" : ""}
+              {errorMessage}
+              {onRetry ? " 다시 시도" : ""}
             </Text>
           </Pressable>
         )}
@@ -355,6 +354,23 @@ export default function ChatScreen({
           </Text>
         ) : null}
         <View style={styles.composerWrap}>
+          {!!sendError && (
+            <View style={styles.sendFeedback}>
+              <Text accessibilityRole="alert" style={[styles.errorText, styles.sendError]}>
+                {sendError}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="메시지 전송 다시 시도"
+                disabled={!onSendMessage || sending}
+                accessibilityState={{ disabled: !onSendMessage || sending }}
+                onPress={handleSend}
+                style={styles.retrySend}
+              >
+                <Text style={styles.errorText}>다시 보내기</Text>
+              </Pressable>
+            </View>
+          )}
           <View style={styles.composer}>
             <GlassBlur
               intensity={72}
@@ -383,7 +399,10 @@ export default function ChatScreen({
               accessibilityLabel="메시지 입력"
               style={styles.input}
               value={input}
-              onChangeText={setInput}
+              onChangeText={value => {
+                setInput(value);
+                setSendError("");
+              }}
               placeholder={attachment ? "사진에 메시지 추가" : "메시지를 입력하세요"}
               placeholderTextColor="#8F8F8F"
               multiline
@@ -463,6 +482,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF0F0",
   },
   errorText: { color: "#B42318", fontSize: 13 },
+  sendFeedback: { flexDirection: "row", alignItems: "center", gap: 12 },
+  sendError: { flex: 1 },
+  retrySend: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
   blurTarget: { flex: 1 },
   messageList: { flexGrow: 1, paddingHorizontal: 11, paddingTop: 0, paddingBottom: 10 },
   loadingText: { marginTop: 24, textAlign: "center", color: "#999999", fontSize: 14 },

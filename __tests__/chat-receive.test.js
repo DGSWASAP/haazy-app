@@ -416,6 +416,47 @@ test("failed_send_preserves_exact_draft_and_duplicate_presses_do_not_send_twice"
   }
 });
 
+test("send failure stays visible during reconnect and its retry resends the same draft", async () => {
+  const serverError = new Error("메시지 전송이 지연됐습니다.");
+  const sent = { id: "42", text: "전송할 메시지", senderId: "8" };
+  const createChatMessage = jest
+    .fn()
+    .mockRejectedValueOnce(serverError)
+    .mockResolvedValueOnce(sent);
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages: async ({ afterId }) => ({
+      messages: [],
+      nextCursor: afterId,
+      hasMore: false,
+    }),
+    createChatMessage,
+  });
+  const input = () => h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
+  try {
+    await act(async () => h.sockets[0].onUnavailable());
+    await act(async () => input().props.onChangeText(sent.text));
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "메시지 보내기" }).props.onPress()
+    );
+
+    const alerts = () =>
+      h.tree.root.findAllByType("Text").filter(node => node.props.accessibilityRole === "alert");
+    expect(alerts().map(node => node.props.children)).toContain(serverError.message);
+    expect(input().props.value).toBe(sent.text);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "메시지 전송 다시 시도" }).props.onPress()
+    );
+    expect(createChatMessage).toHaveBeenCalledTimes(2);
+    expect(createChatMessage.mock.calls[1][0]).toEqual(createChatMessage.mock.calls[0][0]);
+    expect(input().props.value).toBe("");
+    expect(alerts().map(node => node.props.children)).not.toContain(serverError.message);
+    expect(h.tree.root.findByType("FlatList").props.data[0].text).toBe(sent.text);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("invalid_room_route_does_not_poll_or_read_an_arbitrary_room", async () => {
   const syncChatMessages = jest.fn(),
     getChatRoom = jest.fn();
