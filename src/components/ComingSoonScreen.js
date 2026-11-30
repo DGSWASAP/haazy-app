@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -21,7 +22,7 @@ export default function ComingSoonScreen({ title, icon, heading, description }) 
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, padding: 24, backgroundColor: "#F7F8FA" },
+  container: { flexGrow: 1, padding: 24, backgroundColor: SEMANTIC.background },
   eyebrow: { color: "#8A91A0", fontSize: 10, fontWeight: "700", letterSpacing: 1.5, marginTop: 12 },
   title: { color: "#20242D", fontSize: 30, fontWeight: "800", marginTop: 8 },
   content: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 40 },

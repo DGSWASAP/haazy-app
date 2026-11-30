@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -140,10 +141,10 @@ export const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: "#FFF",
+    backgroundColor: SEMANTIC.background,
   },
   link: { color: BLUE, fontWeight: "700", fontSize: 14 },
-  editor: { padding: 22, backgroundColor: "#fff", flexGrow: 1 },
+  editor: { padding: 22, backgroundColor: SEMANTIC.background, flexGrow: 1 },
   identity: {
     flexDirection: "row",
     alignItems: "center",
@@ -174,7 +175,7 @@ export const styles = StyleSheet.create({
     color: "#8A91A0",
     marginTop: 28,
   },
-  detailContent: { padding: 24, flexGrow: 1, backgroundColor: "#FFF" },
+  detailContent: { padding: 24, flexGrow: 1, backgroundColor: SEMANTIC.background },
   detailTitle: {
     fontSize: 23,
     lineHeight: 33,

@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../constants/theme/color";
 import { useCallback, useRef, useState } from "react";
 import {
   View,
@@ -19,8 +20,6 @@ import { ROUTES } from "../../routes/routes";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ConversationRow from "../../components/chat/ConversationRow";
 import ChatManagementForm from "./ChatManagementForm";
-
-const SCREEN_BACKGROUND = "#F2F2F2";
 
 export default function ConversationListScreen({ onSelectConversation }) {
   const router = useRouter();
@@ -316,8 +315,8 @@ export default function ConversationListScreen({ onSelectConversation }) {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: SCREEN_BACKGROUND },
-  backdrop: { flex: 1, backgroundColor: SCREEN_BACKGROUND },
+  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
+  backdrop: { flex: 1, backgroundColor: SEMANTIC.background },
   content: { flex: 1 },
   toolbar: {
     height: 60,

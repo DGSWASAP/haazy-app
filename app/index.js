@@ -59,7 +59,7 @@ export default function MainPage() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F2F2F2",
+    backgroundColor: SEMANTIC.background,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",

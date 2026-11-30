@@ -1,3 +1,4 @@
+import { SEMANTIC } from "@constants/theme/color";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import {
@@ -9,7 +10,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import SubPageHeader from "../../../src/components/mypage/SubPageHeader";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
@@ -47,7 +47,7 @@ function SupportPage() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(null);
   return (
-    <SafeAreaView edges={["top"]} style={styles.screen}>
+    <View style={styles.screen}>
       <SubPageHeader title="신고·문의 처리" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {selected == null && (
@@ -96,7 +96,7 @@ function SupportPage() {
           onPage={setPage}
         />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -415,7 +415,7 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
   );
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F7F8FA" },
+  screen: { flex: 1, backgroundColor: SEMANTIC.background },
   content: {
     width: "100%",
     maxWidth: 640,

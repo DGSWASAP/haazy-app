@@ -1,13 +1,13 @@
 import MenuCard from "@components/mypage/MenuCard";
 import { styles } from "@components/mypage/style";
 import ProfileAvatar from "@components/mypage/ProfileAvatar";
+import SubPageHeader from "@components/mypage/SubPageHeader";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function MyPage({
   avatarSource,
@@ -32,7 +32,12 @@ export default function MyPage({
   );
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
+      <SubPageHeader
+        title="마이페이지"
+        branded
+        onBack={() => (router.canGoBack() ? router.back() : router.navigate(ROUTES.HOME))}
+      />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* 상단 프로필 및 활동 요약 카드 */}
         <View style={styles.profileCard}>
@@ -144,6 +149,6 @@ export default function MyPage({
           ) : null}
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

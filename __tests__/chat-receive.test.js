@@ -563,13 +563,22 @@ test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_
 test.each(["ios", "android"])(
   "keyboard avoidance contains the list and composer on %s",
   async platform => {
-    const h = await mount("src/screens/chat/ChatScreen.js", {}, {}, {}, platform);
+    const h = await mount(
+      "src/screens/chat/ChatScreen.js",
+      {},
+      { errorMessage: "연결 오류" },
+      {},
+      platform
+    );
     try {
       const container = h.tree.root.findByType("KeyboardAvoidingView");
       expect(container.props.style.flex).toBe(1);
       expect(container.props.behavior).toBe(platform === "ios" ? "padding" : "height");
       expect(container.props.keyboardVerticalOffset).toBe(24);
-      expect(container.findByType("FlatList")).toBeDefined();
+      const header = container.findByProps({ accessibilityLabel: "뒤로 가기" }).parent;
+      expect(header.props.style).toMatchObject({ height: 72, paddingTop: 13 });
+      expect(container.findByType("FlatList").props.contentContainerStyle.paddingBottom).toBe(72);
+      expect(container.findByProps({ accessibilityRole: "alert" }).parent.props.style.top).toBe(74);
       expect(container.findByProps({ accessibilityLabel: "메시지 입력" })).toBeDefined();
     } finally {
       await h.dispose();

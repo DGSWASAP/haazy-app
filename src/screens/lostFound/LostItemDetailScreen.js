@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { getLostStatusLabel } from "../../constants/lostFound";
@@ -15,11 +14,11 @@ import {
   uploadLostPhoto,
 } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
-import { useLostStyles } from "./styles";
+import { useLostTheme } from "./styles";
 import LostItemPhotos from "./LostItemPhotos";
 
 export default function LostItemDetailScreen() {
-  const styles = useLostStyles();
+  const { palette, styles } = useLostTheme();
   const { id } = useLocalSearchParams(),
     router = useRouter(),
     { profile } = useCurrentUser();
@@ -126,8 +125,9 @@ export default function LostItemDetailScreen() {
   };
   const own = item?.authorId === profile.id;
   return (
-    <SafeAreaView edges={["top"]} style={styles.screen}>
+    <View style={styles.screen}>
       <SubPageHeader
+        palette={palette}
         title="분실물·습득물"
         onBack={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOST_FOUND))}
       />
@@ -258,6 +258,6 @@ export default function LostItemDetailScreen() {
           </>
         ) : null}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../components/BackIcon";
 import { uuid } from "expo-modules-core";
@@ -292,7 +293,7 @@ export default function ChatScreen({
             inverted
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[styles.messageList, { paddingBottom: insets.top + 72 }]}
+            contentContainerStyle={styles.messageList}
             ListEmptyComponent={
               isLoading ? <Text style={styles.loadingText}>메시지를 불러오는 중...</Text> : null
             }
@@ -300,12 +301,9 @@ export default function ChatScreen({
         </MessageListSurface>
 
         {/* The list deliberately sits below this blur layer: messages fade as they scroll under the profile bar. */}
-        <FadingTopBlur
-          blurTarget={blurTarget}
-          style={[styles.topBlur, { height: insets.top + 196 }]}
-        />
+        <FadingTopBlur blurTarget={blurTarget} style={styles.topBlur} />
 
-        <View style={[styles.header, { height: insets.top + 72, paddingTop: insets.top + 13 }]}>
+        <View style={styles.header}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="뒤로 가기"
@@ -343,7 +341,7 @@ export default function ChatScreen({
             accessibilityRole={onRetry ? "button" : undefined}
             onPress={onRetry}
             disabled={!onRetry}
-            style={[styles.errorBanner, { top: insets.top + 74 }]}
+            style={styles.errorBanner}
           >
             <Text accessibilityRole="alert" style={styles.errorText}>
               {errorMessage}
@@ -444,15 +442,19 @@ export default function ChatScreen({
   );
 }
 
+const CHAT_HEADER_HEIGHT = 72;
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#FFFFFF" },
+  root: { flex: 1, backgroundColor: SEMANTIC.background },
   safeArea: { flex: 1 },
-  topBlur: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 10 },
+  topBlur: { position: "absolute", top: 0, left: 0, right: 0, height: 196, zIndex: 10 },
   header: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
+    height: CHAT_HEADER_HEIGHT,
+    paddingTop: 13,
     paddingHorizontal: 11,
     flexDirection: "row",
     alignItems: "flex-start",
@@ -478,6 +480,7 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     position: "absolute",
+    top: CHAT_HEADER_HEIGHT + 2,
     zIndex: 25,
     alignSelf: "center",
     paddingHorizontal: 12,
@@ -490,7 +493,7 @@ const styles = StyleSheet.create({
   sendError: { flex: 1 },
   retrySend: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
   blurTarget: { flex: 1 },
-  messageList: { flexGrow: 1, paddingHorizontal: 11, paddingTop: 0, paddingBottom: 10 },
+  messageList: { flexGrow: 1, paddingHorizontal: 11, paddingBottom: CHAT_HEADER_HEIGHT },
   loadingText: { marginTop: 24, textAlign: "center", color: "#999999", fontSize: 14 },
   messageRow: { flexDirection: "row", alignItems: "flex-end", marginVertical: 5 },
   groupedMessageRow: { marginVertical: 1 },

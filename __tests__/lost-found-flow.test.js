@@ -610,6 +610,31 @@ test("lost_list_ignores_a_result_after_blur_and_reloads_on_return", async () => 
   }
 });
 
+test.each(["light", "dark"])(
+  "lost list uses the %s palette for the page and cards",
+  async scheme => {
+    const h = await mount(
+      "src/screens/lostFound/LostFoundScreen.js",
+      { listLostItems: async () => [lostItem(15)] },
+      {},
+      scheme
+    );
+    try {
+      const { Colors } = createLoader()("src/constants/theme/color.js");
+      expect(h.tree.root.findAllByType("View")[0].props.style.backgroundColor).toBe(
+        Colors[scheme].background
+      );
+      const item = button(h, "물건 15 게시글 보기");
+      expect(item.props.style.backgroundColor).toBe(Colors[scheme].surfaceElevated);
+      expect(item.findByProps({ children: "물건 15" }).props.style.color).toBe(
+        Colors[scheme].textPrimary
+      );
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
 test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", async () => {
   const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", {}, {}, "dark");
   const flatten = value =>
@@ -625,9 +650,10 @@ test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", asy
     return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
   };
   try {
-    const background = luminance(
-      flatten(h.tree.root.findByType("SafeAreaView").props.style).backgroundColor
-    );
+    const { Colors } = createLoader()("src/constants/theme/color.js");
+    const pageColor = flatten(h.tree.root.findAllByType("View")[0].props.style).backgroundColor;
+    expect(pageColor).toBe(Colors.dark.background);
+    const background = luminance(pageColor);
     for (const node of [
       field(h, "제목"),
       h.tree.root.findAllByType("Text").find(node => node.props.children === "제목"),
