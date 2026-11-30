@@ -42,6 +42,9 @@ describe("MyPage Navigation and Subscreens", () => {
 
   test("MyPage invokes expected navigation callbacks for menus and stats", async () => {
     const calls = [];
+    const back = jest.fn();
+    const navigate = jest.fn();
+    const canGoBack = jest.fn(() => true);
     const load = createLoader({
       "@/providers/CurrentUserProvider": {
         useCurrentUser: () => ({
@@ -63,6 +66,9 @@ describe("MyPage Navigation and Subscreens", () => {
         useFocusEffect: callback => React.useEffect(callback, [callback]),
         useRouter: () => ({
           push: route => calls.push(route),
+          back,
+          navigate,
+          canGoBack,
         }),
         useFocusEffect: fn => {
           React.useEffect(fn, []);
@@ -83,6 +89,13 @@ describe("MyPage Navigation and Subscreens", () => {
     await act(async () => {
       tree = create(React.createElement(MyPage));
     });
+
+    const backButton = tree.root.findByProps({ accessibilityLabel: "뒤로 가기" });
+    await act(async () => backButton.props.onPress());
+    expect(back).toHaveBeenCalledTimes(1);
+    canGoBack.mockReturnValue(false);
+    await act(async () => backButton.props.onPress());
+    expect(navigate).toHaveBeenCalledWith(ROUTES.HOME);
 
     const pressables = tree.root.findAllByType("Pressable");
     expect(pressables.length).toBeGreaterThan(0);

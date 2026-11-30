@@ -1,7 +1,7 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import ProfileAvatar from "@components/mypage/ProfileAvatar";
 import { AVATAR_PRESETS } from "@constants/profile";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -17,7 +17,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function ProfileEdit() {
   const { profile, saveProfile } = useCurrentUser();
@@ -111,7 +110,7 @@ function ProfileForm({ profile, saveProfile }) {
   };
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader title="프로필 수정" />
 
       <KeyboardAvoidingView
@@ -222,14 +221,14 @@ function ProfileForm({ profile, saveProfile }) {
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
   },
   keyboardContainer: {
     flex: 1,

@@ -26,7 +26,12 @@ test.each([
         View: "View",
         Pressable: "Pressable",
       },
-      "expo-router": { Stack, useSegments: () => ["features", "(tabs)"] },
+      "expo-router": {
+        Stack,
+        DefaultTheme: { colors: {} },
+        ThemeProvider: ({ children }) => children,
+        useSegments: () => ["features", "(tabs)"],
+      },
       "../src/components/PushNotifications": { default: () => null, __esModule: true },
       "../src/providers/CurrentUserProvider": {
         CurrentUserProvider: ({ children }) => children,

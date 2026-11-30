@@ -18,7 +18,6 @@ import { FormField } from "../../components/auth/FormField";
 import { styles } from "../../components/auth/styles";
 import { REGEX } from "../../constants/regex";
 import { Colors } from "../../constants/theme/color";
-import { useColorScheme } from "../../hooks/useColorScheme";
 import { ROUTES } from "../../routes/routes";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import { googleLogin, login } from "../../services/api/auth/auth";
@@ -37,8 +36,7 @@ export default function Login() {
   const router = useRouter();
   const { status, error: profileError } = useCurrentUser();
   const restoring = status === "restoring" && !profileError;
-  const scheme = useColorScheme() ?? "light";
-  const palette = Colors[scheme];
+  const palette = Colors.light;
 
   // Form state
   const [email, setEmail] = useState("");
@@ -140,6 +138,7 @@ export default function Login() {
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.form_container}>
             <FormField
+              palette={palette}
               label="이메일"
               value={email}
               onChangeText={value => setEmail(value.trim(" "))}
@@ -149,6 +148,7 @@ export default function Login() {
             />
 
             <FormField
+              palette={palette}
               label="비밀번호"
               value={password}
               onChangeText={setPassword}

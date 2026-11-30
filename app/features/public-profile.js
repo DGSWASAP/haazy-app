@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import SessionGate from "../../src/components/SessionGate";
 import SubPageHeader from "../../src/components/mypage/SubPageHeader";
 import ProfileAvatar from "../../src/components/mypage/ProfileAvatar";
@@ -59,9 +58,9 @@ function ProfileContent({ userId }) {
   );
   const list = profile?.recruitingErrands;
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <SubPageHeader title="회원 프로필" />
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+    <View style={styles.safeArea}>
+      <SubPageHeader title="회원 프로필" branded />
+      <ScrollView contentContainerStyle={[styles.scrollContent, styles.publicProfileContent]}>
         {loading && <ActivityIndicator accessibilityLabel="프로필 불러오는 중" />}
         {error ? (
           <View>
@@ -97,27 +96,29 @@ function ProfileContent({ userId }) {
                 ))}
               </View>
             </View>
-            <Text accessibilityRole="header" style={styles.userName}>
-              모집 중 심부름
-            </Text>
-            {!list.content.length && (
-              <Text style={styles.userTier}>모집 중인 심부름이 없습니다.</Text>
-            )}
-            {list.content.map(item => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${item.title} 상세 보기`}
-                style={styles.profileCard}
-                onPress={() =>
-                  router.push({ pathname: ROUTES.ERRAND_DETAIL, params: { id: item.id } })
-                }
-              >
-                <Text style={styles.userName}>{item.title}</Text>
-                <Text style={styles.userTier}>{item.price.toLocaleString()} P</Text>
-              </Pressable>
-            ))}
-            <View style={styles.statsRow}>
+            <View style={styles.recruitingSection}>
+              <Text accessibilityRole="header" style={styles.userName}>
+                모집 중 심부름
+              </Text>
+              {!list.content.length && (
+                <Text style={styles.userTier}>모집 중인 심부름이 없습니다.</Text>
+              )}
+              {list.content.map(item => (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.title} 상세 보기`}
+                  style={[styles.profileCard, styles.recruitingCard]}
+                  onPress={() =>
+                    router.push({ pathname: ROUTES.ERRAND_DETAIL, params: { id: item.id } })
+                  }
+                >
+                  <Text style={styles.userName}>{item.title}</Text>
+                  <Text style={styles.userTier}>{item.price.toLocaleString()} P</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.pagination}>
               <Pressable
                 accessibilityRole="button"
                 disabled={loading || list.page === 0}
@@ -139,6 +140,6 @@ function ProfileContent({ userId }) {
           </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

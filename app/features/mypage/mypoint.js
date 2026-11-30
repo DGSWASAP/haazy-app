@@ -1,5 +1,5 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { getMyPointSummary, listMyPointTransactions } from "@services/api/mypageApi";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
@@ -16,7 +16,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 const FILTERS = [
   { id: "all", label: "전체" },
@@ -180,7 +179,7 @@ export default function MyPoint() {
   });
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader title="포인트 내역" />
 
       <FlatList
@@ -440,14 +439,14 @@ export default function MyPoint() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
   },
   listContent: {
     paddingHorizontal: 20,
