@@ -14,8 +14,8 @@ export default function MainTabs() {
         screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: "#F8F8F8" } }}
       >
         <Tabs.Screen name="errands" options={{ title: "대신해요" }} />
-        <Tabs.Screen name="errands-write" options={{ href: null }} />
-        <Tabs.Screen name="errand-detail" options={{ href: null }} />
+        <Tabs.Screen name="errands-write" />
+        <Tabs.Screen name="errand-detail" />
         <Tabs.Screen name="chat" options={{ title: "채팅" }} />
         <Tabs.Screen
           name="lost-found"
