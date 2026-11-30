@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../../src/constants/theme/color";
 import BackIcon from "../../../src/components/BackIcon";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
@@ -256,8 +257,8 @@ function ErrandForm({ id, userId }) {
 
 const form = StyleSheet.create({
   flex: { flex: 1 },
-  safeArea: { flex: 1, backgroundColor: "#fbfbfb" },
-  scroll: { backgroundColor: "#f2f2f2" },
+  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
+  scroll: { backgroundColor: SEMANTIC.background },
   header: {
     alignItems: "center",
     flexDirection: "row",

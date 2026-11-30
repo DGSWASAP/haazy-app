@@ -1,6 +1,6 @@
 /* 로그인/회원가입(Auth) 공통 Style */
 
-import { Platform, StyleSheet } from "react-native";
+import { StyleSheet } from "react-native";
 import { LAYOUT } from "../../constants/layout/layout";
 import { SEMANTIC } from "../../constants/theme/color";
 import { Fonts } from "../../constants/theme/typography";
@@ -8,7 +8,7 @@ import { Fonts } from "../../constants/theme/typography";
 export const styles = StyleSheet.create({
   backButton: {
     position: "absolute",
-    top: Platform.OS === "ios" ? 60 : 30,
+    top: 0,
     left: 24,
     zIndex: 10,
     padding: 8,
@@ -16,7 +16,6 @@ export const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingHorizontal: 50,
-    paddingTop: 75,
   },
   logo_container: {
     alignItems: "center",
@@ -24,15 +23,14 @@ export const styles = StyleSheet.create({
   },
   logo: {
     width: 200,
-    height: 200,
+    height: (200 * 75) / 196,
   },
   scroll: {
     padding: LAYOUT.spacing.lg,
-    paddingTop: LAYOUT.spacing.xl,
+    paddingTop: LAYOUT.spacing.md,
     gap: 24,
   },
   title_container: {
-    marginTop: 45,
     alignSelf: "flex-start",
   },
   title: {

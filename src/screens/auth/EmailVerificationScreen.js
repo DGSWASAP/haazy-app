@@ -19,7 +19,6 @@ import { FormField } from "../../components/auth/FormField";
 import { styles } from "../../components/auth/styles";
 import { REGEX } from "../../constants/regex";
 import { Colors, SEMANTIC } from "../../constants/theme/color";
-import { useColorScheme } from "../../hooks/useColorScheme";
 import { ROUTES } from "../../routes/routes";
 import { confirmEmailVerification, sendEmailVerification } from "../../services/api/auth/auth";
 import {
@@ -39,8 +38,7 @@ const VERIFICATION_CODE_REGEX = REGEX.VERIFICATION_CODE;
  */
 export default function EmailVerification() {
   const router = useRouter();
-  const scheme = useColorScheme() ?? "light";
-  const palette = Colors[scheme];
+  const palette = Colors.light;
 
   const [email, setEmail] = useState("");
   const [verificationCode, setVerificationCode] = useState("");
@@ -212,6 +210,7 @@ export default function EmailVerification() {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* 이메일 입력 + 인증요청 / 인증완료 버튼 */}
         <FormField
+          palette={palette}
           label="이메일"
           value={email}
           onChangeText={handleEmailChange}
@@ -259,6 +258,7 @@ export default function EmailVerification() {
         {/* 인증번호 입력 필드 (인증요청 후, 미완료 상태일 때 표시) */}
         {isCodeSent && !isEmailVerified ? (
           <FormField
+            palette={palette}
             label={`인증번호 ${timer > 0 ? `(${formatTimer(timer)})` : "(시간만료)"}`}
             value={verificationCode}
             onChangeText={value => setVerificationCode(value.replace(/[^0-9]/g, "").slice(0, 6))}

@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../constants/theme/color";
 import BackIcon from "../../components/BackIcon";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -45,7 +46,7 @@ export default function ConversationInfoScreen({ conversationId }) {
   const initial = conversationName[0];
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
@@ -102,7 +103,7 @@ export default function ConversationInfoScreen({ conversationId }) {
 const styles = StyleSheet.create({
   scroll: { paddingBottom: 40 },
   participant: { color: "#444444", fontSize: 15, marginBottom: 10 },
-  safeArea: { flex: 1, backgroundColor: "#FFFFFF" },
+  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
   header: {
     height: 56,
     paddingHorizontal: 14,
@@ -112,7 +113,7 @@ const styles = StyleSheet.create({
   },
   backButton: { width: 36, height: 40, alignItems: "center", justifyContent: "center" },
   headerTitle: { color: "#111111", fontSize: 17, fontWeight: "700" },
-  profile: { alignItems: "center", paddingTop: 42, paddingBottom: 38 },
+  profile: { alignItems: "center", paddingTop: 12, paddingBottom: 38 },
   avatar: { width: 96, height: 96, borderRadius: 48, marginBottom: 16, backgroundColor: "#D1D1D6" },
   avatarFallback: { alignItems: "center", justifyContent: "center" },
   initial: { color: "#FFFFFF", fontSize: 36, fontWeight: "700" },

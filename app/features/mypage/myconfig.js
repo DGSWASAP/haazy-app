@@ -2,7 +2,7 @@ import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import Shift from "@components/mypage/myconfig/Shift";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { IMAGES } from "@constants/images";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
@@ -24,7 +24,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import HaazyWordmark from "../../../assets/images/wordmark.svg";
 
@@ -189,7 +188,7 @@ export default function MyConfig() {
     : "버전 정보 없음";
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader title="설정" />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
@@ -411,12 +410,12 @@ export default function MyConfig() {
           </Pressable>
         </Pressable>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#F7F8FA" },
+  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
   scrollContent: {
     paddingHorizontal: 10,
     paddingTop: 10,

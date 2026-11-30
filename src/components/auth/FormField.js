@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { LAYOUT } from "../../constants/layout/layout";
-import { Colors, SEMANTIC } from "../../constants/theme/color";
+import { Colors } from "../../constants/theme/color";
 import { FONT_SIZE } from "../../constants/theme/typography";
 import { useColorScheme } from "../../hooks/useColorScheme";
 
@@ -22,6 +22,7 @@ import { useColorScheme } from "../../hooks/useColorScheme";
  * @param {React.ReactNode} [props.rightElement] - 입력 필드 우측에 표시할 요소 (인증 버튼 등)
  * @param {boolean} [props.visible=false] - 입력폼 내용 노출 여부 (props.SecureTextEntry가 true시에)
  * @param {boolean} [props.editable=true] - 입력 가능 여부
+ * @param {typeof Colors.light} [props.palette] - 화면의 색상 토큰. 생략하면 시스템 테마를 따릅니다.
  */
 export function FormField({
   label,
@@ -35,11 +36,11 @@ export function FormField({
   inputStyle,
   rightElement,
   editable = true,
+  palette: paletteOverride,
   ...restProps
 }) {
   const scheme = useColorScheme() ?? "light";
-  const palette = Colors[scheme];
-
+  const palette = paletteOverride ?? Colors[scheme];
   const [visible, setVisible] = useState(false);
 
   return (
@@ -49,7 +50,7 @@ export function FormField({
         style={[
           styles.inputContainer,
           {
-            borderBottomColor: error ? SEMANTIC.error : palette.border,
+            borderBottomColor: error ? palette.error : palette.border,
           },
         ]}
       >
@@ -80,11 +81,15 @@ export function FormField({
             accessibilityLabel={visible ? "비밀번호 숨기기" : "비밀번호 표시"}
             onPress={() => setVisible(current => !current)}
           >
-            <Ionicons name={visible ? "eye" : "eye-off-outline"} size={24} color="black" />
+            <Ionicons
+              name={visible ? "eye" : "eye-off-outline"}
+              size={24}
+              color={palette.textPrimary}
+            />
           </TouchableOpacity>
         ) : null}
       </View>
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? <Text style={[styles.errorText, { color: palette.error }]}>{error}</Text> : null}
     </View>
   );
 }
@@ -118,7 +123,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   errorText: {
-    color: SEMANTIC.error,
     fontSize: FONT_SIZE.xs,
     marginTop: 4,
   },

@@ -1,18 +1,22 @@
 import { StyleSheet } from "react-native";
+import { SEMANTIC } from "../../constants/theme/color";
 
 export const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: 16,
     paddingBottom: 110,
     width: "100%",
     maxWidth: 580,
     alignSelf: "center",
   },
+  publicProfileContent: { gap: 24, paddingBottom: 32 },
+  recruitingSection: { gap: 12 },
+  recruitingCard: { paddingTop: 18, paddingBottom: 18 },
+  pagination: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   profileCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 28,

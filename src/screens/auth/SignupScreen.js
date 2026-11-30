@@ -18,7 +18,6 @@ import { FormField } from "../../components/auth/FormField";
 import { styles } from "../../components/auth/styles";
 import { REGEX } from "../../constants/regex";
 import { Colors } from "../../constants/theme/color";
-import { useColorScheme } from "../../hooks/useColorScheme";
 import { ROUTES } from "../../routes/routes";
 import { signup } from "../../services/api/auth/auth";
 import { clearSignupVerification, getSignupVerification } from "../../services/signupVerification";
@@ -36,8 +35,7 @@ const PASSWORD_REGEX = REGEX.PASSWORD;
  */
 export default function Signup() {
   const router = useRouter();
-  const scheme = useColorScheme() ?? "light";
-  const palette = Colors[scheme];
+  const palette = Colors.light;
 
   const [verification, setVerification] = useState(getSignupVerification);
   useFocusEffect(
@@ -156,6 +154,7 @@ export default function Signup() {
         <View style={styles.form_container}>
           {/* 인증 완료된 이메일 (읽기 전용) */}
           <FormField
+            palette={palette}
             label="이메일"
             value={email}
             editable={false}
@@ -167,6 +166,7 @@ export default function Signup() {
           />
 
           <FormField
+            palette={palette}
             label="이름"
             value={name}
             onChangeText={setName}
@@ -175,6 +175,7 @@ export default function Signup() {
           />
 
           <FormField
+            palette={palette}
             label="비밀번호"
             value={password}
             onChangeText={setPassword}
@@ -184,6 +185,7 @@ export default function Signup() {
           />
 
           <FormField
+            palette={palette}
             label="비밀번호 확인"
             value={passwordConfirm}
             onChangeText={setPasswordConfirm}

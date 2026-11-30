@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
@@ -123,7 +124,7 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
     paddingHorizontal: 20,
     paddingTop: 4,
     paddingBottom: Platform.OS === "ios" ? 14 : 12,

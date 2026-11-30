@@ -1,6 +1,6 @@
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import {
   deletePushDevice,
   getNotificationPreferences,
@@ -27,7 +27,6 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 const GLOBAL_PREF_LABELS = [
   ["pushEnabled", "전체 푸시 알림"],
@@ -157,7 +156,7 @@ export default function NotificationsScreen() {
   };
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader title="알림 설정" />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {errorMessage ? (
@@ -323,12 +322,12 @@ export default function NotificationsScreen() {
           ) : null}
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#F7F8FA" },
+  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 14,

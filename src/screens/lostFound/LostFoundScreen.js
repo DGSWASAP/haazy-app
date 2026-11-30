@@ -1,16 +1,15 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { getLostStatusLabel, LOST_TYPES } from "../../constants/lostFound";
 import { ROUTES } from "../../routes/routes";
 import { listLostItems } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
-import { useLostStyles } from "./styles";
+import { useLostTheme } from "./styles";
 
 export default function LostFoundScreen() {
-  const styles = useLostStyles();
+  const { styles } = useLostTheme();
   const router = useRouter();
   const [items, setItems] = useState([]),
     [type, setType] = useState("ALL");
@@ -41,7 +40,7 @@ export default function LostFoundScreen() {
   );
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.screen}>
+    <View style={styles.screen}>
       <FlatList
         data={items.filter(item => type === "ALL" || item.type === type)}
         keyExtractor={item => item.id}
@@ -112,6 +111,6 @@ export default function LostFoundScreen() {
           </Pressable>
         )}
       />
-    </SafeAreaView>
+    </View>
   );
 }

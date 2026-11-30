@@ -1,7 +1,7 @@
+import { Colors, SEMANTIC } from "../../constants/theme/color";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { FormField } from "../../components/auth/FormField";
 import GoogleLoginButton from "../../components/auth/GoogleLoginButton";
 import { ErrorText } from "../../components/auth/ErrorText";
@@ -70,7 +70,7 @@ export default function GoogleAccountLinkScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.page} edges={["top"]}>
+    <View style={styles.page}>
       <SubPageHeader title="Google 계정 연결" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>다음부터 Google로 로그인하세요</Text>
@@ -79,6 +79,7 @@ export default function GoogleAccountLinkScreen() {
         </Text>
         <Text style={styles.email}>{profile.email}</Text>
         <FormField
+          palette={Colors.light}
           label="현재 Haazy 비밀번호"
           accessibilityLabel="현재 Haazy 비밀번호"
           value={password}
@@ -104,12 +105,12 @@ export default function GoogleAccountLinkScreen() {
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#F8F8F8" },
+  page: { flex: 1, backgroundColor: SEMANTIC.background },
   content: { padding: 24, gap: 20, alignSelf: "center", width: "100%", maxWidth: 480 },
   title: { fontSize: 23, fontWeight: "700", color: "#111111" },
   description: { fontSize: 15, lineHeight: 24, color: "#525866" },
