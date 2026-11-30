@@ -6,8 +6,8 @@ React Native (Expo) 기반의 Android/iOS 모바일 애플리케이션 프로젝
 
 ## 🛠️ Tech Stack
 
-- **Framework**: React Native (Expo Managed Workflow)
-- **Language**: JavaScript (Node.js v22)
+- **Framework**: React Native 0.88 (Expo SDK 58)
+- **Language**: JavaScript (Node.js 22.13 이상, 22 계열 기준)
 - **Package Manager**: npm (`package-lock.json` 기반)
 - **CI/CD Platform**: GitHub Actions
 - **Build Engine**: EAS Build (Expo Application Services)
@@ -37,6 +37,10 @@ Expo는 표준 `.env` 파일을 읽습니다. `expo export`는 production 환경
 
 ### 3. Local Development
 
+SDK 58에서 iOS 빌드는 iOS 16.4 이상과 Xcode 26.4 이상을 사용합니다. Android 빌드는 Android SDK 37이 필요합니다. 이전 SDK의 개발 빌드를 사용하던 기기는 SDK 58으로 다시 빌드해 설치합니다. [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/)
+
+SDK가 다른 브랜치에서 전환한 뒤 Metro에 `UnableToResolveError`가 표시되면, 기존 Metro를 종료하고 프로젝트 폴더에서 `npm ci`를 실행해 잠금 파일의 의존성을 설치합니다. 이전 SDK에서 생성한 `android/`가 있으면 로컬 변경을 백업한 뒤 `npx expo prebuild --clean --platform android`로 생성하고 `npm run android`로 개발 빌드를 다시 설치합니다.
+
 ```bash
 # Expo 개발 서버 실행 (캐시 초기화 포함)
 npx expo start -c
@@ -55,7 +59,7 @@ npx expo start -c
 
 ## ⚙️ CI/CD Workflow & Automation
 
-모든 PR과 `main`·`develop` push에서 lint, Jest, API/화면 회귀 테스트, Expo 의존성 호환성 검사, Android·iOS·Web 번들 내보내기를 실행합니다. 치명적 의존성 취약점이 발견되면 실패합니다. SDK 54에 남은 취약점과 수동 검증 범위는 [개발 점검 기록](docs/development-audit.md)에 정리합니다.
+모든 PR과 `main`·`develop` push에서 lint, Jest, API/화면 회귀 테스트, Expo 의존성 호환성 검사, Android·iOS·Web 번들 내보내기를 실행합니다. 치명적 의존성 취약점이 발견되면 실패합니다. SDK 54 시점의 보안 점검과 수동 검증 범위는 [개발 점검 기록](docs/development-audit.md)에 정리합니다.
 
 `main` push는 품질 검사를 통과한 뒤 기존 Android Preview APK EAS 빌드를 실행합니다. PR 검사는 EAS 토큰 없이 실행되며, 원격 빌드는 `EXPO_TOKEN` secret이 필요합니다. 저장소 브랜치 보호에서 `quality`를 필수 검사로 지정할 수 있습니다.
 

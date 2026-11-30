@@ -25,12 +25,14 @@ function releaseWebPhoto(uri) {
 }
 
 export function ErrandPhoto({ photo, style, accessibilityLabel = "심부름 사진" }) {
+  return <PhotoSource key={photo.url} url={photo.url} style={style} label={accessibilityLabel} />;
+}
+
+function PhotoSource({ url, style, label }) {
   const [source, setSource] = useState(null);
-  const { url } = photo;
   useEffect(() => {
     const controller = new AbortController();
     let displayedUri;
-    setSource(null);
     getErrandPhotoSource(url, controller.signal)
       .then(next => {
         if (controller.signal.aborted) {
@@ -49,14 +51,7 @@ export function ErrandPhoto({ photo, style, accessibilityLabel = "심부름 사�
     };
   }, [url]);
   if (!source) return <View style={[style, styles.placeholder]} />;
-  return (
-    <Image
-      accessibilityLabel={accessibilityLabel}
-      source={source}
-      resizeMode="cover"
-      style={style}
-    />
-  );
+  return <Image accessibilityLabel={label} source={source} resizeMode="cover" style={style} />;
 }
 
 /** 모집 중인 내 심부름의 사진 추가·삭제. 성공하면 onChanged로 상세를 다시 불러온다. */
