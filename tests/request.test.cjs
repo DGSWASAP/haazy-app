@@ -58,7 +58,9 @@ for (const timedOut of [false, true]) {
     if (timedOut) h.expire();
     else controller.abort();
     await assert.rejects(request, error =>
-      timedOut ? error.status === 0 && /초과/.test(error.message) : error.name === "AbortError"
+      timedOut
+        ? error.status === 0 && error.code === "REQUEST_TIMEOUT"
+        : error.name === "AbortError"
     );
     assert.equal(h.cleared(), true);
   });
@@ -186,22 +188,30 @@ test("retry_is_once_and_second_401_ends_only_that_session", async () => {
   assert.equal(await h.session.getSession(), null);
 });
 
-test("offline_refresh_keeps_retriable_session_and_next_request_can_refresh", async () => {
-  let offline = true;
-  const h = await mobileHarness(async (url, options) => {
-    if (url.endsWith("/refresh")) {
-      if (offline) throw new TypeError("Network request failed");
-      return reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 });
-    }
-    return options.headers.Authorization === "Bearer original" ? reply(401, {}) : reply(200, {});
+for (const [platform, networkError] of [
+  ["android", new Error("fetch failed: TLS handshake failed")],
+  ["ios", new TypeError("Network request failed")],
+]) {
+  test(`offline refresh preserves the session and can be retried on ${platform}`, async () => {
+    let offline = true;
+    const h = await mobileHarness(async (url, options) => {
+      if (url.endsWith("/refresh")) {
+        if (offline) throw networkError;
+        return reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 });
+      }
+      return options.headers.Authorization === "Bearer original" ? reply(401, {}) : reply(200, {});
+    }, platform);
+    await assert.rejects(
+      () => h.request("/protected"),
+      error => error.status === 0 && error.code === "NETWORK_ERROR"
+    );
+    assert.equal((await h.session.getSession()).refreshToken, refreshA);
+    offline = false;
+    await h.request("/protected");
+    assert.equal(h.calls.filter(call => call.url.endsWith("/refresh")).length, 2);
+    await h.session.clearSession();
   });
-  await assert.rejects(() => h.request("/protected"), /Network/);
-  assert.equal((await h.session.getSession()).refreshToken, refreshA);
-  offline = false;
-  await h.request("/protected");
-  assert.equal(h.calls.filter(call => call.url.endsWith("/refresh")).length, 2);
-  await h.session.clearSession();
-});
+}
 
 for (const status of [401, 403]) {
   test(`refresh rejection ${status} distinguishes invalid session from denied permission`, async () => {
