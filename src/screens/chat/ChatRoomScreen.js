@@ -247,7 +247,7 @@ function ChatRoom({ conversationId, userId }) {
       initialMessages={displayedMessages}
       isLoading={isLoading}
       errorMessage={errorMessage || liveError}
-      onRetry={() => loadMessages()}
+      onRetry={errorMessage ? () => loadMessages() : undefined}
       onSendMessage={room ? sendMessage : undefined}
       canSendPhoto={false}
       sendUnavailableReason="채팅방 정보를 불러오면 메시지를 보낼 수 있어요."
