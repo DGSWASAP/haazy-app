@@ -4,6 +4,7 @@ import { StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-nativ
 import { LAYOUT } from "../../constants/layout/layout";
 import { Colors } from "../../constants/theme/color";
 import { FONT_SIZE } from "../../constants/theme/typography";
+import { useColorScheme } from "../../hooks/useColorScheme";
 
 /**
  * 라벨 + 텍스트 입력 + 인라인 에러 메시지를 한 줄로 묶은 폼 필드 컴포넌트.
@@ -21,7 +22,7 @@ import { FONT_SIZE } from "../../constants/theme/typography";
  * @param {React.ReactNode} [props.rightElement] - 입력 필드 우측에 표시할 요소 (인증 버튼 등)
  * @param {boolean} [props.visible=false] - 입력폼 내용 노출 여부 (props.SecureTextEntry가 true시에)
  * @param {boolean} [props.editable=true] - 입력 가능 여부
- * @param {typeof Colors.light} [props.palette] - 입력창이 놓인 화면의 색상 토큰
+ * @param {typeof Colors.light} [props.palette] - 화면의 색상 토큰. 생략하면 시스템 테마를 따릅니다.
  */
 export function FormField({
   label,
@@ -35,9 +36,11 @@ export function FormField({
   inputStyle,
   rightElement,
   editable = true,
-  palette = Colors.light,
+  palette: paletteOverride,
   ...restProps
 }) {
+  const scheme = useColorScheme() ?? "light";
+  const palette = paletteOverride ?? Colors[scheme];
   const [visible, setVisible] = useState(false);
 
   return (

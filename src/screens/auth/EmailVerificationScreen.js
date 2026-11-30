@@ -210,6 +210,7 @@ export default function EmailVerification() {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* 이메일 입력 + 인증요청 / 인증완료 버튼 */}
         <FormField
+          palette={palette}
           label="이메일"
           value={email}
           onChangeText={handleEmailChange}
@@ -257,6 +258,7 @@ export default function EmailVerification() {
         {/* 인증번호 입력 필드 (인증요청 후, 미완료 상태일 때 표시) */}
         {isCodeSent && !isEmailVerified ? (
           <FormField
+            palette={palette}
             label={`인증번호 ${timer > 0 ? `(${formatTimer(timer)})` : "(시간만료)"}`}
             value={verificationCode}
             onChangeText={value => setVerificationCode(value.replace(/[^0-9]/g, "").slice(0, 6))}
