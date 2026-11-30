@@ -163,6 +163,14 @@ async function mount(
   };
 }
 
+async function showMessages(harness, ...ids) {
+  const list = harness.tree.root.findByType("FlatList").props;
+  const viewableItems = list.data
+    .filter(item => ids.includes(item.id))
+    .map(item => ({ item, isViewable: true }));
+  await act(async () => list.onViewableItemsChanged({ viewableItems }));
+}
+
 test("chat_list_search_and_show_all_keep_server_data_and_open_selected_room", async () => {
   const rooms = [room(15), { ...room(16), name: "분실물 문의", lastMessage: "파란 우산" }];
   const select = jest.fn();
@@ -496,18 +504,21 @@ test("room_failure_does_not_sync_messages_before_membership_is_confirmed", async
   }
 });
 
-test("room_merges_sent_and_synced_messages_once_and_marks_the_synced_cursor_read", async () => {
+test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_messages", async () => {
   const first = { id: "42", text: "받은 메시지", senderId: "9", senderNickname: "친구" };
   const sent = { id: "43", text: "보낸 메시지", senderId: "8" };
+  let stored = false;
   const syncChatMessages = jest.fn(async ({ afterId }) => {
     if (afterId === "0") return { messages: [first], nextCursor: "42", hasMore: true };
-    if (afterId === "42" && syncChatMessages.mock.calls.length > 2)
-      return { messages: [sent], nextCursor: "43", hasMore: false };
+    if (afterId === "42" && stored) return { messages: [sent], nextCursor: "43", hasMore: false };
     return { messages: [], nextCursor: afterId, hasMore: false };
   });
   let members = [{ id: 9, lastReadMessageId: 0 }];
   const markChatRead = jest.fn(async () => {});
-  const createChatMessage = jest.fn(async () => sent);
+  const createChatMessage = jest.fn(async () => {
+    stored = true;
+    return sent;
+  });
   const h = await mount("src/screens/chat/ChatRoomScreen.js", {
     getChatRoom: async () => ({ ...room(15), members }),
     syncChatMessages,
@@ -516,6 +527,9 @@ test("room_merges_sent_and_synced_messages_once_and_marks_the_synced_cursor_read
   });
   try {
     expect(syncChatMessages.mock.calls.map(([request]) => request.afterId)).toEqual(["0", "42"]);
+    expect(markChatRead).not.toHaveBeenCalled();
+    await showMessages(h, "42");
+    expect(markChatRead).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal));
     const input = h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
     await act(async () => input.props.onChangeText(sent.text));
     await act(async () =>
@@ -537,9 +551,10 @@ test("room_merges_sent_and_synced_messages_once_and_marks_the_synced_cursor_read
     expect(h.sockets[0].setRooms).toHaveBeenLastCalledWith(["15"]);
     expect(h.intervals.size).toBe(1);
     await act(async () => h.sockets[0].onReady());
+    await showMessages(h, "43");
     expect(messageList().map(message => message.id)).toEqual(["43", "42"]);
     expect(messageList()[0].isRead).toBe(true);
-    expect(markChatRead.mock.calls.map(([, cursor]) => cursor)).toEqual(["42", "43"]);
+    expect(markChatRead).toHaveBeenCalledTimes(1);
   } finally {
     await h.dispose();
   }
@@ -564,6 +579,7 @@ test.each(["ios", "android"])(
 
 test("live messages display immediately and do not advance the REST catch-up cursor", async () => {
   const inFlight = pending();
+  const markChatRead = jest.fn(async () => {});
   const syncChatMessages = jest.fn(async ({ afterId }) => ({
     messages: [],
     nextCursor: afterId,
@@ -572,6 +588,7 @@ test("live messages display immediately and do not advance the REST catch-up cur
   const h = await mount("src/screens/chat/ChatRoomScreen.js", {
     getChatRoom: async () => room(15),
     syncChatMessages,
+    markChatRead,
   });
   try {
     const latest = { id: "43", text: "실시간", senderId: "9", revision: 1 };
@@ -580,6 +597,8 @@ test("live messages display immediately and do not advance the REST catch-up cur
       void h.sockets[0].onUpdate("15", latest);
     });
     expect(h.tree.root.findByType("FlatList").props.data[0].text).toBe("실시간");
+    await showMessages(h, "43");
+    expect(markChatRead).not.toHaveBeenCalled();
     syncChatMessages.mockResolvedValueOnce({
       messages: [
         { id: "42", text: "누락분", senderId: "9", revision: 0 },
@@ -592,6 +611,7 @@ test("live messages display immediately and do not advance the REST catch-up cur
     await act(async () => inFlight.resolve({ messages: [], nextCursor: "0", hasMore: false }));
     expect(syncChatMessages).toHaveBeenCalledTimes(3);
     expect(syncChatMessages.mock.lastCall[0].afterId).toBe("0");
+    expect(markChatRead).toHaveBeenCalledWith("15", "43", expect.any(AbortSignal));
     expect(h.tree.root.findByType("FlatList").props.data.map(message => message.text)).toEqual([
       "실시간",
       "누락분",
@@ -638,7 +658,7 @@ test("foreground sync receives missing messages and reconciles photo revisions o
       hasMore: false,
     });
     await h.tick();
-    expect(markChatRead).toHaveBeenLastCalledWith("15", "42", expect.any(AbortSignal));
+    expect(markChatRead).not.toHaveBeenCalled();
     expect(lookupChatMessages).toHaveBeenCalledTimes(1);
     expect(h.tree.root.findByType("FlatList").props.data.at(-1).text).toBe("삭제된 사진");
     await act(async () => h.sockets[0].onReady());
@@ -648,6 +668,39 @@ test("foreground sync receives missing messages and reconciles photo revisions o
       incoming.text,
       "삭제된 사진",
     ]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("read receipts skip offscreen and background messages and retry only the last visible position", async () => {
+  const markChatRead = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("읽음 저장 실패"))
+    .mockResolvedValue(undefined);
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages: async ({ afterId }) =>
+      afterId === "0"
+        ? {
+            messages: ["41", "42"].map(id => ({ id, text: id, senderId: "9" })),
+            nextCursor: "42",
+            hasMore: false,
+          }
+        : { messages: [], nextCursor: afterId, hasMore: false },
+    markChatRead,
+  });
+  try {
+    expect(markChatRead).not.toHaveBeenCalled();
+    await showMessages(h, "41");
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["41"]);
+    await h.state("background");
+    await showMessages(h, "42");
+    await h.state("active");
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["41", "41"]);
+    await showMessages(h, "42");
+    await showMessages(h, "41");
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["41", "41", "42"]);
   } finally {
     await h.dispose();
   }

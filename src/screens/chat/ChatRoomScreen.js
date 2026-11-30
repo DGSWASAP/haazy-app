@@ -43,6 +43,7 @@ function ChatRoom({ conversationId, userId }) {
   const foreground = useRef(null);
   const cursor = useRef("0");
   const readCursor = useRef("0");
+  const viewedCursor = useRef("0");
   const photoIds = useRef(new Set());
   const configError = getChatApiConfigError();
 
@@ -129,10 +130,15 @@ function ChatRoom({ conversationId, userId }) {
           cursor.current = page.nextCursor;
         } while (page.hasMore);
 
-        if (compareChatIds(cursor.current, readCursor.current) > 0) {
-          await markChatRead(conversationId, cursor.current, signal);
+        const viewed = viewedCursor.current;
+        // A live message can appear before REST has filled any gap before it.
+        if (
+          compareChatIds(viewed, readCursor.current) > 0 &&
+          compareChatIds(viewed, cursor.current) <= 0
+        ) {
+          await markChatRead(conversationId, viewed, signal);
           if (signal.aborted) return;
-          readCursor.current = cursor.current;
+          readCursor.current = viewed;
         }
         if (scope.refreshPhotos) {
           scope.refreshPhotos = false;
@@ -162,6 +168,7 @@ function ChatRoom({ conversationId, userId }) {
           scope.socketReady = false;
           cursor.current = "0";
           readCursor.current = "0";
+          viewedCursor.current = "0";
           photoIds.current.clear();
           setRoom(null);
           setMessages([]);
@@ -180,6 +187,26 @@ function ChatRoom({ conversationId, userId }) {
       }
     },
     [conversationId, configError, mergeMessages, userId]
+  );
+
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }) => {
+      if (!foreground.current?.permission) return;
+      const nextViewed = viewableItems.reduce(
+        (latest, { item }) =>
+          item.from !== "user" && compareChatIds(item.id, latest) > 0 ? item.id : latest,
+        viewedCursor.current
+      );
+      if (nextViewed === viewedCursor.current) return;
+      viewedCursor.current = nextViewed;
+      if (
+        compareChatIds(nextViewed, readCursor.current) > 0 &&
+        compareChatIds(nextViewed, cursor.current) <= 0
+      ) {
+        void loadMessages({ showLoading: false, queue: true });
+      }
+    },
+    [loadMessages]
   );
 
   useForegroundEffect(
@@ -245,6 +272,7 @@ function ChatRoom({ conversationId, userId }) {
       conversationId={conversationId}
       conversationName={room?.name || "채팅방"}
       initialMessages={displayedMessages}
+      onViewableItemsChanged={onViewableItemsChanged}
       isLoading={isLoading}
       errorMessage={errorMessage || liveError}
       onRetry={errorMessage ? () => loadMessages() : undefined}
