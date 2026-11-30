@@ -9,8 +9,17 @@ for (const editingReply of [false, true]) {
     let deleted = false;
     const created = [];
     const load = createLoader({
-      "react-native": { ScrollView: "ScrollView", Text: "Text", TextInput: "Input", View: "View" },
-      "./CommunityUI": { Avatar: "Avatar", Action: "Action", styles: {} },
+      "react-native": {
+        ActivityIndicator: "ActivityIndicator",
+        ScrollView: "ScrollView",
+        Text: "Text",
+        TextInput: "Input",
+        View: "View",
+      },
+      "./CommunityUI": { Action: "Action", Icon: "Icon" },
+      "./detailStyles": { __esModule: true, default: {} },
+      "expo-image": { Image: "Image" },
+      "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
       "../../services/api/community/communityApi": {
         listComments: async () => {
           if (deleted) throw new Error("refresh failed");

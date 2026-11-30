@@ -26,6 +26,10 @@ export function normalizePost(post) {
     category: post.categoryName || post.category?.name || `카테고리 ${post.categoryId}`,
     likesCount: post.likesCount ?? post.likeCount,
     commentsCount: post.commentsCount ?? post.commentCount,
+    // The current contract is text-only; render photos only when URLs are explicitly supplied.
+    imageUrls: Array.isArray(post.imageUrls)
+      ? post.imageUrls.filter(url => typeof url === "string" && /^https?:\/\//i.test(url))
+      : [],
   };
 }
 export async function listPosts(token, signal) {
