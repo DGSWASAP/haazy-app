@@ -1027,7 +1027,8 @@ test("detail_shows_author_public_profile_and_falls_back_when_unavailable", async
   );
   try {
     expect(texts(failed.tree)).toContain("심부름 작성자");
-    expect(texts(failed.tree)).toContain("프로필 정보를 불러오지 못했어요");
+    expect(texts(failed.tree)).toContain("프로필 정보 준비 중");
+    expect(texts(failed.tree)).toContain("심부름 15");
   } finally {
     await failed.dispose();
   }
