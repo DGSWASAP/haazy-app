@@ -25,7 +25,7 @@ const TAB_CONFIG = {
   },
 };
 
-export default function BottomMenuBar({ state, descriptors, navigation }) {
+export default function BottomMenuBar({ state, descriptors, emitter, navigateToTab }) {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
@@ -84,16 +84,16 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
                 accessibilityLabel={options.tabBarAccessibilityLabel || label}
                 accessibilityState={{ selected: isSelected }}
                 onPress={() => {
-                  const event = navigation.emit({
+                  const event = emitter.emit({
                     type: "tabPress",
                     target: route.key,
                     canPreventDefault: true,
                   });
                   if (!isExactRoute && !event.defaultPrevented) {
-                    navigation.navigate(route.name, route.params);
+                    navigateToTab(route.key);
                   }
                 }}
-                onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
+                onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
                 style={({ pressed }) => [styles.item, pressed && styles.pressed]}
               >
                 <View style={[styles.indicator, isSelected && styles.activeIndicator]}>
