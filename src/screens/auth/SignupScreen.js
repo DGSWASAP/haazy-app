@@ -154,6 +154,7 @@ export default function Signup() {
         <View style={styles.form_container}>
           {/* 인증 완료된 이메일 (읽기 전용) */}
           <FormField
+            palette={palette}
             label="이메일"
             value={email}
             editable={false}
@@ -165,6 +166,7 @@ export default function Signup() {
           />
 
           <FormField
+            palette={palette}
             label="이름"
             value={name}
             onChangeText={setName}
@@ -173,6 +175,7 @@ export default function Signup() {
           />
 
           <FormField
+            palette={palette}
             label="비밀번호"
             value={password}
             onChangeText={setPassword}
@@ -182,6 +185,7 @@ export default function Signup() {
           />
 
           <FormField
+            palette={palette}
             label="비밀번호 확인"
             value={passwordConfirm}
             onChangeText={setPasswordConfirm}

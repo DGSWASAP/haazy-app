@@ -1,4 +1,4 @@
-import { SEMANTIC } from "../../constants/theme/color";
+import { Colors, SEMANTIC } from "../../constants/theme/color";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
@@ -79,6 +79,7 @@ export default function GoogleAccountLinkScreen() {
         </Text>
         <Text style={styles.email}>{profile.email}</Text>
         <FormField
+          palette={Colors.light}
           label="현재 Haazy 비밀번호"
           accessibilityLabel="현재 Haazy 비밀번호"
           value={password}
