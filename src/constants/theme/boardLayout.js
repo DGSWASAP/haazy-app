@@ -4,7 +4,7 @@ import { SEMANTIC } from "./color";
 export const boardLayout = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#F2F2F2",
+    backgroundColor: SEMANTIC.background,
     width: "100%",
     maxWidth: 600,
     alignSelf: "center",

@@ -1,5 +1,5 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { getMyPointSummary, listMyPointTransactions } from "@services/api/mypageApi";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
@@ -447,7 +447,7 @@ export default function MyPoint() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
   },
   listContent: {
     paddingHorizontal: 20,

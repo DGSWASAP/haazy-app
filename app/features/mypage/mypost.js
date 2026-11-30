@@ -1,5 +1,5 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { deletePost } from "@services/api/community/communityApi";
@@ -249,7 +249,7 @@ export default function MyPost() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
   },
   categoryRow: {
     flexDirection: "row",

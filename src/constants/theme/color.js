@@ -60,7 +60,7 @@ export const SEMANTIC = {
   primaryBlue: PALETTE.green,
 
   // UI 표면/배경
-  background: PALETTE.white,
+  background: "#F2F2F2",
   surface: PALETTE.gray100,
   surfaceElevated: PALETTE.white,
 

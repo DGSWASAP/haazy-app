@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../constants/theme/color";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
@@ -109,7 +110,7 @@ export default function GoogleAccountLinkScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#F8F8F8" },
+  page: { flex: 1, backgroundColor: SEMANTIC.background },
   content: { padding: 24, gap: 20, alignSelf: "center", width: "100%", maxWidth: 480 },
   title: { fontSize: 23, fontWeight: "700", color: "#111111" },
   description: { fontSize: 15, lineHeight: 24, color: "#525866" },

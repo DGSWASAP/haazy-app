@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../components/BackIcon";
 import { uuid } from "expo-modules-core";
@@ -445,7 +446,7 @@ export default function ChatScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#FFFFFF" },
+  root: { flex: 1, backgroundColor: SEMANTIC.background },
   safeArea: { flex: 1 },
   topBlur: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 10 },
   header: {

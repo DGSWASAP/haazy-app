@@ -18,7 +18,6 @@ import { FormField } from "../../components/auth/FormField";
 import { styles } from "../../components/auth/styles";
 import { REGEX } from "../../constants/regex";
 import { Colors } from "../../constants/theme/color";
-import { useColorScheme } from "../../hooks/useColorScheme";
 import { ROUTES } from "../../routes/routes";
 import { signup } from "../../services/api/auth/auth";
 import { clearSignupVerification, getSignupVerification } from "../../services/signupVerification";
@@ -36,8 +35,7 @@ const PASSWORD_REGEX = REGEX.PASSWORD;
  */
 export default function Signup() {
   const router = useRouter();
-  const scheme = useColorScheme() ?? "light";
-  const palette = Colors[scheme];
+  const palette = Colors.light;
 
   const [verification, setVerification] = useState(getSignupVerification);
   useFocusEffect(

@@ -1,9 +1,8 @@
 import { StyleSheet } from "react-native";
-import { Colors, PALETTE } from "../../constants/theme/color";
-import { useColorScheme } from "../../hooks/useColorScheme";
+import { PALETTE, SEMANTIC } from "../../constants/theme/color";
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F7F8FA" },
+export const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: SEMANTIC.background },
   content: {
     padding: 20,
     paddingBottom: 48,
@@ -37,23 +36,3 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
 });
-
-export function useLostStyles() {
-  const scheme = useColorScheme();
-  if (scheme !== "dark") return styles;
-  const colors = Colors.dark;
-  return {
-    ...styles,
-    screen: [styles.screen, { backgroundColor: colors.background }],
-    card: [styles.card, { backgroundColor: colors.surfaceElevated }],
-    chip: [styles.chip, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }],
-    selected: [styles.selected, { backgroundColor: colors.surface }],
-    heading: [styles.heading, { color: colors.textPrimary }],
-    title: [styles.title, { color: colors.textPrimary }],
-    label: [styles.label, { color: colors.textPrimary }],
-    text: [styles.text, { color: colors.textPrimary }],
-    note: [styles.note, { color: colors.textSecondary }],
-    error: [styles.error, { color: colors.error }],
-    destructive: [styles.destructive, { borderColor: colors.error }],
-  };
-}

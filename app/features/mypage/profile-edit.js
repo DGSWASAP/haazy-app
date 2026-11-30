@@ -1,7 +1,7 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import ProfileAvatar from "@components/mypage/ProfileAvatar";
 import { AVATAR_PRESETS } from "@constants/profile";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -229,7 +229,7 @@ function ProfileForm({ profile, saveProfile }) {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
   },
   keyboardContainer: {
     flex: 1,

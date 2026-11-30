@@ -16,7 +16,7 @@ import {
   updateLostItem,
 } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
-import { useLostStyles } from "./styles";
+import { styles } from "./styles";
 
 const emptyDraft = () => ({
   type: "LOST",
@@ -30,7 +30,6 @@ const emptyDraft = () => ({
 });
 
 export default function LostItemEditorScreen() {
-  const styles = useLostStyles();
   const { id } = useLocalSearchParams();
   const router = useRouter(),
     { profile } = useCurrentUser();
