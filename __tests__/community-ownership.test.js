@@ -11,12 +11,16 @@ const hosts = Object.fromEntries(
     "ScrollView",
     "KeyboardAvoidingView",
     "ActivityIndicator",
+    "Image",
   ].map(name => [name, name])
 );
-async function detail(currentUserId, check, getCount = async () => ({ count: 3 })) {
+async function detail(currentUserId, check, getCount = async () => ({ count: 3 }), post = {}) {
   const load = createLoader({
     "react-native": hosts,
-    "./CommunityUI": { Avatar: "Avatar", Action: "Action", styles: {} },
+    "./CommunityUI": { Avatar: "Avatar", Action: "Action", Icon: "Icon", styles: {} },
+    "./detailStyles": { __esModule: true, default: {} },
+    "expo-image": { Image: "Image" },
+    "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
     "../../services/api/community/communityApi": {
       listComments: async () => [
         { id: 1, authorId: 1, content: "내 댓글", parentId: null },
@@ -35,7 +39,7 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
     await act(async () => {
       tree = create(
         React.createElement(load("src/components/community/PostDetail.js").default, {
-          post: { id: 10 },
+          post: { id: 10, ...post },
           token: "token",
           currentUserId,
         })
@@ -78,6 +82,8 @@ async function feed(authorId, check, options = {}) {
   const getPost = jest.fn(async () => post);
   const params = { postId: options.postId };
   let tree;
+  const navigation = { setOptions: jest.fn() };
+  const share = jest.fn(async () => ({}));
   const router = {
     setParams: jest.fn(next => {
       Object.assign(params, next);
@@ -88,12 +94,17 @@ async function feed(authorId, check, options = {}) {
     "react-native": {
       ...hosts,
       StyleSheet: { create: x => x },
+      Share: { share },
       Platform: { OS: "ios" },
       BackHandler: { addEventListener: () => ({ remove: () => {} }) },
       FlatList: props => React.createElement("FlatList", props),
     },
+    "expo-linking": {
+      createURL: (path, { queryParams }) => `haazyrn://${path}?postId=${queryParams.postId}`,
+    },
     "expo-router": {
       useRouter: () => router,
+      useNavigation: () => navigation,
       useLocalSearchParams: () => params,
       useFocusEffect: callback =>
         React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
@@ -124,9 +135,13 @@ async function feed(authorId, check, options = {}) {
       await act(async () =>
         tree.root.findByType("FlatList").props.renderItem({ item: post }).props.onOpen(post.id)
       );
+    if (tree.root.findAllByType("PostDetail").length)
+      await act(async () => tree.root.findByProps({ label: "게시글 더보기" }).props.onPress());
     await check(tree.root, {
       updatePost,
       deletePost,
+      navigation,
+      share,
       getPost,
       listPosts,
       router,
@@ -311,3 +326,112 @@ test("same_login_token_rotation_on_refocus_does_not_discard_community_draft", ()
     },
     { open: false }
   ));
+
+test("detail_shares_the_current_post_and_restores_tabs_on_home", () =>
+  feed(
+    1,
+    async (root, { share, navigation, router }) => {
+      expect(navigation.setOptions).toHaveBeenLastCalledWith({ tabBarStyle: { display: "none" } });
+      await act(async () => root.findByProps({ label: "게시글 공유" }).props.onPress());
+      expect(share).toHaveBeenCalledWith(
+        expect.objectContaining({ url: expect.stringContaining("postId=10") })
+      );
+      await act(async () => root.findByProps({ label: "커뮤니티 홈" }).props.onPress());
+      expect(root.findAllByType("PostDetail")).toHaveLength(0);
+      expect(navigation.setOptions).toHaveBeenLastCalledWith({ tabBarStyle: undefined });
+      expect(router.setParams).toHaveBeenCalledWith({ postId: undefined });
+    },
+    { open: false, postId: "10" }
+  ));
+
+test("post_photos_keep_order_use_intrinsic_ratio_and_show_load_failure", () =>
+  detail(
+    1,
+    async root => {
+      const photos = root.findAllByType("Image");
+      expect(photos.map(photo => photo.props.source.uri)).toEqual([
+        "https://example.com/one.png",
+        "https://example.com/two.png",
+      ]);
+      await act(async () => photos[0].props.onLoad({ source: { width: 600, height: 900 } }));
+      expect(root.findAllByType("Image")[0].props.style[1].aspectRatio).toBe(600 / 900);
+      await act(async () => photos[1].props.onError());
+      expect(root.findAllByProps({ accessibilityRole: "alert" })[0].props.children).toBe(
+        "사진을 불러오지 못했습니다."
+      );
+      await act(async () =>
+        root.findByProps({ label: "게시글 사진 2 다시 불러오기" }).props.onPress()
+      );
+      expect(root.findAllByType("Image")).toHaveLength(2);
+    },
+    undefined,
+    { imageUrls: ["https://example.com/one.png", "https://example.com/two.png"] }
+  ));
+
+test("text_only_post_has_no_photo_placeholder_or_body_truncation", () =>
+  detail(
+    1,
+    root => {
+      expect(root.findAllByType("Image")).toHaveLength(0);
+      expect(root.findByProps({ children: "긴 본문" }).props.numberOfLines).toBeUndefined();
+      expect(root.findByProps({ accessibilityLabel: "댓글 내용" }).props.maxLength).toBe(1000);
+    },
+    undefined,
+    { body: "긴 본문" }
+  ));
+
+test("normalize_post_keeps_only_explicit_http_image_urls", () => {
+  const { normalizePost } = createLoader()("src/services/api/community/communityApi.js");
+  const post = { id: 1, title: "글", content: "본문" };
+  expect(normalizePost(post).imageUrls).toEqual([]);
+  expect(
+    normalizePost({
+      ...post,
+      imageUrls: [null, "file:///secret", "javascript:alert(1)", "https://example.com/photo.png"],
+    }).imageUrls
+  ).toEqual(["https://example.com/photo.png"]);
+});
+
+test("bottom_bar_respects_active_route_tab_bar_visibility", async () => {
+  const load = createLoader({
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "react-native": {
+      ...hosts,
+      Image: "Image",
+      Keyboard: { addListener: () => ({ remove() {} }) },
+      Platform: { OS: "ios" },
+      StyleSheet: { create: value => value, flatten: value => value },
+    },
+  });
+  const Component = load("src/components/BottomMenuBar.js").default;
+  const state = { index: 0, routes: [{ key: "home", name: "home/Home" }] };
+  const render = hidden =>
+    React.createElement(Component, {
+      state,
+      navigation: {},
+      descriptors: { home: { options: { tabBarStyle: hidden ? { display: "none" } : undefined } } },
+    });
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(render(true));
+    });
+    expect(tree.toJSON()).toBeNull();
+    await act(async () => tree.update(render(false)));
+    expect(tree.root.findAllByType("Pressable")).toHaveLength(1);
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test("comment_shortcut_leaves_reply_or_edit_mode", () =>
+  detail(1, async root => {
+    const actions = label =>
+      root.findAllByType("Action").filter(node => node.props.label === label);
+    for (const label of ["댓글 수정", "답글 작성"]) {
+      await act(async () => actions(label)[0].props.onPress());
+      expect(actions("댓글 작성 취소")).toHaveLength(1);
+      await act(async () => actions("댓글 작성으로 이동")[0].props.onPress());
+      expect(actions("댓글 작성 취소")).toHaveLength(0);
+    }
+  }));
