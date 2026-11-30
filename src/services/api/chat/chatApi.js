@@ -1,16 +1,42 @@
+import { LosslessNumber, parse, stringify } from "lossless-json";
 import { BASE_URL } from "../../../constants/api";
-import { ApiError, request } from "../api";
+import { request } from "../api";
 
-export const CHAT_SEND_UNAVAILABLE_REASON = "메시지 전송은 준비 중입니다.";
+export const CHAT_MESSAGE_LIMIT = 1000;
+export const CHAT_REFRESH_INTERVAL_MS = 10000;
+export const CHAT_LOOKUP_LIMIT = 100;
+const MAX_CHAT_ID = "9223372036854775807";
+
+export function parseChatJson(text) {
+  return parse(text, undefined, {
+    parseNumber(source) {
+      const number = Number(source);
+      return !Number.isSafeInteger(number) && /^\d+$/.test(source) ? source : number;
+    },
+  });
+}
+
+const chatJson = { parse: parseChatJson, stringify };
+
+function requestChat(path, token, options) {
+  return request(path, token, { ...options, json: chatJson });
+}
 
 function roomId(value) {
+  const id = String(value);
   if (
     (typeof value === "number" && !Number.isSafeInteger(value)) ||
-    !/^[1-9]\d*$/.test(String(value))
+    !/^[1-9]\d{0,18}$/.test(id) ||
+    compareChatIds(id, MAX_CHAT_ID) > 0
   )
     throw new Error("채팅방 정보를 확인해주세요.");
-  return String(value);
+  return id;
 }
+export function compareChatIds(left, right) {
+  if (left.length !== right.length) return left.length - right.length;
+  return left === right ? 0 : left < right ? -1 : 1;
+}
+
 function timestamp(value) {
   if (value == null) return null;
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value)))
@@ -34,24 +60,34 @@ function toConversation(raw) {
     participants: raw.participants == null ? null : [...raw.participants],
     createdAt: timestamp(raw.createdAt),
     avatar: null,
-    lastMessage: null,
-    unread: null,
-    updatedAt: null,
+    lastMessage: raw.lastMessage
+      ? raw.lastMessage.kind === "PHOTO"
+        ? "사진"
+        : raw.lastMessage.content || null
+      : null,
+    unread: Number.isSafeInteger(raw.unreadCount) ? raw.unreadCount > 0 : null,
+    updatedAt: timestamp(raw.lastMessage?.createdAt),
+    lastReadMessageId: raw.lastReadMessageId ? roomId(raw.lastReadMessageId) : "0",
+    members: Array.isArray(raw.members) ? raw.members : [],
   };
 }
-function toMessage(raw, conversationId) {
+export function toMessage(raw, conversationId) {
   if (
     !raw ||
-    String(raw.chatRoomId) !== conversationId ||
-    typeof raw.content !== "string" ||
-    typeof raw.username !== "string"
+    roomId(raw.chatRoomId) !== conversationId ||
+    (raw.revision != null && (!Number.isSafeInteger(raw.revision) || raw.revision < 0)) ||
+    (raw.kind !== "PHOTO" && typeof raw.content !== "string")
   )
     throw new Error("메시지 응답이 올바르지 않습니다.");
   return {
     id: roomId(raw.id),
     chatRoomId: conversationId,
-    text: raw.content,
-    senderUsername: raw.username,
+    kind: raw.kind ?? "TEXT",
+    text: raw.kind === "PHOTO" ? (raw.photo?.deletedAt ? "삭제된 사진" : "사진") : raw.content,
+    senderUsername: raw.username || "",
+    senderId: raw.senderId == null ? null : roomId(raw.senderId),
+    senderNickname: raw.senderNickname || null,
+    revision: raw.revision ?? 0,
     from: "unknown",
     createdAt: timestamp(raw.createdAt),
     readAt: null,
@@ -64,19 +100,19 @@ export function getChatApiConfigError() {
     : null;
 }
 export async function fetchConversations({ accessToken, signal } = {}) {
-  const response = await request("/api/chat/rooms/my", accessToken, { signal });
+  const response = await requestChat("/api/chat/rooms/my", accessToken, { signal });
   if (!Array.isArray(response)) throw new Error("채팅방 목록 응답이 올바르지 않습니다.");
   return response.map(toConversation);
 }
 export async function getChatRoom(conversationId, accessToken, signal) {
   const id = roomId(conversationId);
-  const room = toConversation(await request(`/api/chat/rooms/${id}`, accessToken, { signal }));
+  const room = toConversation(await requestChat(`/api/chat/rooms/${id}`, accessToken, { signal }));
   if (room.id !== id) throw new Error("다른 채팅방의 응답을 받았습니다.");
   return room;
 }
 export async function fetchChatMessages({ conversationId, accessToken, signal }) {
   const id = roomId(conversationId);
-  const response = await request(`/api/chat/rooms/${id}/messages`, accessToken, { signal });
+  const response = await requestChat(`/api/chat/rooms/${id}/messages`, accessToken, { signal });
   if (!Array.isArray(response)) throw new Error("메시지 목록 응답이 올바르지 않습니다.");
   return response.map(message => toMessage(message, id));
 }
@@ -94,7 +130,7 @@ export async function createChatRoom({ name, participants }, accessToken, signal
   )
     throw new Error("채팅방 이름과 참가자 정보를 확인해주세요.");
   return toConversation(
-    await request("/api/chat/rooms", accessToken, {
+    await requestChat("/api/chat/rooms", accessToken, {
       method: "POST",
       signal,
       body: { name, ...(participants === undefined ? {} : { participants }) },
@@ -106,7 +142,7 @@ export async function addChatParticipant(conversationId, { username }, accessTok
   if (typeof username !== "string" || !username.trim() || username.length > 254)
     throw new Error("참가자 정보를 확인해주세요.");
   const room = toConversation(
-    await request(`/api/chat/rooms/${id}/participants`, accessToken, {
+    await requestChat(`/api/chat/rooms/${id}/participants`, accessToken, {
       method: "POST",
       signal,
       body: { username },
@@ -115,7 +151,70 @@ export async function addChatParticipant(conversationId, { username }, accessTok
   if (room.id !== id) throw new Error("다른 채팅방의 응답을 받았습니다.");
   return room;
 }
-export async function createChatMessage() {
-  // shortcut: 송신 프로토콜·저장 ACK 계약을 받으면 실제 전송으로 연결한다.
-  throw new ApiError(CHAT_SEND_UNAVAILABLE_REASON, 0);
+export async function syncChatMessages({ conversationId, afterId, signal }) {
+  const id = roomId(conversationId);
+  const cursor = afterId === "0" ? afterId : roomId(afterId);
+  const response = await requestChat(`/api/chat/rooms/${id}/messages/sync`, undefined, {
+    query: { afterId: cursor, size: 100 },
+    signal,
+  });
+  if (!Array.isArray(response?.content) || typeof response.hasMore !== "boolean")
+    throw new Error("메시지 동기화 응답이 올바르지 않습니다.");
+  const messages = response.content.map(message => toMessage(message, id));
+  let next = cursor;
+  for (const message of messages) {
+    if (compareChatIds(message.id, next) <= 0) throw new Error("메시지 순서가 올바르지 않습니다.");
+    next = message.id;
+  }
+  if (String(response.nextCursor) !== next || (response.hasMore && next === cursor))
+    throw new Error("메시지 동기화 위치가 올바르지 않습니다.");
+  return { messages, nextCursor: next, hasMore: response.hasMore };
+}
+
+export async function markChatRead(conversationId, messageId, signal) {
+  const id = roomId(conversationId);
+  const lastReadMessageId = new LosslessNumber(roomId(messageId));
+  await requestChat(`/api/chat/rooms/${id}/read`, undefined, {
+    method: "PUT",
+    body: { lastReadMessageId },
+    signal,
+  });
+}
+
+export async function lookupChatMessages(conversationId, messageIds, signal) {
+  const id = roomId(conversationId);
+  const ids = [...new Set(messageIds.map(roomId))];
+  if (!ids.length || ids.length > CHAT_LOOKUP_LIMIT)
+    throw new Error("조회할 메시지 ID를 확인해주세요.");
+  const response = await requestChat(`/api/chat/rooms/${id}/messages/lookup`, undefined, {
+    query: { ids: ids.join(",") },
+    signal,
+  });
+  if (!Array.isArray(response) || response.length !== ids.length)
+    throw new Error("메시지 조회 응답이 올바르지 않습니다.");
+  return response.map((raw, index) => {
+    const message = toMessage(raw, id);
+    if (message.id !== ids[index]) throw new Error("다른 메시지의 응답을 받았습니다.");
+    return message;
+  });
+}
+
+export async function createChatMessage({ conversationId, content, requestId, signal }) {
+  const id = roomId(conversationId);
+  if (typeof content !== "string" || !content.trim() || content.length > CHAT_MESSAGE_LIMIT)
+    throw new Error("메시지를 1~1000자로 입력해주세요.");
+  if (
+    typeof requestId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
+  )
+    throw new Error("메시지 요청 ID를 확인해주세요.");
+  const response = await requestChat(`/api/chat/rooms/${id}/messages`, undefined, {
+    method: "POST",
+    body: { content, requestId },
+    signal,
+  });
+  const message = toMessage(response, id);
+  if (message.text !== content || response.requestId !== requestId)
+    throw new Error("전송한 메시지의 응답을 확인하지 못했습니다.");
+  return message;
 }

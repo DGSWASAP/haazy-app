@@ -203,11 +203,12 @@ async function sendRequest(
     query,
     timeoutMs = 10000,
     responseType = "json",
+    json = JSON,
   } = {}
 ) {
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const url = apiUrl(path, query);
-  const requestBody = body === undefined || isFormData ? body : JSON.stringify(body);
+  const requestBody = body === undefined || isFormData ? body : json.stringify(body);
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -233,7 +234,7 @@ async function sendRequest(
     let payload = null;
     if (text) {
       try {
-        payload = JSON.parse(text);
+        payload = json.parse(text);
       } catch {
         if (response.ok)
           throw new ApiError(
