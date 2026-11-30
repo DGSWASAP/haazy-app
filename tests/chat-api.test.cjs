@@ -7,7 +7,7 @@ const swagger = require("./fixtures/openapi.json");
 function harness(token = "signed-in-token", status = 200, env = {}) {
   const calls = [];
   const clearedSessions = [];
-  let payload = [];
+  let payload = "[]";
   const load = createLoader(
     {
       "../session": {
@@ -33,8 +33,7 @@ function harness(token = "signed-in-token", status = 200, env = {}) {
         return {
           ok: status >= 200 && status < 300,
           status,
-          json: async () => payload,
-          text: async () => JSON.stringify(payload),
+          text: async () => payload,
         };
       },
     }
@@ -44,6 +43,9 @@ function harness(token = "signed-in-token", status = 200, env = {}) {
     calls,
     clearedSessions,
     reply: value => {
+      payload = JSON.stringify(value);
+    },
+    replyRaw: value => {
       payload = value;
     },
   };
@@ -163,6 +165,26 @@ test("message_sync_checks_progress_and_read_sends_an_integer_position", async ()
   assert.equal(new URL(h.calls[2].url).pathname, "/api/chat/rooms/15/read");
   assert.equal(h.calls[2].options.method, "PUT");
   assert.deepEqual(JSON.parse(h.calls[2].options.body), { lastReadMessageId: 42 });
+});
+
+test("chat sync and read preserve the exact wire value of a signed 64-bit message ID", async () => {
+  const h = harness();
+  const latestId = "9223372036854775807";
+  const latest = JSON.stringify({ ...message, id: undefined });
+  h.replyRaw(
+    `{"content":[{"id":${latestId},${latest.slice(1)}],"nextCursor":${latestId},"hasMore":false}`
+  );
+  const page = await h.api.syncChatMessages({ conversationId: "15", afterId: "42" });
+  assert.equal(page.messages[0].id, latestId);
+  assert.equal(page.nextCursor, latestId);
+
+  h.replyRaw(`{"lastReadMessageId":${latestId}}`);
+  await h.api.markChatRead("15", page.nextCursor);
+  assert.equal(h.calls[1].options.headers["Content-Type"], "application/json");
+  assert.equal(h.calls[1].options.body, `{"lastReadMessageId":${latestId}}`);
+
+  await assert.rejects(() => h.api.markChatRead("15", "9223372036854775808"));
+  assert.equal(h.calls.length, 2);
 });
 
 test("chat_malformed_or_cross_room_messages_are_not_silently_mapped", async () => {

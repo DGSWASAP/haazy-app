@@ -21,8 +21,9 @@ test("STOMP authenticates, resubscribes after a disconnect, and closes on accoun
       this.onmessage({ data: "CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\0" });
     }
     message(subscription, payload) {
+      const body = typeof payload === "string" ? payload : JSON.stringify(payload);
       this.onmessage({
-        data: `MESSAGE\nsubscription:${subscription}\n\n${JSON.stringify(payload)}\0`,
+        data: `MESSAGE\nsubscription:${subscription}\n\n${body}\0`,
       });
     }
     close() {
@@ -75,9 +76,13 @@ test("STOMP authenticates, resubscribes after a disconnect, and closes on accoun
   const messageSubscription = first.sent[1].match(/\nid:([^\n]+)\n/)[1];
   const readSubscription = first.sent[2].match(/\nid:([^\n]+)\n/)[1];
   first.message(messageSubscription, { id: 42, chatRoomId: 99, content: "wrong room" });
-  first.message(messageSubscription, { id: 42, chatRoomId: 15, content: "안녕하세요" });
+  first.message(
+    messageSubscription,
+    '{"id":9007199254740993,"chatRoomId":15,"content":"안녕하세요"}'
+  );
   first.message(readSubscription, { chatRoomId: 15, readerId: 8, lastReadMessageId: 42 });
   assert.equal(updates.length, 2);
+  assert.equal(updates[0][1].id, "9007199254740993");
   assert.equal(updates[0][1].text, "안녕하세요");
   assert.deepEqual(updates[1], ["15"]);
   t.mock.timers.tick(125);
