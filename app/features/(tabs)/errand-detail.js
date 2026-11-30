@@ -191,7 +191,7 @@ export default function ErrandDetail() {
                           .join(" · ") || "프로필"
                       : author === undefined
                         ? "프로필 불러오는 중"
-                        : "프로필 정보를 불러오지 못했어요"}
+                        : "프로필 정보 준비 중"}
                   </Text>
                 </View>
                 <View style={styles.pointBadge}>
