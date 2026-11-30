@@ -1,3 +1,4 @@
+/* global test, expect, jest */
 const React = require("react");
 const { act, create } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -39,8 +40,10 @@ test("home switches community modes, searches, and opens existing detail routes"
       Text: "Text",
       Image: "Image",
       Pressable: "Pressable",
+      ScrollView: "ScrollView",
       TextInput: "TextInput",
       ActivityIndicator: "ActivityIndicator",
+      Platform: { OS: "ios" },
       StyleSheet: { create: value => value },
       FlatList: props =>
         React.createElement(
@@ -53,11 +56,15 @@ test("home switches community modes, searches, and opens existing detail routes"
     },
     "expo-router": { useRouter: () => ({ push }) },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "@callstack/liquid-glass": {
+      LiquidGlassView: "LiquidGlassView",
+      isLiquidGlassSupported: true,
+    },
+    "../../../assets/images/figma/rmicon.svg": "RandomMatchIcon",
     "../../hooks/useHomePreviews": { __esModule: true, default: () => previews },
     "./ErrandCarousel": { __esModule: true, default: "ErrandCarousel" },
     "./HomeHighlights": { __esModule: true, default: "HomeHighlights" },
     "../community/PostCard": { __esModule: true, default: "PostCard" },
-    "../ComingSoonScreen": { __esModule: true, default: "ComingSoonScreen" },
   });
   const HomeFeed = load("src/components/home/HomeFeed.js").default;
   const posts = [{ id: "10", title: "도서관 이야기", body: "안녕하세요", name: "친구" }];
@@ -79,9 +86,23 @@ test("home switches community modes, searches, and opens existing detail routes"
       tree = create(React.createElement(Home));
     });
     const root = tree.root;
+    const header = root
+      .findAllByType("View")
+      .find(view => view.props.pointerEvents === "box-none" && view.props.onLayout);
+    expect(header.props.style).toMatchObject({ position: "absolute", top: 0 });
+    expect(header.props.style.backgroundColor).toBeUndefined();
+    const matching = root.findByProps({ accessibilityLabel: "랜덤 매칭" });
+    expect(root.findAllByType("LiquidGlassView")).toHaveLength(1);
+    expect(matching.findAllByType("RandomMatchIcon")).toHaveLength(1);
+    await act(async () => matching.props.onPress());
+    expect(matching.props.accessibilityState.selected).toBe(true);
+    expect(root.findAllByType("RandomMatchIcon")).toHaveLength(2);
+    await act(async () => root.findByProps({ accessibilityLabel: "홈" }).props.onPress());
     expect(root.findByType("FlatList").props.data).toEqual([]);
     expect(root.findByType("ErrandCarousel").props.items.map(item => item.id)).toEqual(["1"]);
-    expect(root.findAllByProps({ accessibilityLabel: "진행중인 심부름, 3,000P, 진행중" })).toHaveLength(1);
+    expect(
+      root.findAllByProps({ accessibilityLabel: "진행중인 심부름, 3,000P, 진행중" })
+    ).toHaveLength(1);
     expect(
       root.findAllByProps({ accessibilityLabel: "지갑 찾아주세요, 도서관 · 찾는 중" })
     ).toHaveLength(1);
@@ -107,6 +128,10 @@ test("home switches community modes, searches, and opens existing detail routes"
     );
     expect(onCompose).toHaveBeenCalledTimes(1);
     await act(async () => root.findByProps({ accessibilityLabel: "홈 검색" }).props.onPress());
+    await act(async () => header.props.onLayout({ nativeEvent: { layout: { height: 140 } } }));
+    expect(root.findByType("FlatList").props.contentContainerStyle).toContainEqual({
+      paddingTop: 140,
+    });
     await act(async () =>
       root.findByProps({ accessibilityLabel: "홈 검색어" }).props.onChangeText("없는 글")
     );

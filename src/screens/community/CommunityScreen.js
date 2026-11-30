@@ -1,7 +1,5 @@
+import * as Linking from "expo-linking";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import BackIcon from "../../components/BackIcon";
-import { boardLayout } from "../../constants/theme/boardLayout";
-import HomeFeed from "../../components/home/HomeFeed";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -12,11 +10,14 @@ import {
   Text,
   View,
 } from "react-native";
+import BackIcon from "../../components/BackIcon";
 import { Action, BLUE, Icon, styles } from "../../components/community/CommunityUI";
-import * as Linking from "expo-linking";
 import detailStyles from "../../components/community/detailStyles";
 import PostDetail from "../../components/community/PostDetail";
 import PostEditor from "../../components/community/PostEditor";
+import HomeFeed from "../../components/home/HomeFeed";
+import { boardLayout } from "../../constants/theme/boardLayout";
+import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import { ROUTES } from "../../routes/routes";
 import {
   createPost,
@@ -26,7 +27,6 @@ import {
   updatePost,
 } from "../../services/api/community/communityApi";
 import { getAccessToken } from "../../services/session";
-import { useCurrentUser } from "../../providers/CurrentUserProvider";
 
 // Category 4 is the create API example; 1 and 2 are used by existing posts.
 const DEFAULT_CATEGORY_IDS = [4, 1, 2];
