@@ -1,3 +1,4 @@
+/* global test, expect, jest */
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -35,8 +36,9 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
       },
       "expo-router": {
         useRouter: () => ({ back: jest.fn() }),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
         useFocusEffect: callback =>
+          // The harness explicitly rerenders when focus changes.
+          // eslint-disable-next-line react-hooks/exhaustive-deps
           React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       },
       "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
@@ -55,11 +57,17 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
         getChatRoom: async () => room,
         ...api,
       },
+      "../../services/api/chat/chatRealtime": {
+        watchChatRooms: () => ({ setRooms() {}, close() {} }),
+      },
       ...(formMock
         ? { "./ChatManagementForm": { default: "ChatManagementForm", __esModule: true } }
         : {}),
     },
-    { setInterval: () => 1, clearInterval: () => {} }
+    {
+      setInterval: () => 1,
+      clearInterval: () => {},
+    }
   );
   const Screen = load(`src/screens/chat/${file}.js`).default;
   let tree;

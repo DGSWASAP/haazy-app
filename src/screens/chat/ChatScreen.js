@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../components/BackIcon";
+import { uuid } from "expo-modules-core";
 import { StatusBar } from "expo-status-bar";
 import { useRef, useState } from "react";
 import {
@@ -17,9 +18,11 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { ROUTES } from "../../routes/routes";
+import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 
 const BLUE = "#4BA5FF";
 const OTHER_BUBBLE = "rgba(231, 231, 231, 0.70)";
+const MESSAGE_VIEWABILITY = { viewAreaCoveragePercentThreshold: 50 };
 
 // A running dev client may predate these native modules. Do not crash the whole
 // chat screen; a rebuilt client transparently switches these fallbacks to native.
@@ -115,7 +118,9 @@ export default function ChatScreen({
   sendUnavailableReason = "메시지 전송은 준비 중입니다.",
   partnerAvatar = null,
   initialMessages: messages = [],
+  onViewableItemsChanged,
   onSendMessage,
+  canSendPhoto = true,
   isLoading = false,
   isSending = false,
   errorMessage = "",
@@ -132,13 +137,15 @@ export default function ChatScreen({
   const [attachment, setAttachment] = useState(null);
   const flatListRef = useRef(null);
   const sendPending = useRef(false);
+  const attempt = useRef(null);
   const [submitting, setSubmitting] = useState(false);
   const [sendError, setSendError] = useState("");
   const sending = isSending || submitting;
-  const visibleError = errorMessage || sendError;
+  const newestFirst = [...messages].reverse();
+  const latestReadMessage = newestFirst.find(message => message.from === "user" && message.isRead);
 
   async function pickPhoto() {
-    if (!onSendMessage || sending) return;
+    if (!onSendMessage || !canSendPhoto || sending) return;
     if (!ImagePicker) {
       Alert.alert("사진 첨부 준비 중", "사진 첨부 기능을 이용할 수 없습니다.");
       return;
@@ -170,18 +177,15 @@ export default function ChatScreen({
     sendPending.current = true;
     setSubmitting(true);
     setSendError("");
-    const newMessage = {
-      id: Date.now().toString(),
-      text,
-      from: "user",
-      createdAt: new Date().toISOString(),
-      attachment,
-    };
     try {
+      if (attempt.current?.text !== text || attempt.current?.attachment !== attachment)
+        attempt.current = { text, attachment, requestId: uuid.v4() };
+      const newMessage = attempt.current;
       if ((await onSendMessage(newMessage)) !== true) {
         setSendError("메시지를 보내지 못했습니다. 다시 시도해주세요.");
         return;
       }
+      attempt.current = null;
       setInput("");
       setAttachment(null);
       onMessageSent?.(newMessage);
@@ -213,22 +217,19 @@ export default function ChatScreen({
 
   function renderMessage({ item, index }) {
     const isMine = item.from === "user";
-    const reversed = [...messages].reverse();
     // inverted list에서는 앞 항목이 시간상 더 최신(화면상 아래) 메시지입니다.
-    const newerMessage = reversed[index - 1];
-    const olderMessage = reversed[index + 1];
-    const sameSender = message =>
-      item.from === "unknown"
-        ? Boolean(item.senderUsername) &&
-          message?.from === "unknown" &&
-          message.senderUsername === item.senderUsername
-        : message?.from === item.from;
+    const newerMessage = newestFirst[index - 1];
+    const olderMessage = newestFirst[index + 1];
+    const sameSender = message => {
+      if (isMine) return message?.from === "user";
+      if (item.senderId) return message?.senderId === item.senderId;
+      return Boolean(item.senderUsername) && message?.senderUsername === item.senderUsername;
+    };
     const connectsToNewer = sameSender(newerMessage);
     const connectsToOlder = sameSender(olderMessage);
     const showAvatar = !isMine && !connectsToNewer;
     const imageUrl = item.imageUrl || item.attachment?.uri;
-    const latestOwnMessage = [...messages].reverse().find(message => message.from === "user");
-    const showReadReceipt = isMine && !!item.readAt && item.id === latestOwnMessage?.id;
+    const showReadReceipt = item.id === latestReadMessage?.id;
     const connectedCornerStyle = isMine
       ? {
           borderTopRightRadius: connectsToOlder ? 6 : 22,
@@ -249,8 +250,8 @@ export default function ChatScreen({
       >
         {!isMine && <View style={styles.avatarSlot}>{showAvatar && renderAvatar(30)}</View>}
         <View style={styles.messageBody}>
-          {item.from === "unknown" && !connectsToOlder ? (
-            <Text style={styles.readReceipt}>발신자 정보 준비 중</Text>
+          {!isMine && !connectsToOlder ? (
+            <Text style={styles.readReceipt}>{item.senderNickname || "발신자 정보 없음"}</Text>
           ) : null}
           <View
             style={[
@@ -273,13 +274,19 @@ export default function ChatScreen({
   }
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.select({ ios: "padding", android: "height" })}
+      keyboardVerticalOffset={insets.top}
+    >
       <StatusBar style="dark" />
       <SafeAreaView edges={["bottom"]} style={styles.safeArea}>
         <MessageListSurface ref={blurTarget} style={styles.blurTarget}>
           <FlatList
             ref={flatListRef}
-            data={[...messages].reverse()}
+            data={newestFirst}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={MESSAGE_VIEWABILITY}
             keyExtractor={item => item.id.toString()}
             renderItem={renderMessage}
             inverted
@@ -331,15 +338,15 @@ export default function ChatScreen({
           </Pressable>
         </View>
 
-        {!!visibleError && (
+        {!!errorMessage && (
           <Pressable
-            accessibilityRole="button"
+            accessibilityRole={onRetry ? "button" : undefined}
             onPress={onRetry}
             disabled={!onRetry}
             style={[styles.errorBanner, { top: insets.top + 74 }]}
           >
             <Text accessibilityRole="alert" style={styles.errorText}>
-              {visibleError}
+              {errorMessage}
               {onRetry ? " 다시 시도" : ""}
             </Text>
           </Pressable>
@@ -350,73 +357,90 @@ export default function ChatScreen({
             {sendUnavailableReason}
           </Text>
         ) : null}
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}>
-          <View style={styles.composerWrap}>
-            <View style={styles.composer}>
-              <GlassBlur
-                intensity={72}
-                tint="light"
-                blurMethod="dimezisBlurView"
-                blurTarget={blurTarget}
-                pointerEvents="none"
-                style={StyleSheet.absoluteFill}
-              />
-              <View pointerEvents="none" style={styles.composerRim} />
-              {attachment && (
-                <View style={styles.attachmentPreview}>
-                  <Image source={{ uri: attachment.uri }} style={styles.attachmentImage} />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="첨부 사진 제거"
-                    onPress={() => setAttachment(null)}
-                    style={styles.removeAttachment}
-                  >
-                    <Ionicons name="close-circle" size={16} color="#555555" />
-                  </Pressable>
-                </View>
-              )}
-              <TextInput
-                autoFocus={Boolean(onSendMessage)}
-                editable={Boolean(onSendMessage) && !sending}
-                accessibilityLabel="메시지 입력"
-                style={styles.input}
-                value={input}
-                onChangeText={setInput}
-                placeholder={attachment ? "사진에 메시지 추가" : "메시지를 입력하세요"}
-                placeholderTextColor="#8F8F8F"
-                multiline
-                maxLength={2000}
-                textAlignVertical="center"
-              />
+        <View style={styles.composerWrap}>
+          {!!sendError && (
+            <View style={styles.sendFeedback}>
+              <Text accessibilityRole="alert" style={[styles.errorText, styles.sendError]}>
+                {sendError}
+              </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="사진 첨부"
+                accessibilityLabel="메시지 전송 다시 시도"
                 disabled={!onSendMessage || sending}
-                hitSlop={10}
-                onPress={pickPhoto}
-                style={styles.iconButton}
-              >
-                <Ionicons name="add-circle-outline" size={28} color="#929292" />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="메시지 보내기"
-                disabled={!onSendMessage || (!input.trim() && !attachment) || sending}
-                hitSlop={10}
+                accessibilityState={{ disabled: !onSendMessage || sending }}
                 onPress={handleSend}
-                style={styles.sendButton}
+                style={styles.retrySend}
               >
-                <Ionicons
-                  name={sending ? "time-outline" : "send-outline"}
-                  size={29}
-                  color={(input.trim() || attachment) && !sending ? "#0088FF" : "#A9A9A9"}
-                />
+                <Text style={styles.errorText}>다시 보내기</Text>
               </Pressable>
             </View>
+          )}
+          <View style={styles.composer}>
+            <GlassBlur
+              intensity={72}
+              tint="light"
+              blurMethod="dimezisBlurView"
+              blurTarget={blurTarget}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
+            <View pointerEvents="none" style={styles.composerRim} />
+            {attachment && (
+              <View style={styles.attachmentPreview}>
+                <Image source={{ uri: attachment.uri }} style={styles.attachmentImage} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="첨부 사진 제거"
+                  onPress={() => setAttachment(null)}
+                  style={styles.removeAttachment}
+                >
+                  <Ionicons name="close-circle" size={16} color="#555555" />
+                </Pressable>
+              </View>
+            )}
+            <TextInput
+              editable={Boolean(onSendMessage) && !sending}
+              accessibilityLabel="메시지 입력"
+              style={styles.input}
+              value={input}
+              onChangeText={value => {
+                setInput(value);
+                setSendError("");
+              }}
+              placeholder={attachment ? "사진에 메시지 추가" : "메시지를 입력하세요"}
+              placeholderTextColor="#8F8F8F"
+              multiline
+              maxLength={CHAT_MESSAGE_LIMIT}
+              textAlignVertical="center"
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="사진 첨부"
+              disabled={!onSendMessage || !canSendPhoto || sending}
+              hitSlop={10}
+              onPress={pickPhoto}
+              style={styles.iconButton}
+            >
+              <Ionicons name="add-circle-outline" size={28} color="#929292" />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="메시지 보내기"
+              disabled={!onSendMessage || (!input.trim() && !attachment) || sending}
+              hitSlop={10}
+              onPress={handleSend}
+              style={styles.sendButton}
+            >
+              <Ionicons
+                name={sending ? "time-outline" : "send-outline"}
+                size={29}
+                color={(input.trim() || attachment) && !sending ? "#0088FF" : "#A9A9A9"}
+              />
+            </Pressable>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </SafeAreaView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -462,6 +486,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF0F0",
   },
   errorText: { color: "#B42318", fontSize: 13 },
+  sendFeedback: { flexDirection: "row", alignItems: "center", gap: 12 },
+  sendError: { flex: 1 },
+  retrySend: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
   blurTarget: { flex: 1 },
   messageList: { flexGrow: 1, paddingHorizontal: 11, paddingTop: 0, paddingBottom: 10 },
   loadingText: { marginTop: 24, textAlign: "center", color: "#999999", fontSize: 14 },
