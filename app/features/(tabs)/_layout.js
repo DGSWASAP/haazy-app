@@ -3,13 +3,10 @@ import { Tabs } from "expo-router";
 import BottomMenuBar from "../../../src/components/BottomMenuBar";
 import SessionGate from "../../../src/components/SessionGate";
 
-export const unstable_settings = { initialRouteName: "home/Home" };
-
 export default function MainTabs() {
   return (
     <SessionGate>
       <Tabs
-        initialRouteName={unstable_settings.initialRouteName}
         backBehavior="history"
         tabBar={props => <BottomMenuBar {...props} />}
         screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: SEMANTIC.background } }}

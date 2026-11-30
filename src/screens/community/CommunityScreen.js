@@ -1,4 +1,4 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import BoardSwitch, { BoardSearchButton } from "../../components/BoardSwitch";
 import BackIcon from "../../components/BackIcon";
 import { boardLayout } from "../../constants/theme/boardLayout";
@@ -9,12 +9,15 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  Share,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { Action, BLUE, Icon, styles } from "../../components/community/CommunityUI";
 import PostCard from "../../components/community/PostCard";
+import * as Linking from "expo-linking";
+import detailStyles from "../../components/community/detailStyles";
 import PostDetail from "../../components/community/PostDetail";
 import PostEditor from "../../components/community/PostEditor";
 import { ROUTES } from "../../routes/routes";
@@ -38,6 +41,7 @@ export default function CommunityScreen() {
 
 function CommunityContent({ profile }) {
   const router = useRouter();
+  const navigation = useNavigation();
   const { postId } = useLocalSearchParams();
   const [token, setToken] = useState("");
   const [categoryId, setCategoryId] = useState(null);
@@ -54,6 +58,13 @@ function CommunityContent({ profile }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      navigation.setOptions({ tabBarStyle: screen === "feed" ? undefined : { display: "none" } });
+      return () => navigation.setOptions({ tabBarStyle: undefined });
+    }, [navigation, screen])
+  );
   const activeRequest = useRef(null);
   const mutation = useRef(false);
   const canManageSelected = Boolean(profile && selected && selected.authorId === profile.id);
@@ -84,6 +95,7 @@ function CommunityContent({ profile }) {
     activeRequest.current?.abort();
     setLoading(false);
     setConfirmDelete(false);
+    setMenuOpen(false);
     setError("");
     if (screen === "compose" && editingId) {
       setEditingId(null);
@@ -115,6 +127,7 @@ function CommunityContent({ profile }) {
     setError("");
     setNotice("");
     setConfirmDelete(false);
+    setMenuOpen(false);
     try {
       const accessToken = await getAccessToken();
       if (controller.signal.aborted) return;
@@ -194,6 +207,7 @@ function CommunityContent({ profile }) {
       setSelected(null);
       setScreen("feed");
       setConfirmDelete(false);
+      setMenuOpen(false);
       setNotice("게시글을 삭제했습니다.");
       if (postId) router.setParams({ postId: undefined });
     } catch (e) {
@@ -201,6 +215,19 @@ function CommunityContent({ profile }) {
     } finally {
       mutation.current = false;
       setBusy(false);
+    }
+  }
+  async function share() {
+    if (!selected) return;
+    try {
+      const url = Linking.createURL(ROUTES.HOME, { queryParams: { postId: selected.id } });
+      await Share.share(
+        Platform.OS === "ios"
+          ? { title: selected.title, url }
+          : { title: selected.title, message: url }
+      );
+    } catch (e) {
+      setError(e.message);
     }
   }
   const filtered = posts.filter(post =>
@@ -240,6 +267,33 @@ function CommunityContent({ profile }) {
             </View>
           )}
         </>
+      ) : screen === "detail" ? (
+        <View style={detailStyles.header}>
+          <Action
+            label="게시글 목록으로 돌아가기"
+            disabled={busy}
+            onPress={back}
+            style={detailStyles.glass}
+          >
+            <BackIcon />
+          </Action>
+          <View style={[detailStyles.glass, detailStyles.tools]}>
+            <Action label="커뮤니티 홈" disabled={busy} onPress={back}>
+              <Icon name="home-outline" size={25} color="#737373" />
+            </Action>
+            <Action label="게시글 공유" disabled={!selected || busy} onPress={share}>
+              <Icon name="share-outline" size={25} color="#737373" />
+            </Action>
+            <Action
+              label="게시글 더보기"
+              disabled={!selected || busy}
+              selected={menuOpen}
+              onPress={() => setMenuOpen(!menuOpen)}
+            >
+              <Icon name="ellipsis-vertical" size={23} color="#737373" />
+            </Action>
+          </View>
+        </View>
       ) : (
         <View style={styles.detailHeader}>
           <Action
@@ -374,6 +428,58 @@ function CommunityContent({ profile }) {
       ) : (
         selected && (
           <>
+            {menuOpen && (
+              <View style={detailStyles.menu}>
+                <Text style={detailStyles.meta}>{selected.category}</Text>
+                {canManageSelected && (
+                  <>
+                    {confirmDelete ? (
+                      <>
+                        <Text>이 게시글을 삭제할까요?</Text>
+                        <Action label="삭제 확인" disabled={busy} onPress={remove}>
+                          <Text style={{ color: "#B43C3C" }}>삭제</Text>
+                        </Action>
+                        <Action
+                          label="삭제 취소"
+                          disabled={busy}
+                          onPress={() => setConfirmDelete(false)}
+                        >
+                          <Text>취소</Text>
+                        </Action>
+                      </>
+                    ) : (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "flex-end",
+                          gap: 16,
+                        }}
+                      >
+                        <Action
+                          label="게시글 수정"
+                          disabled={busy}
+                          onPress={() => {
+                            setEditingId(selected.id);
+                            setTitle(selected.title);
+                            setBody(selected.body);
+                            setScreen("compose");
+                          }}
+                        >
+                          <Text style={styles.link}>수정</Text>
+                        </Action>
+                        <Action
+                          label="게시글 삭제"
+                          disabled={busy}
+                          onPress={() => setConfirmDelete(true)}
+                        >
+                          <Text style={{ color: "#B43C3C" }}>삭제</Text>
+                        </Action>
+                      </View>
+                    )}
+                  </>
+                )}
+              </View>
+            )}
             <PostDetail
               key={selected.id}
               post={selected}
@@ -383,53 +489,6 @@ function CommunityContent({ profile }) {
                 router.push({ pathname: ROUTES.PUBLIC_PROFILE, params: { userId: String(userId) } })
               }
             />
-            {canManageSelected && (
-              <View style={{ padding: 16, gap: 8 }}>
-                {confirmDelete ? (
-                  <>
-                    <Text>이 게시글을 삭제할까요?</Text>
-                    <Action label="삭제 확인" disabled={busy} onPress={remove}>
-                      <Text style={{ color: "#B43C3C" }}>삭제</Text>
-                    </Action>
-                    <Action
-                      label="삭제 취소"
-                      disabled={busy}
-                      onPress={() => setConfirmDelete(false)}
-                    >
-                      <Text>취소</Text>
-                    </Action>
-                  </>
-                ) : (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "flex-end",
-                      gap: 16,
-                    }}
-                  >
-                    <Action
-                      label="게시글 수정"
-                      disabled={busy}
-                      onPress={() => {
-                        setEditingId(selected.id);
-                        setTitle(selected.title);
-                        setBody(selected.body);
-                        setScreen("compose");
-                      }}
-                    >
-                      <Text style={styles.link}>수정</Text>
-                    </Action>
-                    <Action
-                      label="게시글 삭제"
-                      disabled={busy}
-                      onPress={() => setConfirmDelete(true)}
-                    >
-                      <Text style={{ color: "#B43C3C" }}>삭제</Text>
-                    </Action>
-                  </View>
-                )}
-              </View>
-            )}
           </>
         )
       )}

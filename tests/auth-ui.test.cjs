@@ -48,6 +48,7 @@ const verificationStore = evaluate("src/services/signupVerification.js");
 function screen(file, options = {}) {
   const navigations = [];
   const backHandlers = new Set();
+  const navigation = { setOptions() {} };
   let focused = true;
   const router = Object.fromEntries(
     ["back", "push", "replace", "dismissTo", "dismissAll"].map(method => [
@@ -101,9 +102,11 @@ function screen(file, options = {}) {
     if (name === "react/jsx-runtime") return require("react/jsx-runtime");
     if (name === "react-native") return native;
     if (name === "expo-image") return { Image: "Image" };
+    if (name === "expo-linking") return { createURL: path => path };
     if (name === "expo-router")
       return {
         useRouter: () => router,
+        useNavigation: () => navigation,
         useSegments: () => [],
         useLocalSearchParams: () => options.params || {},
         Redirect: mock("Redirect"),
