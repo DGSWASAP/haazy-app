@@ -103,7 +103,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
       edges={{ top: "off", right: "additive", bottom: "additive", left: "additive" }}
       style={styles.safeArea}
     >
-      <StatusBar style="dark" backgroundColor={SCREEN_BACKGROUND} translucent={false} />
+      <StatusBar style="dark" />
       <View style={styles.backdrop}>
         <View style={styles.content}>
           <View style={styles.toolbar}>
