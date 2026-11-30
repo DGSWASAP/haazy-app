@@ -207,6 +207,7 @@ async function sendRequest(
 ) {
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   const url = apiUrl(path, query);
+  const requestBody = body === undefined || isFormData ? body : JSON.stringify(body);
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -225,7 +226,7 @@ async function sendRequest(
         ...(authenticated ? { Authorization: `Bearer ${token}` } : {}),
         ...(body !== undefined && !isFormData ? { "Content-Type": "application/json" } : {}),
       },
-      ...(body !== undefined ? { body: isFormData ? body : JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: requestBody } : {}),
     });
     if (response.ok && responseType === "blob") return await response.blob();
     const text = await response.text();
@@ -265,7 +266,15 @@ async function sendRequest(
       : payload;
   } catch (error) {
     if (timedOut && !signal?.aborted)
-      throw new ApiError("요청 시간이 초과되었습니다. 다시 시도해주세요.", 0);
+      throw Object.assign(new ApiError("요청 시간이 초과되었습니다. 다시 시도해주세요.", 0), {
+        code: "REQUEST_TIMEOUT",
+      });
+    // Expo's native fetch prefixes transport errors, while the RN and web polyfills use TypeError.
+    const transportFailed = error?.name === "TypeError" || /^fetch failed:/.test(error?.message);
+    if (!controller.signal.aborted && transportFailed)
+      throw Object.assign(new ApiError("서버에 연결할 수 없습니다. 네트워크를 확인해주세요.", 0), {
+        code: "NETWORK_ERROR",
+      });
     throw error;
   } finally {
     clearTimeout(timeout);
