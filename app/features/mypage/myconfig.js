@@ -24,7 +24,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import HaazyWordmark from "../../../assets/images/wordmark.svg";
 
@@ -189,7 +188,7 @@ export default function MyConfig() {
     : "버전 정보 없음";
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader title="설정" />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
@@ -411,7 +410,7 @@ export default function MyConfig() {
           </Pressable>
         </Pressable>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 

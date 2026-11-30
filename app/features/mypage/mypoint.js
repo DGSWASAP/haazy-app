@@ -16,7 +16,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 const FILTERS = [
   { id: "all", label: "전체" },
@@ -180,7 +179,7 @@ export default function MyPoint() {
   });
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader title="포인트 내역" />
 
       <FlatList
@@ -440,7 +439,7 @@ export default function MyPoint() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
