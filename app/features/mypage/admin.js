@@ -20,7 +20,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 const GRADES = ["BRONZE", "SILVER", "GOLD", "VIP", "ADMIN"];
 
@@ -336,7 +335,7 @@ export default function AdminScreen() {
     return <Text>관리자 권한이 필요합니다.</Text>;
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader
         title="회원 관리 (Admin)"
         rightAction={
@@ -752,7 +751,7 @@ export default function AdminScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 

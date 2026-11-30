@@ -10,7 +10,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import SubPageHeader from "../../../src/components/mypage/SubPageHeader";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
@@ -48,7 +47,7 @@ function SupportPage() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(null);
   return (
-    <SafeAreaView edges={["top"]} style={styles.screen}>
+    <View style={styles.screen}>
       <SubPageHeader title="신고·문의 처리" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {selected == null && (
@@ -97,7 +96,7 @@ function SupportPage() {
           onPage={setPage}
         />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

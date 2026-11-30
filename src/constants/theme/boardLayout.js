@@ -11,7 +11,6 @@ export const boardLayout = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 24,
-    paddingTop: 18,
     paddingBottom: 16,
     flexDirection: "row",
     alignItems: "center",

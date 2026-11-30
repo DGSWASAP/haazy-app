@@ -17,7 +17,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function ProfileEdit() {
   const { profile, saveProfile } = useCurrentUser();
@@ -111,7 +110,7 @@ function ProfileForm({ profile, saveProfile }) {
   };
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader title="프로필 수정" />
 
       <KeyboardAvoidingView
@@ -222,7 +221,7 @@ function ProfileForm({ profile, saveProfile }) {
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 

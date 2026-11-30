@@ -36,6 +36,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      {/* Route screens start below the status bar and notch. */}
       <SafeAreaView style={{ flex: 1, backgroundColor: SEMANTIC.background }}>
         <StatusBar style="dark" />
         <CurrentUserProvider>

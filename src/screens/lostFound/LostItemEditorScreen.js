@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import PhotoPostDraft from "../../components/PhotoPostDraft";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
 import { FormField } from "../../components/auth/FormField";
@@ -144,7 +143,7 @@ export default function LostItemEditorScreen() {
   };
   const disabled = loading || saving || locked;
   return (
-    <SafeAreaView edges={["top"]} style={styles.screen}>
+    <View style={styles.screen}>
       <SubPageHeader
         title={id ? "게시글 수정" : "분실물·습득물 등록"}
         onBack={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOST_FOUND))}
@@ -266,6 +265,6 @@ export default function LostItemEditorScreen() {
           disabled={loading || locked || !categories.length}
         />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

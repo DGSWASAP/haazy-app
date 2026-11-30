@@ -46,7 +46,7 @@ export default function ConversationInfoScreen({ conversationId }) {
   const initial = conversationName[0];
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.safeArea}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
@@ -113,7 +113,7 @@ const styles = StyleSheet.create({
   },
   backButton: { width: 36, height: 40, alignItems: "center", justifyContent: "center" },
   headerTitle: { color: "#111111", fontSize: 17, fontWeight: "700" },
-  profile: { alignItems: "center", paddingTop: 42, paddingBottom: 38 },
+  profile: { alignItems: "center", paddingTop: 12, paddingBottom: 38 },
   avatar: { width: 96, height: 96, borderRadius: 48, marginBottom: 16, backgroundColor: "#D1D1D6" },
   avatarFallback: { alignItems: "center", justifyContent: "center" },
   initial: { color: "#FFFFFF", fontSize: 36, fontWeight: "700" },

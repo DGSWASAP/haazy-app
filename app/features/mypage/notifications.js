@@ -27,7 +27,6 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 const GLOBAL_PREF_LABELS = [
   ["pushEnabled", "전체 푸시 알림"],
@@ -157,7 +156,7 @@ export default function NotificationsScreen() {
   };
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader title="알림 설정" />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {errorMessage ? (
@@ -323,7 +322,7 @@ export default function NotificationsScreen() {
           ) : null}
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
