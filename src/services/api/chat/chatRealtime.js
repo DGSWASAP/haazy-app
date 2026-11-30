@@ -2,7 +2,7 @@ import { Client, ReconnectionTimeMode } from "@stomp/stompjs";
 import { Platform } from "react-native";
 import { apiUrl, getValidAccessToken } from "../api";
 import { subscribeSession } from "../../session";
-import { toMessage } from "./chatApi";
+import { parseChatJson, toMessage } from "./chatApi";
 
 export function watchChatRooms({ onUpdate, onReady, onUnavailable }) {
   const subscriptions = new Map();
@@ -72,7 +72,7 @@ export function watchChatRooms({ onUpdate, onReady, onUnavailable }) {
         if (closed || !roomIds.includes(id)) return;
         let message;
         try {
-          message = toMessage(JSON.parse(frame.body), id);
+          message = toMessage(parseChatJson(frame.body), id);
         } catch {
           return;
         }
@@ -82,7 +82,7 @@ export function watchChatRooms({ onUpdate, onReady, onUnavailable }) {
         if (closed || !roomIds.includes(id)) return;
         let receipt;
         try {
-          receipt = JSON.parse(frame.body);
+          receipt = parseChatJson(frame.body);
         } catch {
           return;
         }
