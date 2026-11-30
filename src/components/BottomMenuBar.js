@@ -1,4 +1,3 @@
-import { SEMANTIC } from "../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
@@ -63,7 +62,10 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
   );
 
   return (
-    <View style={styles.container}>
+    <View
+      pointerEvents="box-none"
+      style={[styles.container, currentRoute === "home/Home" && styles.overlay]}
+    >
       <View style={styles.bar}>
         {visibleRoutes
           .filter(route => descriptors[route.key]?.options?.href !== null)
@@ -124,11 +126,17 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: SEMANTIC.background,
+    backgroundColor: "transparent",
     paddingHorizontal: 20,
     paddingTop: 4,
     paddingBottom: Platform.OS === "ios" ? 14 : 12,
     alignItems: "center",
+  },
+  overlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   bar: {
     width: "100%",
@@ -139,7 +147,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 8,
-    backgroundColor: "rgba(110, 115, 125, 0.48)",
+    backgroundColor: "rgba(255, 255, 255, 0.72)",
     borderWidth: 1.5,
     borderColor: "rgba(255, 255, 255, 0.65)",
     shadowColor: "#000000",
@@ -169,7 +177,7 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   activeIndicator: {
-    backgroundColor: "rgba(255, 255, 255, 0.28)",
+    backgroundColor: "rgba(110, 115, 125, 0.12)",
     borderRadius: 27,
   },
   avatarCircle: {
