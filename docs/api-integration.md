@@ -77,7 +77,7 @@ AI API 설명은 `postType/context`를 multipart로 보낸다고 하지만 OpenA
 
 ### 채팅
 
-채팅방 목록·상세·생성·초대는 기존 REST 경로를 사용한다. 방 목록에는 서버의 최신 메시지와 안 읽음 여부를 표시한다. 대화 화면은 전경에서 `GET /api/chat/rooms/{id}/messages/sync`를 마지막 커서부터 조회하고 ID로 중복을 제거한다. `PUT /api/chat/rooms/{id}/read`로 읽음 위치를 갱신하며, 본인 메시지는 서버 발신자 ID와 내 프로필 ID를 비교해 구분한다.
+채팅방 목록·상세·생성·초대는 기존 REST 경로를 사용한다. 방 목록에는 서버의 최신 메시지와 안 읽음 여부를 표시한다. 대화 화면은 전경에서 `GET /api/chat/rooms/{id}/messages/sync`를 마지막 커서부터 조회하고 ID로 중복을 제거한다. 현재 화면에서 확인한 상대 메시지까지 REST 동기화가 끝나면 `PUT /api/chat/rooms/{id}/read`로 읽음 위치를 갱신한다. 본인 메시지는 서버 발신자 ID와 내 프로필 ID를 비교해 구분한다.
 
 문자는 `POST /api/chat/rooms/{id}/messages`에 `content`와 `requestId`를 보내고 서버 응답을 화면에 반영한다. 같은 초안의 재시도에는 요청 UUID를 재사용한다. 활성 채팅 화면은 `/ws`에서 STOMP CONNECT의 Bearer JWT로 인증하고 `/topic/chat.{id}`와 `/topic/chat.{id}.reads`를 구독한다. 목록과 대화방은 전경에서 10초마다 REST로 새 초대와 누락 메시지를 확인한다. 재연결 시에는 마지막 REST 커서부터 새 메시지를 가져오고 캐시한 사진 메시지의 최신 삭제 상태를 `/messages/lookup`으로 확인한다. [서버 채팅 계약](https://github.com/DGSWASAP/haazy-server/blob/HEAD/docs/chat-sync.md)
 

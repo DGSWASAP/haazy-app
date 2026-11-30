@@ -100,7 +100,7 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
     expect(props.conversationName).toBe("서버 채팅방");
     expect(props.initialMessages).toEqual([{ ...messages[0], isRead: false }]);
     expect(props.onSendMessage).toEqual(expect.any(Function));
-    expect(markChatRead).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal));
+    expect(markChatRead).not.toHaveBeenCalled();
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
