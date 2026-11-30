@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { ROUTES } from "@routes/routes";
 import {
   listMyErrands,
@@ -369,7 +369,7 @@ export default function MyErrand() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
   },
   tabBarWrap: {
     paddingHorizontal: 20,

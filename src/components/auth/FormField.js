@@ -4,7 +4,6 @@ import { StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-nativ
 import { LAYOUT } from "../../constants/layout/layout";
 import { Colors, SEMANTIC } from "../../constants/theme/color";
 import { FONT_SIZE } from "../../constants/theme/typography";
-import { useColorScheme } from "../../hooks/useColorScheme";
 
 /**
  * 라벨 + 텍스트 입력 + 인라인 에러 메시지를 한 줄로 묶은 폼 필드 컴포넌트.
@@ -37,8 +36,7 @@ export function FormField({
   editable = true,
   ...restProps
 }) {
-  const scheme = useColorScheme() ?? "light";
-  const palette = Colors[scheme];
+  const palette = Colors.light;
 
   const [visible, setVisible] = useState(false);
 

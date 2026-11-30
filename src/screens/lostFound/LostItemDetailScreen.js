@@ -15,11 +15,10 @@ import {
   uploadLostPhoto,
 } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
-import { useLostStyles } from "./styles";
+import { styles } from "./styles";
 import LostItemPhotos from "./LostItemPhotos";
 
 export default function LostItemDetailScreen() {
-  const styles = useLostStyles();
   const { id } = useLocalSearchParams(),
     router = useRouter(),
     { profile } = useCurrentUser();

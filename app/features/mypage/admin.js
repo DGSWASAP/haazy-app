@@ -1,3 +1,4 @@
+import { SEMANTIC } from "@constants/theme/color";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { Ionicons } from "@expo/vector-icons";
 import { createUser, deleteUser, getUser, updateUser } from "@services/api/admin/adminApi";
@@ -758,7 +759,7 @@ export default function AdminScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
   },
   keyboardContainer: {
     flex: 1,

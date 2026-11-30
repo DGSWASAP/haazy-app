@@ -19,7 +19,6 @@ import { FormField } from "../../components/auth/FormField";
 import { styles } from "../../components/auth/styles";
 import { REGEX } from "../../constants/regex";
 import { Colors, SEMANTIC } from "../../constants/theme/color";
-import { useColorScheme } from "../../hooks/useColorScheme";
 import { ROUTES } from "../../routes/routes";
 import { confirmEmailVerification, sendEmailVerification } from "../../services/api/auth/auth";
 import {
@@ -39,8 +38,7 @@ const VERIFICATION_CODE_REGEX = REGEX.VERIFICATION_CODE;
  */
 export default function EmailVerification() {
   const router = useRouter();
-  const scheme = useColorScheme() ?? "light";
-  const palette = Colors[scheme];
+  const palette = Colors.light;
 
   const [email, setEmail] = useState("");
   const [verificationCode, setVerificationCode] = useState("");

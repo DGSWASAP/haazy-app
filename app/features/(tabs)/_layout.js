@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../../src/constants/theme/color";
 import { Tabs } from "expo-router";
 import BottomMenuBar from "../../../src/components/BottomMenuBar";
 import SessionGate from "../../../src/components/SessionGate";
@@ -11,7 +12,7 @@ export default function MainTabs() {
         initialRouteName={unstable_settings.initialRouteName}
         backBehavior="history"
         tabBar={props => <BottomMenuBar {...props} />}
-        screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: "#F8F8F8" } }}
+        screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: SEMANTIC.background } }}
       >
         <Tabs.Screen name="errands" options={{ title: "대신해요" }} />
         <Tabs.Screen name="errands-write" />

@@ -6,11 +6,10 @@ import { uuid } from "expo-modules-core";
 import { Image, Platform, Text, View } from "react-native";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { getLostPhoto } from "../../services/api/lostFound/lostFoundApi";
-import { useLostStyles } from "./styles";
+import { styles } from "./styles";
 const PICKER_CONTEXT = "haazy.lostPhotoPicker";
 
 function LostPhoto({ itemId, photo, index }) {
-  const styles = useLostStyles();
   const [uri, setUri] = useState(null),
     [error, setError] = useState("");
   const pending = useRef(null);
@@ -71,7 +70,6 @@ function LostPhoto({ itemId, photo, index }) {
 }
 
 export default function LostItemPhotos({ item, editable, busy, onUpload, onDelete }) {
-  const styles = useLostStyles();
   const [selection, setSelection] = useState(null),
     [working, setWorking] = useState(false),
     [deleting, setDeleting] = useState(null),
