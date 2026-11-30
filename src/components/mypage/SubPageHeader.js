@@ -12,6 +12,7 @@ export default function SubPageHeader({
   rightAction,
   large = false,
   branded = false,
+  palette,
 }) {
   const router = useRouter();
 
@@ -26,7 +27,14 @@ export default function SubPageHeader({
   };
 
   return (
-    <View style={[styles.header, large && styles.largeHeader, branded && styles.brandHeader]}>
+    <View
+      style={[
+        styles.header,
+        large && styles.largeHeader,
+        branded && styles.brandHeader,
+        palette && { backgroundColor: palette.background },
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="뒤로 가기"
@@ -49,7 +57,7 @@ export default function SubPageHeader({
             />
           </View>
         ) : (
-          <BackIcon />
+          <BackIcon color={palette?.textPrimary} />
         )}
       </Pressable>
       {branded ? (
@@ -64,7 +72,11 @@ export default function SubPageHeader({
       ) : (
         <Text
           accessibilityRole="header"
-          style={[styles.title, large && styles.largeTitle]}
+          style={[
+            styles.title,
+            large && styles.largeTitle,
+            palette && { color: palette.textPrimary },
+          ]}
           numberOfLines={1}
         >
           {title}

@@ -15,7 +15,7 @@ import {
   updateLostItem,
 } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
-import { styles } from "./styles";
+import { useLostTheme } from "./styles";
 
 const emptyDraft = () => ({
   type: "LOST",
@@ -29,6 +29,7 @@ const emptyDraft = () => ({
 });
 
 export default function LostItemEditorScreen() {
+  const { palette, styles } = useLostTheme();
   const { id } = useLocalSearchParams();
   const router = useRouter(),
     { profile } = useCurrentUser();
@@ -145,6 +146,7 @@ export default function LostItemEditorScreen() {
   return (
     <View style={styles.screen}>
       <SubPageHeader
+        palette={palette}
         title={id ? "게시글 수정" : "분실물·습득물 등록"}
         onBack={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOST_FOUND))}
       />
@@ -209,6 +211,7 @@ export default function LostItemEditorScreen() {
           />
         ) : null}
         <FormField
+          palette={palette}
           label="제목"
           accessibilityLabel="제목"
           value={draft.title}
@@ -217,6 +220,7 @@ export default function LostItemEditorScreen() {
           maxLength={100}
         />
         <FormField
+          palette={palette}
           label="설명"
           accessibilityLabel="설명"
           value={draft.content}
@@ -225,6 +229,7 @@ export default function LostItemEditorScreen() {
           multiline
         />
         <FormField
+          palette={palette}
           label="장소"
           accessibilityLabel="장소"
           value={draft.location}
@@ -233,6 +238,7 @@ export default function LostItemEditorScreen() {
           maxLength={255}
         />
         <FormField
+          palette={palette}
           label="날짜 (YYYY-MM-DD)"
           accessibilityLabel="날짜"
           value={draft.occurredDate}
@@ -242,6 +248,7 @@ export default function LostItemEditorScreen() {
           placeholder="2026-11-07"
         />
         <FormField
+          palette={palette}
           label="시간 (선택)"
           accessibilityLabel="시간"
           value={draft.occurredTime}
@@ -250,6 +257,7 @@ export default function LostItemEditorScreen() {
           placeholder="15:30"
         />
         <FormField
+          palette={palette}
           label="특징 (선택)"
           accessibilityLabel="특징"
           value={draft.characteristics}
