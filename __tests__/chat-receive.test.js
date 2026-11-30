@@ -1,3 +1,4 @@
+/* global test, expect, jest */
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -18,14 +19,24 @@ const room = id => ({
   unread: null,
   avatar: null,
   lastMessage: null,
+  lastReadMessageId: "0",
+  members: [],
 });
 
-async function mount(file, api = {}, props = {}, params = { conversationId: "15" }) {
+async function mount(
+  file,
+  api = {},
+  props = {},
+  params = { conversationId: "15" },
+  platform = "ios"
+) {
+  const makeUuid = jest.fn(() => "83ced5c2-1136-4638-9e07-fc72d3efc89f");
   let focused = true,
     currentParams = params,
     nextTimer = 0;
   const intervals = new Map(),
     appListeners = new Set();
+  const sockets = [];
   const router = { push: jest.fn(), back: jest.fn() };
   const load = createLoader(
     {
@@ -58,7 +69,7 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
               : props.ListEmptyComponent
           ),
         StyleSheet: { create: styles => styles },
-        Platform: { OS: "ios", select: values => values.ios || values.default },
+        Platform: { OS: platform, select: values => values[platform] || values.default },
         AppState: {
           currentState: "active",
           addEventListener: (_, listener) => {
@@ -72,24 +83,40 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
         SafeAreaView: "SafeAreaView",
         useSafeAreaInsets: () => ({ top: 24, bottom: 0 }),
       },
+      "expo-modules-core": { uuid: { v4: makeUuid } },
+      "../../providers/CurrentUserProvider": {
+        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
+      },
       "expo-status-bar": { StatusBar: "StatusBar" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "expo-router": {
         useRouter: () => router,
         useLocalSearchParams: () => currentParams,
-        // The harness explicitly rerenders when focus changes.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
         useFocusEffect: callback =>
+          // The harness explicitly rerenders when focus changes.
+          // eslint-disable-next-line react-hooks/exhaustive-deps
           React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       },
       "../../services/api/chat/chatApi": {
         getChatApiConfigError: () => null,
-        CHAT_SEND_UNAVAILABLE_REASON: "메시지 전송은 준비 중입니다.",
+        CHAT_MESSAGE_LIMIT: 1000,
+        CHAT_LOOKUP_LIMIT: 100,
+        CHAT_REFRESH_INTERVAL_MS: 10000,
+        compareChatIds: (left, right) => Number(left) - Number(right),
+        markChatRead: async () => {},
+        lookupChatMessages: async () => [],
         ...api,
       },
       "../../components/LiquidGlass": {
         default: ({ children }) => React.createElement("Glass", null, children),
         __esModule: true,
+      },
+      "../../services/api/chat/chatRealtime": {
+        watchChatRooms(options) {
+          const socket = { ...options, setRooms: jest.fn(), close: jest.fn() };
+          sockets.push(socket);
+          return socket;
+        },
       },
       "expo-blur": {},
       "expo-image-picker": {},
@@ -112,7 +139,9 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
   });
   return {
     tree,
+    makeUuid,
     intervals,
+    sockets,
     router,
     async tick() {
       await act(async () => Promise.all([...intervals.values()].map(callback => callback())));
@@ -132,6 +161,14 @@ async function mount(file, api = {}, props = {}, params = { conversationId: "15"
       await act(async () => tree.unmount());
     },
   };
+}
+
+async function showMessages(harness, ...ids) {
+  const list = harness.tree.root.findByType("FlatList").props;
+  const viewableItems = list.data
+    .filter(item => ids.includes(item.id))
+    .map(item => ({ item, isViewable: true }));
+  await act(async () => list.onViewableItemsChanged({ viewableItems }));
 }
 
 test("chat_list_search_and_show_all_keep_server_data_and_open_selected_room", async () => {
@@ -253,7 +290,7 @@ test("conversation_row_only_marks_server_confirmed_unread_messages", async () =>
   }
 });
 
-test("authoritative_room_list_removes_missing_rooms_and_polling_stops_offscreen", async () => {
+test("room events refresh the authoritative list and the socket closes offscreen", async () => {
   let response = [room(15), room(16)];
   const fetchConversations = jest.fn(async () => response);
   const h = await mount("src/screens/chat/ConversationListScreen.js", { fetchConversations });
@@ -263,16 +300,19 @@ test("authoritative_room_list_removes_missing_rooms_and_polling_stops_offscreen"
       "16",
     ]);
     response = [room(16)];
-    await h.tick();
+    expect(h.sockets[0].setRooms).toHaveBeenLastCalledWith(["15", "16"]);
+    expect(h.intervals.size).toBe(1);
+    await act(async () => h.sockets[0].onUpdate("16"));
     expect(h.tree.root.findByType("FlatList").props.data.map(item => item.id)).toEqual(["16"]);
     await h.state("background");
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
     expect(h.intervals.size).toBe(0);
     await h.state("active");
-    expect(h.intervals.size).toBe(1);
+    expect(h.sockets).toHaveLength(2);
     await h.focus(false);
-    expect(h.intervals.size).toBe(0);
+    expect(h.sockets[1].close).toHaveBeenCalledTimes(1);
     const calls = fetchConversations.mock.calls.length;
-    await h.tick();
+    await act(async () => h.sockets[1].onUpdate("16"));
     expect(fetchConversations).toHaveBeenCalledTimes(calls);
   } finally {
     await h.dispose();
@@ -281,14 +321,18 @@ test("authoritative_room_list_removes_missing_rooms_and_polling_stops_offscreen"
 
 test("a_rooms_late_messages_cannot_replace_another_rooms_history", async () => {
   const first = pending();
-  const fetchChatMessages = jest.fn(({ conversationId }) =>
+  const syncChatMessages = jest.fn(({ conversationId }) =>
     conversationId === "15"
       ? first.promise
-      : Promise.resolve([{ id: "42", text: "두 번째 방", from: "unknown" }])
+      : Promise.resolve({
+          messages: [{ id: "42", text: "두 번째 방", from: "unknown" }],
+          nextCursor: "42",
+          hasMore: false,
+        })
   );
   const h = await mount("src/screens/chat/ChatRoomScreen.js", {
     getChatRoom: async id => room(id),
-    fetchChatMessages,
+    syncChatMessages,
   });
   try {
     await h.params({ conversationId: "16" });
@@ -368,6 +412,9 @@ test("failed_send_preserves_exact_draft_and_duplicate_presses_do_not_send_twice"
     );
     expect(h.tree.root.findByType("FlatList").props.data).toEqual([]);
     expect(sent).not.toHaveBeenCalled();
+    await act(async () => button.props.onPress());
+    expect(send.mock.calls[1][0].requestId).toBe(send.mock.calls[0][0].requestId);
+    expect(h.makeUuid).toHaveBeenCalledTimes(1);
     expect(
       h.tree.root.findAllByType("Text").some(node => node.props.accessibilityRole === "alert")
     ).toBe(true);
@@ -377,17 +424,58 @@ test("failed_send_preserves_exact_draft_and_duplicate_presses_do_not_send_twice"
   }
 });
 
+test("send failure stays visible during reconnect and its retry resends the same draft", async () => {
+  const serverError = new Error("메시지 전송이 지연됐습니다.");
+  const sent = { id: "42", text: "전송할 메시지", senderId: "8" };
+  const createChatMessage = jest
+    .fn()
+    .mockRejectedValueOnce(serverError)
+    .mockResolvedValueOnce(sent);
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages: async ({ afterId }) => ({
+      messages: [],
+      nextCursor: afterId,
+      hasMore: false,
+    }),
+    createChatMessage,
+  });
+  const input = () => h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
+  try {
+    await act(async () => h.sockets[0].onUnavailable());
+    await act(async () => input().props.onChangeText(sent.text));
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "메시지 보내기" }).props.onPress()
+    );
+
+    const alerts = () =>
+      h.tree.root.findAllByType("Text").filter(node => node.props.accessibilityRole === "alert");
+    expect(alerts().map(node => node.props.children)).toContain(serverError.message);
+    expect(input().props.value).toBe(sent.text);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "메시지 전송 다시 시도" }).props.onPress()
+    );
+    expect(createChatMessage).toHaveBeenCalledTimes(2);
+    expect(createChatMessage.mock.calls[1][0]).toEqual(createChatMessage.mock.calls[0][0]);
+    expect(input().props.value).toBe("");
+    expect(alerts().map(node => node.props.children)).not.toContain(serverError.message);
+    expect(h.tree.root.findByType("FlatList").props.data[0].text).toBe(sent.text);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("invalid_room_route_does_not_poll_or_read_an_arbitrary_room", async () => {
-  const fetchChatMessages = jest.fn(),
+  const syncChatMessages = jest.fn(),
     getChatRoom = jest.fn();
   const h = await mount(
     "src/screens/chat/ChatRoomScreen.js",
-    { getChatRoom, fetchChatMessages },
+    { getChatRoom, syncChatMessages },
     {},
     { conversationId: ["15", "16"] }
   );
   try {
-    expect(fetchChatMessages).not.toHaveBeenCalled();
+    expect(syncChatMessages).not.toHaveBeenCalled();
     expect(getChatRoom).not.toHaveBeenCalled();
     expect(h.intervals.size).toBe(0);
   } finally {
@@ -395,28 +483,283 @@ test("invalid_room_route_does_not_poll_or_read_an_arbitrary_room", async () => {
   }
 });
 
-test("failed_room_batch_aborts_its_outstanding_sibling_before_releasing_the_handle", async () => {
-  const messages = pending();
-  let signal;
+test("room_failure_does_not_sync_messages_before_membership_is_confirmed", async () => {
+  const syncChatMessages = jest.fn();
   const h = await mount("src/screens/chat/ChatRoomScreen.js", {
     getChatRoom: async () => {
       throw new Error("방 정보 오류");
     },
-    fetchChatMessages: options => {
-      signal = options.signal;
-      return messages.promise;
-    },
+    syncChatMessages,
   });
   try {
     await h.focus(false);
-    expect(signal.aborted).toBe(true);
+    expect(syncChatMessages).not.toHaveBeenCalled();
     expect(
       h.tree.root
         .findAllByType("Text")
         .some(node => node.props.children === "메시지를 불러오는 중...")
     ).toBe(false);
   } finally {
-    messages.resolve([]);
+    await h.dispose();
+  }
+});
+
+test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_messages", async () => {
+  const first = { id: "42", text: "받은 메시지", senderId: "9", senderNickname: "친구" };
+  const sent = { id: "43", text: "보낸 메시지", senderId: "8" };
+  let stored = false;
+  const syncChatMessages = jest.fn(async ({ afterId }) => {
+    if (afterId === "0") return { messages: [first], nextCursor: "42", hasMore: true };
+    if (afterId === "42" && stored) return { messages: [sent], nextCursor: "43", hasMore: false };
+    return { messages: [], nextCursor: afterId, hasMore: false };
+  });
+  let members = [{ id: 9, lastReadMessageId: 0 }];
+  const markChatRead = jest.fn(async () => {});
+  const createChatMessage = jest.fn(async () => {
+    stored = true;
+    return sent;
+  });
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => ({ ...room(15), members }),
+    syncChatMessages,
+    markChatRead,
+    createChatMessage,
+  });
+  try {
+    expect(syncChatMessages.mock.calls.map(([request]) => request.afterId)).toEqual(["0", "42"]);
+    expect(markChatRead).not.toHaveBeenCalled();
+    await showMessages(h, "42");
+    expect(markChatRead).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal));
+    const input = h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
+    await act(async () => input.props.onChangeText(sent.text));
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "메시지 보내기" }).props.onPress()
+    );
+    expect(createChatMessage).toHaveBeenCalledWith({
+      conversationId: "15",
+      content: sent.text,
+      requestId: h.makeUuid.mock.results[0].value,
+      signal: expect.any(AbortSignal),
+    });
+    expect(input.props.value).toBe("");
+    const messageList = () => h.tree.root.findByType("FlatList").props.data;
+    expect(messageList().map(({ id, from }) => [id, from])).toEqual([
+      ["43", "user"],
+      ["42", "other"],
+    ]);
+    members = [{ id: 9, lastReadMessageId: 43 }];
+    expect(h.sockets[0].setRooms).toHaveBeenLastCalledWith(["15"]);
+    expect(h.intervals.size).toBe(1);
+    await act(async () => h.sockets[0].onReady());
+    await showMessages(h, "43");
+    expect(messageList().map(message => message.id)).toEqual(["43", "42"]);
+    expect(messageList()[0].isRead).toBe(true);
+    expect(markChatRead).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test.each(["ios", "android"])(
+  "keyboard avoidance contains the list and composer on %s",
+  async platform => {
+    const h = await mount("src/screens/chat/ChatScreen.js", {}, {}, {}, platform);
+    try {
+      const container = h.tree.root.findByType("KeyboardAvoidingView");
+      expect(container.props.style.flex).toBe(1);
+      expect(container.props.behavior).toBe(platform === "ios" ? "padding" : "height");
+      expect(container.props.keyboardVerticalOffset).toBe(24);
+      expect(container.findByType("FlatList")).toBeDefined();
+      expect(container.findByProps({ accessibilityLabel: "메시지 입력" })).toBeDefined();
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
+test("live messages display immediately and do not advance the REST catch-up cursor", async () => {
+  const inFlight = pending();
+  const markChatRead = jest.fn(async () => {});
+  const syncChatMessages = jest.fn(async ({ afterId }) => ({
+    messages: [],
+    nextCursor: afterId,
+    hasMore: false,
+  }));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages,
+    markChatRead,
+  });
+  try {
+    const latest = { id: "43", text: "실시간", senderId: "9", revision: 1 };
+    syncChatMessages.mockReturnValueOnce(inFlight.promise);
+    await act(async () => {
+      void h.sockets[0].onUpdate("15", latest);
+    });
+    expect(h.tree.root.findByType("FlatList").props.data[0].text).toBe("실시간");
+    await showMessages(h, "43");
+    expect(markChatRead).not.toHaveBeenCalled();
+    syncChatMessages.mockResolvedValueOnce({
+      messages: [
+        { id: "42", text: "누락분", senderId: "9", revision: 0 },
+        { ...latest, text: "이전 상태", revision: 0 },
+      ],
+      nextCursor: "43",
+      hasMore: false,
+    });
+    await act(async () => h.sockets[0].onReady());
+    await act(async () => inFlight.resolve({ messages: [], nextCursor: "0", hasMore: false }));
+    expect(syncChatMessages).toHaveBeenCalledTimes(3);
+    expect(syncChatMessages.mock.lastCall[0].afterId).toBe("0");
+    expect(markChatRead).toHaveBeenCalledWith("15", "43", expect.any(AbortSignal));
+    expect(h.tree.root.findByType("FlatList").props.data.map(message => message.text)).toEqual([
+      "실시간",
+      "누락분",
+    ]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("foreground refresh discovers new rooms without socket events", async () => {
+  const fetchConversations = jest.fn(async () => []);
+  const h = await mount("src/screens/chat/ConversationListScreen.js", { fetchConversations });
+  try {
+    fetchConversations.mockResolvedValue([room(15)]);
+    await h.tick();
+    expect(h.tree.root.findByType("FlatList").props.data).toEqual([room(15)]);
+    expect(h.sockets[0].setRooms).toHaveBeenLastCalledWith(["15"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("foreground sync receives missing messages and reconciles photo revisions on reconnection", async () => {
+  const photo = { id: "41", kind: "PHOTO", revision: 0, text: "사진", senderId: "9" };
+  const incoming = { id: "42", text: "연결이 끊긴 동안 받은 메시지", senderId: "9" };
+  const lookupChatMessages = jest.fn(async () => [{ ...photo, revision: 1, text: "삭제된 사진" }]);
+  const syncChatMessages = jest.fn(async ({ afterId }) =>
+    afterId === "0"
+      ? { messages: [photo], nextCursor: "41", hasMore: false }
+      : { messages: [], nextCursor: afterId, hasMore: false }
+  );
+  const markChatRead = jest.fn(async () => {});
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages,
+    lookupChatMessages,
+    markChatRead,
+  });
+  try {
+    await act(async () => h.sockets[0].onUnavailable());
+    syncChatMessages.mockResolvedValueOnce({
+      messages: [incoming],
+      nextCursor: "42",
+      hasMore: false,
+    });
+    await h.tick();
+    expect(markChatRead).not.toHaveBeenCalled();
+    expect(lookupChatMessages).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findByType("FlatList").props.data.at(-1).text).toBe("삭제된 사진");
+    await act(async () => h.sockets[0].onReady());
+    expect(lookupChatMessages).toHaveBeenCalledWith("15", ["41"], expect.any(AbortSignal));
+    expect(syncChatMessages.mock.lastCall[0].afterId).toBe("42");
+    expect(h.tree.root.findByType("FlatList").props.data.map(item => item.text)).toEqual([
+      incoming.text,
+      "삭제된 사진",
+    ]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("read receipts skip offscreen and background messages and retry only the last visible position", async () => {
+  const markChatRead = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("읽음 저장 실패"))
+    .mockResolvedValue(undefined);
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages: async ({ afterId }) =>
+      afterId === "0"
+        ? {
+            messages: ["41", "42"].map(id => ({ id, text: id, senderId: "9" })),
+            nextCursor: "42",
+            hasMore: false,
+          }
+        : { messages: [], nextCursor: afterId, hasMore: false },
+    markChatRead,
+  });
+  try {
+    expect(markChatRead).not.toHaveBeenCalled();
+    await showMessages(h, "41");
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["41"]);
+    await h.state("background");
+    await showMessages(h, "42");
+    await h.state("active");
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["41", "41"]);
+    await showMessages(h, "42");
+    await showMessages(h, "41");
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["41", "41", "42"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("membership denial clears history, disables sending and rejects delayed sends", async () => {
+  const getChatRoom = jest.fn(async () => room(15));
+  const send = pending();
+  const createChatMessage = jest.fn(() => send.promise);
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom,
+    createChatMessage,
+    syncChatMessages: async ({ afterId }) => ({
+      messages: afterId === "0" ? [{ id: "42", text: "이전 대화", senderId: "9" }] : [],
+      nextCursor: "42",
+      hasMore: false,
+    }),
+  });
+  try {
+    const input = () => h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
+    await act(async () => input().props.onChangeText("보내는 중"));
+    let sending;
+    await act(async () => {
+      sending = h.tree.root.findByProps({ accessibilityLabel: "메시지 보내기" }).props.onPress();
+    });
+    expect(createChatMessage).toHaveBeenCalledTimes(1);
+    getChatRoom.mockRejectedValueOnce(
+      Object.assign(new Error("접근할 수 없어요"), { status: 403 })
+    );
+    await act(async () => h.sockets[0].onReady());
+    await act(async () => {
+      send.resolve({ id: "43", text: "보내는 중", senderId: "8" });
+      await sending;
+    });
+    expect(h.tree.root.findByType("FlatList").props.data).toHaveLength(0);
+    expect(input().props.editable).toBe(false);
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+  } finally {
+    send.resolve();
+    await h.dispose();
+  }
+});
+
+test("the last read outgoing message keeps its receipt after a new unread send", async () => {
+  const h = await mount(
+    "src/screens/chat/ChatScreen.js",
+    {},
+    {
+      initialMessages: [
+        { id: "41", from: "user", text: "이전 발신", isRead: true },
+        { id: "42", from: "user", text: "최근 발신", isRead: false },
+      ],
+    }
+  );
+  try {
+    expect(
+      h.tree.root.findAllByType("Text").filter(node => node.props.children === "읽음")
+    ).toHaveLength(1);
+  } finally {
     await h.dispose();
   }
 });
