@@ -1,6 +1,8 @@
 import { StyleSheet } from "react-native";
 import { SEMANTIC } from "../../constants/theme/color";
 
+export const HOME_HEADER_HEIGHT = 80;
+
 export default StyleSheet.create({
   root: {
     flex: 1,
@@ -9,16 +11,23 @@ export default StyleSheet.create({
     maxWidth: 600,
     alignSelf: "center",
   },
+  headerOverlay: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 2 },
   header: {
     paddingHorizontal: 24,
-    minHeight: 80,
+    minHeight: HOME_HEADER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: SEMANTIC.background,
-    zIndex: 2,
   },
-  toggle: { flexDirection: "row", padding: 3, backgroundColor: "#E5E5E5", borderRadius: 28 },
+  toggle: { flexDirection: "row", padding: 3, borderRadius: 28 },
+  toggleTrack: { backgroundColor: "#E5E5E5" },
+  glassToggle: { borderWidth: 1, borderColor: "transparent" },
+  toggleGlass: { borderRadius: 28 },
+  glassToggleFallback: {
+    backgroundColor: "rgba(255, 255, 255, 0.55)",
+    borderColor: "rgba(255, 255, 255, 0.85)",
+    boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+  },
   toggleTab: {
     width: 48,
     minHeight: 40,
@@ -28,6 +37,12 @@ export default StyleSheet.create({
   },
   toggleSelected: {
     backgroundColor: SEMANTIC.surfaceElevated,
+    boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
+  },
+  glassToggleSelected: {
+    backgroundColor: "rgba(255, 255, 255, 0.72)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.85)",
     boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
   },
   searchButton: {

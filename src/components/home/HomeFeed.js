@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
+import RandomMatchIcon from "../../../assets/images/figma/rmicon.svg";
 import { getErrandStatusLabel } from "../../constants/errands";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { SEMANTIC } from "../../constants/theme/color";
@@ -12,11 +13,11 @@ import PostCard from "../community/PostCard";
 import ErrandCarousel from "./ErrandCarousel";
 import HomeHighlights from "./HomeHighlights";
 import { HomeToggle, PreviewCard, PreviewState, SectionHeading } from "./HomeUI";
-import styles from "./styles";
+import styles, { HOME_HEADER_HEIGHT } from "./styles";
 
 const HOME_MODES = [
   { value: "home", label: "홈", icon: "home-outline" },
-  { value: "matching", label: "랜덤 매칭", icon: "mic-outline" },
+  { value: "matching", label: "랜덤 매칭", Icon: RandomMatchIcon },
 ];
 const COMMUNITY_MODES = [
   { value: "highlights", label: "공지·홍보 포스터", icon: "globe-outline" },
@@ -43,6 +44,7 @@ export default function HomeFeed({
   const [mode, setMode] = useState("home");
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
+  const [headerHeight, setHeaderHeight] = useState(HOME_HEADER_HEIGHT);
   const matches = (...values) =>
     values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
   const activeErrands = previews.errands.items.filter(
@@ -138,67 +140,82 @@ export default function HomeFeed({
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <HomeToggle
-          options={HOME_MODES}
-          value={mode}
-          onChange={next => {
-            setMode(next);
-            setSearching(false);
-            setQuery("");
-          }}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={searching ? "홈 검색 닫기" : "홈 검색"}
-          accessibilityState={{ expanded: searching }}
-          onPress={() => {
-            setMode("home");
-            setSearching(!searching);
-            setQuery("");
-          }}
-          style={styles.searchButton}
-        >
-          <Ionicons
-            name={searching ? "close-outline" : "search-outline"}
-            size={21}
-            color={SEMANTIC.textSecondary}
-          />
-        </Pressable>
-      </View>
-      {!authenticated && !loading && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="로그인하기"
-          onPress={onLogin}
-          style={styles.retry}
-        >
-          <Text style={styles.body}>로그인하고 친구들의 이야기를 만나보세요</Text>
-        </Pressable>
-      )}
-      {searching && (
-        <View style={styles.search}>
-          <Ionicons name="search-outline" size={18} color={SEMANTIC.textSecondary} />
-          <TextInput
-            accessibilityLabel="홈 검색어"
-            placeholder="홈에 불러온 글 검색"
-            placeholderTextColor={SEMANTIC.textSecondary}
-            autoFocus
-            value={query}
-            onChangeText={value => {
-              setQuery(value);
-              onCommunityChange("feed");
-              list.current?.scrollToOffset({ offset: 0, animated: false });
+      <View
+        pointerEvents="box-none"
+        style={styles.headerOverlay}
+        onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}
+      >
+        <View pointerEvents="box-none" style={styles.header}>
+          <HomeToggle
+            glass
+            options={HOME_MODES}
+            value={mode}
+            onChange={next => {
+              setMode(next);
+              setSearching(false);
+              setQuery("");
             }}
-            style={styles.searchInput}
-            returnKeyType="search"
           />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={searching ? "홈 검색 닫기" : "홈 검색"}
+            accessibilityState={{ expanded: searching }}
+            onPress={() => {
+              setMode("home");
+              setSearching(!searching);
+              setQuery("");
+            }}
+            style={styles.searchButton}
+          >
+            <Ionicons
+              name={searching ? "close-outline" : "search-outline"}
+              size={21}
+              color={SEMANTIC.textSecondary}
+            />
+          </Pressable>
         </View>
-      )}
+        {!authenticated && !loading && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="로그인하기"
+            onPress={onLogin}
+            style={styles.retry}
+          >
+            <Text style={styles.body}>로그인하고 친구들의 이야기를 만나보세요</Text>
+          </Pressable>
+        )}
+        {searching && (
+          <View style={styles.search}>
+            <Ionicons name="search-outline" size={18} color={SEMANTIC.textSecondary} />
+            <TextInput
+              accessibilityLabel="홈 검색어"
+              placeholder="홈에 불러온 글 검색"
+              placeholderTextColor={SEMANTIC.textSecondary}
+              autoFocus
+              value={query}
+              onChangeText={value => {
+                setQuery(value);
+                onCommunityChange("feed");
+                list.current?.scrollToOffset({ offset: 0, animated: false });
+              }}
+              style={styles.searchInput}
+              returnKeyType="search"
+            />
+          </View>
+        )}
+      </View>
       {mode === "matching" ? (
         <ComingSoonScreen
+          topInset={headerHeight}
           title="랜덤 매칭"
-          icon="mic-outline"
+          icon={
+            <RandomMatchIcon
+              width={27}
+              height={36}
+              color={SEMANTIC.textSecondary}
+              accessible={false}
+            />
+          }
           heading="새로운 연결을 준비하고 있어요"
           description="매칭 방식과 참여 조건을 정한 뒤 만날 수 있어요."
         />
@@ -234,10 +251,11 @@ export default function HomeFeed({
             )
           }
           refreshing={Boolean(loading || previews.errands.loading || previews.lost.loading)}
+          progressViewOffset={headerHeight}
           onRefresh={refresh}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingTop: headerHeight }]}
         />
       )}
     </View>

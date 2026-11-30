@@ -2,27 +2,44 @@ import { Ionicons } from "@expo/vector-icons";
 import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
 import { IMAGES } from "../../constants/images";
 import { SEMANTIC } from "../../constants/theme/color";
+import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../LiquidGlassBackdrop";
 import styles from "./styles";
 
-export function HomeToggle({ options, value, onChange }) {
+export function HomeToggle({ options, value, onChange, glass = false }) {
   return (
-    <View accessibilityRole="tablist" style={styles.toggle}>
-      {options.map(option => (
-        <Pressable
-          key={option.value}
-          accessibilityRole="tab"
-          accessibilityLabel={option.label}
-          accessibilityState={{ selected: value === option.value }}
-          onPress={() => onChange(option.value)}
-          style={[styles.toggleTab, value === option.value && styles.toggleSelected]}
-        >
-          <Ionicons
-            name={option.icon}
-            size={21}
-            color={value === option.value ? SEMANTIC.secondary : SEMANTIC.secondaryMuted}
-          />
-        </Pressable>
-      ))}
+    <View
+      accessibilityRole="tablist"
+      style={[
+        styles.toggle,
+        glass ? styles.glassToggle : styles.toggleTrack,
+        glass && !hasNativeLiquidGlass && styles.glassToggleFallback,
+      ]}
+    >
+      {glass && <LiquidGlassBackdrop style={styles.toggleGlass} />}
+      {options.map(({ value: optionValue, label, icon, Icon }) => {
+        const selected = value === optionValue;
+        const inactiveColor = glass ? SEMANTIC.textSecondary : SEMANTIC.secondaryMuted;
+        const color = selected ? SEMANTIC.secondary : inactiveColor;
+        return (
+          <Pressable
+            key={optionValue}
+            accessibilityRole="tab"
+            accessibilityLabel={label}
+            accessibilityState={{ selected }}
+            onPress={() => onChange(optionValue)}
+            style={[
+              styles.toggleTab,
+              selected && (glass ? styles.glassToggleSelected : styles.toggleSelected),
+            ]}
+          >
+            {Icon ? (
+              <Icon width={18} height={24} color={color} accessible={false} />
+            ) : (
+              <Ionicons name={icon} size={21} color={color} accessible={false} />
+            )}
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
