@@ -1,3 +1,4 @@
+import { SEMANTIC } from "@constants/theme/color";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import {
@@ -415,7 +416,7 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
   );
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F7F8FA" },
+  screen: { flex: 1, backgroundColor: SEMANTIC.background },
   content: {
     width: "100%",
     maxWidth: 640,

@@ -1,6 +1,6 @@
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import {
   deletePushDevice,
   getNotificationPreferences,
@@ -328,7 +328,7 @@ export default function NotificationsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#F7F8FA" },
+  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 14,

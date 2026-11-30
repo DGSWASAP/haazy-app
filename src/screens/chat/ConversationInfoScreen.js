@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../constants/theme/color";
 import BackIcon from "../../components/BackIcon";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -102,7 +103,7 @@ export default function ConversationInfoScreen({ conversationId }) {
 const styles = StyleSheet.create({
   scroll: { paddingBottom: 40 },
   participant: { color: "#444444", fontSize: 15, marginBottom: 10 },
-  safeArea: { flex: 1, backgroundColor: "#FFFFFF" },
+  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
   header: {
     height: 56,
     paddingHorizontal: 14,

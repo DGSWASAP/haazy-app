@@ -2,7 +2,7 @@ import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import Shift from "@components/mypage/myconfig/Shift";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { IMAGES } from "@constants/images";
-import { PALETTE } from "@constants/theme/color";
+import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
@@ -416,7 +416,7 @@ export default function MyConfig() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#F7F8FA" },
+  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
   scrollContent: {
     paddingHorizontal: 10,
     paddingTop: 10,

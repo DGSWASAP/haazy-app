@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../../../src/constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../../src/components/BackIcon";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -284,7 +285,7 @@ export default function ErrandDetail() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F2F2F2" },
+  screen: { flex: 1, backgroundColor: SEMANTIC.background },
   scrollContent: { flexGrow: 1, paddingBottom: 12 },
   hero: {
     width: "100%",

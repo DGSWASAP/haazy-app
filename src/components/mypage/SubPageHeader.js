@@ -1,9 +1,18 @@
 import BackIcon from "../BackIcon";
+import Wordmark from "../../../assets/images/wordmark-deco.svg";
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SEMANTIC } from "../../constants/theme/color";
 import { ROUTES } from "../../routes/routes";
 
-export default function SubPageHeader({ title, onBack, rightAction, large = false }) {
+export default function SubPageHeader({
+  title,
+  onBack,
+  rightAction,
+  large = false,
+  branded = false,
+}) {
   const router = useRouter();
 
   const handleBack = () => {
@@ -17,28 +26,53 @@ export default function SubPageHeader({ title, onBack, rightAction, large = fals
   };
 
   return (
-    <View style={[styles.header, large && styles.largeHeader]}>
+    <View style={[styles.header, large && styles.largeHeader, branded && styles.brandHeader]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="뒤로 가기"
         onPress={handleBack}
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        hitSlop={branded ? undefined : { top: 12, bottom: 12, left: 12, right: 12 }}
         style={({ pressed }) => [
           styles.backButton,
           large && styles.largeBack,
+          branded && styles.brandBack,
           pressed && styles.pressed,
         ]}
       >
-        <BackIcon />
+        {branded ? (
+          <View style={styles.brandBackCircle}>
+            <Ionicons
+              name="chevron-back-outline"
+              size={19}
+              color={SEMANTIC.textSecondary}
+              accessible={false}
+            />
+          </View>
+        ) : (
+          <BackIcon />
+        )}
       </Pressable>
-      <Text
-        accessibilityRole="header"
-        style={[styles.title, large && styles.largeTitle]}
-        numberOfLines={1}
-      >
-        {title}
-      </Text>
-      <View style={styles.rightPlaceholder}>{rightAction || null}</View>
+      {branded ? (
+        <View
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={title}
+          style={styles.brandTitle}
+        >
+          <Wordmark width={112} height={43} aria-hidden />
+        </View>
+      ) : (
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, large && styles.largeTitle]}
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
+      )}
+      <View style={[styles.rightPlaceholder, branded && styles.brandBack]}>
+        {rightAction || null}
+      </View>
     </View>
   );
 }
@@ -47,7 +81,6 @@ const styles = StyleSheet.create({
   largeHeader: {
     height: 100,
     paddingHorizontal: 10,
-    backgroundColor: "#F2F2F2",
     borderBottomWidth: 0,
     width: "100%",
     maxWidth: 580,
@@ -70,7 +103,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    backgroundColor: "#F7F8FA",
+    backgroundColor: SEMANTIC.background,
     borderBottomWidth: 1,
     borderBottomColor: "rgba(0, 0, 0, 0.05)",
   },
@@ -80,6 +113,26 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "flex-start",
   },
+  brandHeader: {
+    height: 68,
+    paddingHorizontal: 24,
+    borderBottomWidth: 0,
+    width: "100%",
+    maxWidth: 580,
+    alignSelf: "center",
+  },
+  brandBack: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  brandBackCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#FFFFFF",
+    backgroundColor: "rgba(255, 255, 255, 0.35)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  brandTitle: { flex: 1, alignItems: "center" },
   pressed: {
     opacity: 0.6,
   },

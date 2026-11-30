@@ -1,3 +1,4 @@
+import { SEMANTIC } from "../constants/theme/color";
 import { Image, StyleSheet, View } from "react-native";
 
 export default function AppLoading() {
@@ -15,7 +16,7 @@ export default function AppLoading() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#fff",
+    backgroundColor: SEMANTIC.background,
     alignItems: "center",
     justifyContent: "center",
   },
