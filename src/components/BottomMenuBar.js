@@ -67,9 +67,7 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
         {visibleRoutes
           .filter(route => descriptors[route.key]?.options?.href !== null)
           .map(route => {
-            const currentRouteName = state.routes[state.index]?.name;
-            const isSelected = currentRouteName === route.name;
-            const isExactRoute = isSelected;
+            const isSelected = state.routes[state.index]?.key === route.key;
             const { options } = descriptors[route.key];
             const label = options.title || route.name;
             const config = TAB_CONFIG[route.name] || {
@@ -89,7 +87,7 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
                     target: route.key,
                     canPreventDefault: true,
                   });
-                  if (!isExactRoute && !event.defaultPrevented) {
+                  if (!isSelected && !event.defaultPrevented) {
                     navigateToTab(route.key);
                   }
                 }}
