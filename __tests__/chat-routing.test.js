@@ -5,6 +5,48 @@ const createLoader = require("../tests/helpers/load-module.cjs");
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
+test("the SDK 58 tab bar opens the chat tab by route key and respects a prevented press", async () => {
+  const tabs = [
+    { key: "home-key", name: "home/Home" },
+    { key: "chat-key", name: "chat" },
+  ];
+  const emit = jest.fn(() => ({ defaultPrevented: false }));
+  const navigateToTab = jest.fn();
+  const load = createLoader({
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "../constants/images": { IMAGES: {} },
+  });
+  const BottomMenuBar = load("src/components/BottomMenuBar.js").default;
+  let tree;
+  await act(async () => {
+    tree = create(
+      React.createElement(BottomMenuBar, {
+        state: { routes: tabs, index: 0 },
+        descriptors: { "home-key": { options: {} }, "chat-key": { options: { title: "채팅" } } },
+        emitter: { emit },
+        navigateToTab,
+      })
+    );
+  });
+  try {
+    const chat = tree.root.findByProps({ accessibilityLabel: "채팅" });
+    emit.mockReturnValueOnce({ defaultPrevented: true });
+    chat.props.onPress();
+    expect(navigateToTab).not.toHaveBeenCalled();
+    chat.props.onPress();
+    expect(emit).toHaveBeenLastCalledWith({
+      type: "tabPress",
+      target: "chat-key",
+      canPreventDefault: true,
+    });
+    expect(navigateToTab).toHaveBeenCalledWith("chat-key");
+    chat.props.onLongPress();
+    expect(emit).toHaveBeenLastCalledWith({ type: "tabLongPress", target: "chat-key" });
+  } finally {
+    await act(async () => tree.unmount());
+  }
+});
+
 test("the chat tab opens the selected conversation in a separate room", async () => {
   const push = jest.fn();
   const load = createLoader({
