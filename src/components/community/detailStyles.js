@@ -5,7 +5,7 @@ export default StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     paddingHorizontal: 28,
-    paddingVertical: 12,
+    paddingBottom: 12,
     backgroundColor: "#F2F2F2",
   },
   glass: { backgroundColor: "#F8F8F8", borderWidth: 1, borderColor: "#FFFFFF", borderRadius: 24 },
