@@ -2,11 +2,12 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
 const contract = require("./fixtures/contracts/chat.openapi.json");
+const swagger = require("./fixtures/openapi.json");
 
 function harness(token = "signed-in-token", status = 200, env = {}) {
   const calls = [];
   const clearedSessions = [];
-  let payload = [];
+  let payload = "[]";
   const load = createLoader(
     {
       "../session": {
@@ -32,8 +33,7 @@ function harness(token = "signed-in-token", status = 200, env = {}) {
         return {
           ok: status >= 200 && status < 300,
           status,
-          json: async () => payload,
-          text: async () => JSON.stringify(payload),
+          text: async () => payload,
         };
       },
     }
@@ -43,6 +43,9 @@ function harness(token = "signed-in-token", status = 200, env = {}) {
     calls,
     clearedSessions,
     reply: value => {
+      payload = JSON.stringify(value);
+    },
+    replyRaw: value => {
       payload = value;
     },
   };
@@ -106,13 +109,82 @@ test("all_five_published_chat_REST_operations_use_actual_paths_and_fields", asyn
   assert.deepEqual(JSON.parse(h.calls[3].options.body), { username: "opaque-c" });
 });
 
-test("unconfirmed_send_protocol_never_posts_to_guessed_message_path", async () => {
+test("text_send_uses_the_documented_path_and_client_supplied_retry_id", async () => {
   const h = harness();
-  await assert.rejects(
-    () => h.api.createChatMessage({ conversationId: "15", message: { text: "hello" } }),
-    /준비 중/
+  const requestId = "83ced5c2-1136-4638-9e07-fc72d3efc89f";
+  const args = { conversationId: "15", content: message.content, requestId };
+  h.reply({ ...message, requestId, senderId: 8, senderNickname: "하이지" });
+  const sent = await h.api.createChatMessage(args);
+  await h.api.createChatMessage(args);
+  assert.equal(sent.id, "42");
+  assert.equal(sent.senderId, "8");
+  assert.equal(sent.senderNickname, "하이지");
+  for (const { url, options } of h.calls) {
+    assert.equal(new URL(url).pathname, "/api/chat/rooms/15/messages");
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, "Bearer signed-in-token");
+    assert.deepEqual(JSON.parse(options.body), { content: message.content, requestId });
+  }
+  await assert.rejects(() => h.api.createChatMessage({ ...args, content: " " }));
+  await assert.rejects(() => h.api.createChatMessage({ ...args, content: "a".repeat(1001) }));
+  await assert.rejects(() => h.api.createChatMessage({ ...args, requestId: "invalid" }));
+  assert.equal(h.calls.length, 2);
+});
+
+test("photo lookup uses the documented IDs and rejects an unrelated message", async () => {
+  const h = harness();
+  const photo = { ...message, kind: "PHOTO", revision: 1, photo: { deletedAt: "2026-11-07" } };
+  const controller = new AbortController();
+  h.reply([photo]);
+  const [latest] = await h.api.lookupChatMessages("15", ["42"], controller.signal);
+  const url = new URL(h.calls[0].url);
+  assert.ok(swagger.paths["/api/chat/rooms/{id}/messages/lookup"].get);
+  assert.equal(url.pathname, "/api/chat/rooms/15/messages/lookup");
+  assert.equal(url.searchParams.get("ids"), "42");
+  assert.equal(h.calls[0].options.headers.Authorization, "Bearer signed-in-token");
+  assert.equal(latest.kind, "PHOTO");
+  assert.equal(latest.text, "삭제된 사진");
+  h.reply([{ ...photo, id: 43 }]);
+  await assert.rejects(() => h.api.lookupChatMessages("15", ["42"]), /다른 메시지/);
+});
+
+test("message_sync_checks_progress_and_read_sends_an_integer_position", async () => {
+  const h = harness();
+  const args = { conversationId: "15", afterId: "41" };
+  h.reply({ content: [message], nextCursor: 42, hasMore: true });
+  const page = await h.api.syncChatMessages(args);
+  assert.equal(page.messages[0].id, "42");
+  assert.equal(page.nextCursor, "42");
+  assert.equal(page.hasMore, true);
+  assert.equal(new URL(h.calls[0].url).pathname, "/api/chat/rooms/15/messages/sync");
+  assert.equal(new URL(h.calls[0].url).searchParams.get("afterId"), "41");
+  h.reply({ content: [], nextCursor: 41, hasMore: true });
+  await assert.rejects(() => h.api.syncChatMessages(args), /동기화 위치/);
+  h.reply(null);
+  await h.api.markChatRead("15", "42");
+  assert.equal(new URL(h.calls[2].url).pathname, "/api/chat/rooms/15/read");
+  assert.equal(h.calls[2].options.method, "PUT");
+  assert.deepEqual(JSON.parse(h.calls[2].options.body), { lastReadMessageId: 42 });
+});
+
+test("chat sync and read preserve the exact wire value of a signed 64-bit message ID", async () => {
+  const h = harness();
+  const latestId = "9223372036854775807";
+  const latest = JSON.stringify({ ...message, id: undefined });
+  h.replyRaw(
+    `{"content":[{"id":${latestId},${latest.slice(1)}],"nextCursor":${latestId},"hasMore":false}`
   );
-  assert.equal(h.calls.length, 0);
+  const page = await h.api.syncChatMessages({ conversationId: "15", afterId: "42" });
+  assert.equal(page.messages[0].id, latestId);
+  assert.equal(page.nextCursor, latestId);
+
+  h.replyRaw(`{"lastReadMessageId":${latestId}}`);
+  await h.api.markChatRead("15", page.nextCursor);
+  assert.equal(h.calls[1].options.headers["Content-Type"], "application/json");
+  assert.equal(h.calls[1].options.body, `{"lastReadMessageId":${latestId}}`);
+
+  await assert.rejects(() => h.api.markChatRead("15", "9223372036854775808"));
+  assert.equal(h.calls.length, 2);
 });
 
 test("chat_malformed_or_cross_room_messages_are_not_silently_mapped", async () => {

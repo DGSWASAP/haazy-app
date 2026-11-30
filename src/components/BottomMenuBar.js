@@ -25,7 +25,7 @@ const TAB_CONFIG = {
   },
 };
 
-export default function BottomMenuBar({ state, descriptors, navigation }) {
+export default function BottomMenuBar({ state, descriptors, emitter, navigateToTab }) {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
@@ -59,9 +59,7 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
         {visibleRoutes
           .filter(route => descriptors[route.key]?.options?.href !== null)
           .map(route => {
-            const currentRouteName = state.routes[state.index]?.name;
-            const isSelected = currentRouteName === route.name;
-            const isExactRoute = isSelected;
+            const isSelected = state.routes[state.index]?.key === route.key;
             const { options } = descriptors[route.key];
             const label = options.title || route.name;
             const config = TAB_CONFIG[route.name] || {
@@ -76,16 +74,16 @@ export default function BottomMenuBar({ state, descriptors, navigation }) {
                 accessibilityLabel={options.tabBarAccessibilityLabel || label}
                 accessibilityState={{ selected: isSelected }}
                 onPress={() => {
-                  const event = navigation.emit({
+                  const event = emitter.emit({
                     type: "tabPress",
                     target: route.key,
                     canPreventDefault: true,
                   });
-                  if (!isExactRoute && !event.defaultPrevented) {
-                    navigation.navigate(route.name, route.params);
+                  if (!isSelected && !event.defaultPrevented) {
+                    navigateToTab(route.key);
                   }
                 }}
-                onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
+                onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
                 style={({ pressed }) => [styles.item, pressed && styles.pressed]}
               >
                 <View style={[styles.indicator, isSelected && styles.activeIndicator]}>

@@ -5,6 +5,48 @@ const createLoader = require("../tests/helpers/load-module.cjs");
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
+test("the SDK 58 tab bar opens the chat tab by route key and respects a prevented press", async () => {
+  const tabs = [
+    { key: "home-key", name: "home/Home" },
+    { key: "chat-key", name: "chat" },
+  ];
+  const emit = jest.fn(() => ({ defaultPrevented: false }));
+  const navigateToTab = jest.fn();
+  const load = createLoader({
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "../constants/images": { IMAGES: {} },
+  });
+  const BottomMenuBar = load("src/components/BottomMenuBar.js").default;
+  let tree;
+  await act(async () => {
+    tree = create(
+      React.createElement(BottomMenuBar, {
+        state: { routes: tabs, index: 0 },
+        descriptors: { "home-key": { options: {} }, "chat-key": { options: { title: "채팅" } } },
+        emitter: { emit },
+        navigateToTab,
+      })
+    );
+  });
+  try {
+    const chat = tree.root.findByProps({ accessibilityLabel: "채팅" });
+    emit.mockReturnValueOnce({ defaultPrevented: true });
+    chat.props.onPress();
+    expect(navigateToTab).not.toHaveBeenCalled();
+    chat.props.onPress();
+    expect(emit).toHaveBeenLastCalledWith({
+      type: "tabPress",
+      target: "chat-key",
+      canPreventDefault: true,
+    });
+    expect(navigateToTab).toHaveBeenCalledWith("chat-key");
+    chat.props.onLongPress();
+    expect(emit).toHaveBeenLastCalledWith({ type: "tabLongPress", target: "chat-key" });
+  } finally {
+    await act(async () => tree.unmount());
+  }
+});
+
 test("the chat tab opens the selected conversation in a separate room", async () => {
   const push = jest.fn();
   const load = createLoader({
@@ -42,11 +84,14 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
       createdAt: "2026-11-07T00:00:00Z",
     },
   ];
-  const fetchChatMessages = jest.fn(async () => messages);
+  const syncChatMessages = jest.fn(async () => ({ messages, nextCursor: "42", hasMore: false }));
+  const markChatRead = jest.fn();
   const getChatRoom = jest.fn(async () => ({
     id: "15",
     name: "서버 채팅방",
     participants: ["opaque-a", "opaque-b"],
+    lastReadMessageId: "0",
+    members: [],
   }));
   const load = createLoader(
     {
@@ -62,15 +107,25 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
       "react-native": {
         AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
       },
+      "../../providers/CurrentUserProvider": {
+        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
+      },
       "./ChatScreen": { default: "ChatScreen", __esModule: true },
       "../../services/api/chat/chatApi": {
-        fetchChatMessages,
+        syncChatMessages,
+        markChatRead,
+        compareChatIds: (left, right) => Number(left) - Number(right),
         getChatRoom,
         getChatApiConfigError: () => null,
-        CHAT_SEND_UNAVAILABLE_REASON: "메시지 전송은 준비 중입니다.",
+      },
+      "../../services/api/chat/chatRealtime": {
+        watchChatRooms: () => ({ setRooms() {}, close() {} }),
       },
     },
-    { setInterval: () => 1, clearInterval: () => {} }
+    {
+      setInterval: () => 1,
+      clearInterval: () => {},
+    }
   );
   const ChatRoom = load("app/chat.js").default;
   let tree;
@@ -78,15 +133,16 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
     await act(async () => {
       tree = create(React.createElement(ChatRoom));
     });
-    expect(fetchChatMessages).toHaveBeenCalledWith({
+    expect(syncChatMessages).toHaveBeenCalledWith({
       conversationId: "15",
+      afterId: "0",
       signal: expect.any(AbortSignal),
     });
     const props = tree.root.findByType("ChatScreen").props;
     expect(props.conversationName).toBe("서버 채팅방");
-    expect(props.initialMessages).toEqual(messages);
-    expect(props.onSendMessage).toBeUndefined();
-    expect(props.sendUnavailableReason).toContain("준비 중");
+    expect(props.initialMessages).toEqual([{ ...messages[0], isRead: false }]);
+    expect(props.onSendMessage).toEqual(expect.any(Function));
+    expect(markChatRead).not.toHaveBeenCalled();
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
