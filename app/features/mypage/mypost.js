@@ -18,7 +18,6 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function MyPost() {
   const router = useRouter();
@@ -91,7 +90,7 @@ export default function MyPost() {
   });
 
   return (
-    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <SubPageHeader title="내 게시글" />
 
       {/* 카테고리 필터 칩 */}
@@ -242,7 +241,7 @@ export default function MyPost() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 

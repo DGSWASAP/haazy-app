@@ -626,7 +626,7 @@ test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", asy
   };
   try {
     const background = luminance(
-      flatten(h.tree.root.findByType("SafeAreaView").props.style).backgroundColor
+      flatten(h.tree.root.findAllByType("View")[0].props.style).backgroundColor
     );
     for (const node of [
       field(h, "제목"),

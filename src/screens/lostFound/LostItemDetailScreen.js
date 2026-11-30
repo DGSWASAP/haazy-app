@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { getLostStatusLabel } from "../../constants/lostFound";
@@ -125,7 +124,7 @@ export default function LostItemDetailScreen() {
   };
   const own = item?.authorId === profile.id;
   return (
-    <SafeAreaView edges={["top"]} style={styles.screen}>
+    <View style={styles.screen}>
       <SubPageHeader
         title="분실물·습득물"
         onBack={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOST_FOUND))}
@@ -257,6 +256,6 @@ export default function LostItemDetailScreen() {
           </>
         ) : null}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
