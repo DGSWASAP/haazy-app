@@ -39,18 +39,17 @@ export default StyleSheet.create({
   },
   toggleGlyph: { height: 24 },
   toggleSelected: {
-    backgroundColor: SEMANTIC.surfaceElevated,
-    boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
-  },
-  glassToggleSelected: {
     position: "absolute",
     top: 0,
     bottom: 0,
     borderRadius: 24,
+    backgroundColor: SEMANTIC.surfaceElevated,
+    boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
+  },
+  glassToggleSelected: {
     backgroundColor: "rgba(255, 255, 255, 0.72)",
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.85)",
-    boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
   },
   searchButton: {
     width: 44,

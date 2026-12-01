@@ -8,7 +8,12 @@ test("home switches community modes, searches, and opens existing detail routes"
   const push = jest.fn();
   const onOpen = jest.fn();
   const onCompose = jest.fn();
-  let reduceMotionChanged;
+  let reduceMotion = false;
+  const reduceMotionListeners = new Set();
+  function setReduceMotion(enabled) {
+    reduceMotion = enabled;
+    reduceMotionListeners.forEach(listener => listener(enabled));
+  }
   const timing = jest.fn((offset, { toValue }) => ({
     start(onEnd) {
       offset.setValue(toValue);
@@ -57,10 +62,10 @@ test("home switches community modes, searches, and opens existing detail routes"
         absoluteFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
       },
       AccessibilityInfo: {
-        isReduceMotionEnabled: async () => false,
+        isReduceMotionEnabled: async () => reduceMotion,
         addEventListener: (_, listener) => {
-          reduceMotionChanged = listener;
-          return { remove() {} };
+          reduceMotionListeners.add(listener);
+          return { remove: () => reduceMotionListeners.delete(listener) };
         },
       },
       Animated: {
@@ -139,7 +144,7 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([0, 0, -18]);
 
     timing.mockClear();
-    await act(async () => reduceMotionChanged(true));
+    await act(async () => setReduceMotion(true));
     await act(async () => matching.props.onPress());
     expect(matching.props.accessibilityState.selected).toBe(true);
     expect(timing).not.toHaveBeenCalled();
@@ -166,9 +171,12 @@ test("home switches community modes, searches, and opens existing detail routes"
       pathname: "/features/(tabs)/errand-detail",
       params: { id: "1" },
     });
+    await act(async () => setReduceMotion(false));
+    timing.mockClear();
     await act(async () =>
       root.findByProps({ accessibilityLabel: "커뮤니티 피드" }).props.onPress()
     );
+    expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([48, 21, 0]);
     expect(root.findByType("FlatList").props.data).toEqual(posts);
     const post = root.findByType("FlatList").props.renderItem({ item: posts[0] });
     post.props.onOpen("10");
