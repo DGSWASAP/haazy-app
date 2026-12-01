@@ -24,11 +24,27 @@ function releaseWebPhoto(uri) {
   if (Platform.OS === "web" && uri?.startsWith("blob:")) URL.revokeObjectURL(uri);
 }
 
-export function ErrandPhoto({ photo, style, accessibilityLabel = "심부름 사진" }) {
-  return <PhotoSource key={photo.url} url={photo.url} style={style} label={accessibilityLabel} />;
+export function ErrandPhoto({
+  photo,
+  style,
+  fallbackSource,
+  accessibilityLabel = "심부름 사진",
+  children,
+}) {
+  return (
+    <PhotoSource
+      key={photo.url}
+      url={photo.url}
+      style={style}
+      label={accessibilityLabel}
+      fallbackSource={fallbackSource}
+    >
+      {children}
+    </PhotoSource>
+  );
 }
 
-function PhotoSource({ url, style, label }) {
+function PhotoSource({ url, style, label, fallbackSource, children }) {
   const [source, setSource] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -50,8 +66,20 @@ function PhotoSource({ url, style, label }) {
       releaseWebPhoto(displayedUri);
     };
   }, [url]);
-  if (!source) return <View style={[style, styles.placeholder]} />;
-  return <Image accessibilityLabel={label} source={source} resizeMode="cover" style={style} />;
+  const image =
+    source || fallbackSource ? (
+      <Image
+        accessible={label ? undefined : false}
+        accessibilityLabel={label}
+        source={source ?? fallbackSource}
+        resizeMode="cover"
+        onError={source && fallbackSource ? () => setSource(null) : undefined}
+        style={style}
+      />
+    ) : (
+      <View style={[style, styles.placeholder]} />
+    );
+  return children ? children(image) : image;
 }
 
 /** 모집 중인 내 심부름의 사진 추가·삭제. 성공하면 onChanged로 상세를 다시 불러온다. */
