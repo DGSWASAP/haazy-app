@@ -139,7 +139,6 @@ export function PreviewCard({ title, subtitle, status, matched = false, onPress 
       {status && (
         <View style={styles.statusBadge}>
           <View style={[styles.statusDot, matched && { backgroundColor: SEMANTIC.warning }]} />
-          <Text style={styles.statusText}>{status}</Text>
         </View>
       )}
     </Pressable>
