@@ -8,7 +8,7 @@ import styles, { TOGGLE_TAB_WIDTH } from "./styles";
 
 export function HomeToggle({ options, value, onChange, glass = false }) {
   const selectedIndex = options.findIndex(option => option.value === value);
-  const animateSelection = glass && selectedIndex >= 0;
+  const animateSelection = selectedIndex >= 0;
   const reduceMotion = useReducedMotion(animateSelection);
   const inactiveColor = glass ? SEMANTIC.textSecondary : SEMANTIC.secondaryMuted;
 
@@ -28,7 +28,7 @@ export function HomeToggle({ options, value, onChange, glass = false }) {
             index={selectedIndex}
             itemWidth={TOGGLE_TAB_WIDTH}
             reduceMotion={reduceMotion}
-            style={styles.glassToggleSelected}
+            style={[styles.toggleSelected, glass && styles.glassToggleSelected]}
           />
         )}
         {options.map(({ value: optionValue, label, icon, Icon }, index) => {
@@ -49,7 +49,7 @@ export function HomeToggle({ options, value, onChange, glass = false }) {
               accessibilityLabel={label}
               accessibilityState={{ selected }}
               onPress={() => onChange(optionValue)}
-              style={[styles.toggleTab, !glass && selected && styles.toggleSelected]}
+              style={styles.toggleTab}
             >
               {animateSelection ? (
                 <GlassSelectionGlyph
