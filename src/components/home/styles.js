@@ -2,6 +2,7 @@ import { StyleSheet } from "react-native";
 import { SEMANTIC } from "../../constants/theme/color";
 
 export const HOME_HEADER_HEIGHT = 80;
+export const TOGGLE_TAB_WIDTH = 48;
 
 export default StyleSheet.create({
   root: {
@@ -19,8 +20,9 @@ export default StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  toggle: { flexDirection: "row", padding: 3, borderRadius: 28 },
+  toggle: { padding: 3, borderRadius: 28 },
   toggleTrack: { backgroundColor: "#E5E5E5" },
+  toggleRow: { flexDirection: "row" },
   glassToggle: { borderWidth: 1, borderColor: "transparent" },
   toggleGlass: { borderRadius: 28 },
   glassToggleFallback: {
@@ -29,17 +31,22 @@ export default StyleSheet.create({
     boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
   },
   toggleTab: {
-    width: 48,
+    width: TOGGLE_TAB_WIDTH,
     minHeight: 40,
     justifyContent: "center",
     alignItems: "center",
     borderRadius: 24,
   },
+  toggleGlyph: { height: 24 },
   toggleSelected: {
     backgroundColor: SEMANTIC.surfaceElevated,
     boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
   },
   glassToggleSelected: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    borderRadius: 24,
     backgroundColor: "rgba(255, 255, 255, 0.72)",
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.85)",
