@@ -68,9 +68,11 @@ export default function PosterEvent() {
           />
         </Pressable>
       </View>
-      <Text style={styles.counter}>
-        {current + 1} / {POSTERS.length} · 포스터를 누르면 다음 장으로 넘어가요
-      </Text>
+      <View aria-hidden style={styles.dots}>
+        {POSTERS.map((poster, index) => (
+          <View key={poster} style={[styles.dot, index === current && styles.activeDot]} />
+        ))}
+      </View>
       <Text style={styles.question}>가장 마음에 드는 haazy 홍보 포스터는?</Text>
       <Pressable
         accessibilityRole="button"
@@ -81,12 +83,6 @@ export default function PosterEvent() {
       >
         <Text style={styles.hypeText}>HYPE ▲</Text>
       </Pressable>
-      <Text accessibilityLiveRegion="polite" style={styles.selection}>
-        {selected === null
-          ? "마음에 드는 포스터를 선택해주세요"
-          : `${selected + 1}번 포스터 선택됨`}
-      </Text>
-      <Text style={styles.hint}>선택은 이 화면에서만 유지돼요. 투표 집계는 준비 중이에요.</Text>
     </View>
   );
 }
@@ -125,13 +121,9 @@ const styles = StyleSheet.create({
   backLeft: { transform: [{ translateX: -38 }, { rotate: "-9deg" }, { scale: 0.94 }] },
   image: { width: "100%", height: "100%" },
   selected: { borderColor: SEMANTIC.primary },
-  counter: {
-    marginTop: 16,
-    paddingHorizontal: 24,
-    fontSize: 11,
-    textAlign: "center",
-    color: SEMANTIC.textSecondary,
-  },
+  dots: { marginTop: 16, flexDirection: "row", gap: 4 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#D5D5D5" },
+  activeDot: { backgroundColor: "#828282" },
   question: {
     marginTop: 32,
     marginBottom: 20,

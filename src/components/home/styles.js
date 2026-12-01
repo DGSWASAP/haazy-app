@@ -117,7 +117,7 @@ export default StyleSheet.create({
     alignItems: "center",
     gap: 4,
   },
-  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: SEMANTIC.success },
+  statusDot: { width: 8, aspectRatio: 1, borderRadius: "50%", backgroundColor: SEMANTIC.success },
   statusText: { fontSize: 9, color: SEMANTIC.textSecondary },
   community: { paddingHorizontal: 24, paddingTop: 96, paddingBottom: 24 },
   communityHeading: {

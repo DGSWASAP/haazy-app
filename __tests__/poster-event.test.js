@@ -1,3 +1,4 @@
+/* global test, expect */
 const React = require("react");
 const { act, create } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -21,12 +22,15 @@ test("click advances posters and HYPE selects the visible poster without submitt
     });
     const root = tree.root;
     const hype = () => root.findByProps({ accessibilityLabel: "현재 포스터 선택" });
+    const next = root.findByProps({ accessibilityLabel: "다음 홍보 포스터 보기" });
+    const dots = () => root.findByProps({ "aria-hidden": true }).findAllByType("View").slice(1);
+    const activeDot = () => dots().findIndex(dot => Boolean(dot.props.style[1]));
+    expect(dots()).toHaveLength(9);
+    expect(activeDot()).toBe(2);
     expect(hype().props.accessibilityState.selected).toBe(false);
     await act(async () => hype().props.onPress());
     expect(hype().props.accessibilityState.selected).toBe(true);
-    await act(async () =>
-      root.findByProps({ accessibilityLabel: "다음 홍보 포스터 보기" }).props.onPress()
-    );
+    await act(async () => next.props.onPress());
     expect(hype().props.accessibilityState.selected).toBe(false);
     expect(root.findByProps({ accessibilityLabel: "홍보 포스터 4" }).props.source).toContain(
       "4.png"
@@ -34,12 +38,11 @@ test("click advances posters and HYPE selects the visible poster without submitt
     await act(async () => hype().props.onPress());
     expect(hype().props.accessibilityState.selected).toBe(true);
     for (let i = 0; i < 9; i++) {
-      await act(async () =>
-        root.findByProps({ accessibilityLabel: "다음 홍보 포스터 보기" }).props.onPress()
-      );
+      await act(async () => next.props.onPress());
+      expect(activeDot()).toBe((4 + i) % 9);
     }
     expect(hype().props.accessibilityState.selected).toBe(true);
-    expect(root.findByProps({ accessibilityLiveRegion: "polite" }).props.children).toContain("4번");
+    expect(next.props.accessibilityHint).toBe("현재 4번 포스터, 총 9장");
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
