@@ -250,6 +250,28 @@ test.each([false, true])("editor_keeps_default_categories_with_or_without_posts 
   )
 );
 
+test("refresh keeps categories discovered on an older post page available for writing", async () => {
+  const listPosts = jest
+    .fn()
+    .mockResolvedValueOnce(Array.from({ length: 10 }, (_, index) => ({ id: String(20 - index) })))
+    .mockResolvedValueOnce([{ id: "10", categoryId: 3, category: "서버 분류" }])
+    .mockResolvedValueOnce([]);
+  await feed(
+    1,
+    async root => {
+      const props = () => root.findByType("HomeFeed").props;
+      await act(async () => props().onLoadMore());
+      await act(async () => props().onRefresh());
+      await act(async () => props().onCompose());
+      expect(root.findByType("PostEditor").props.categories).toContainEqual({
+        id: 3,
+        name: "서버 분류",
+      });
+    },
+    { listPosts, open: false }
+  );
+});
+
 test("comment_submission_keeps_open_replies_and_shows_server_nickname", () =>
   detail(1, async root => {
     const actions = label =>
@@ -411,6 +433,21 @@ test("community loads ten posts, retries and appends the next page only once", a
     { listPosts, open: false }
   );
 });
+
+test("community preserves the search query when returning from a post", () =>
+  feed(
+    1,
+    async root => {
+      const props = () => root.findByType("HomeFeed").props;
+      await act(async () => props().onSearchQueryChange?.("도서관"));
+      await act(async () => props().onOpen("10"));
+      await act(async () =>
+        root.findByProps({ label: "게시글 목록으로 돌아가기" }).props.onPress()
+      );
+      expect(props().searchQuery).toBe("도서관");
+    },
+    { open: false }
+  ));
 
 test("community refresh supersedes an in-flight next page", async () => {
   const first = Array.from({ length: 10 }, (_, index) => ({ id: String(index + 1) }));
