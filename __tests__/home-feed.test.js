@@ -88,7 +88,7 @@ test("home switches community modes, searches, and opens existing detail routes"
         React.createElement(
           "FlatList",
           props,
-          props.ListHeaderComponent,
+          React.createElement("ListHeader", null, props.ListHeaderComponent),
           props.ListEmptyComponent,
           props.ListFooterComponent
         ),
@@ -109,10 +109,13 @@ test("home switches community modes, searches, and opens existing detail routes"
   const posts = [{ id: "10", title: "도서관 이야기", body: "안녕하세요", name: "친구" }];
   function Home() {
     const [community, onCommunityChange] = React.useState("highlights");
+    const [searchQuery, onSearchQueryChange] = React.useState(null);
     return React.createElement(HomeFeed, {
       posts,
       community,
       onCommunityChange,
+      searchQuery,
+      onSearchQueryChange,
       onOpen,
       onCompose,
       hasMore: true,
@@ -182,6 +185,9 @@ test("home switches community modes, searches, and opens existing detail routes"
     );
     expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([48, 21, 0]);
     expect(root.findByType("FlatList").props.data).toEqual(posts);
+    expect(
+      root.findByType("ListHeader").findByProps({ accessibilityLabel: "새 게시글 쓰기" })
+    ).toBeDefined();
     await act(async () => root.findByType("FlatList").props.onEndReached());
     expect(onLoadMore).toHaveBeenCalledTimes(1);
     const post = root.findByType("FlatList").props.renderItem({ item: posts[0] });

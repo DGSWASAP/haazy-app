@@ -43,10 +43,14 @@ function CommunityContent({ profile }) {
   const { postId } = useLocalSearchParams();
   const [token, setToken] = useState("");
   const [categoryId, setCategoryId] = useState(null);
+  const [categoriesById, setCategoriesById] = useState(
+    () => new Map(DEFAULT_CATEGORY_IDS.map(id => [id, { id, name: `카테고리 ${id}` }]))
+  );
   const [posts, setPosts] = useState([]);
   const [nextPage, setNextPage] = useState(null);
   const [loadMoreError, setLoadMoreError] = useState("");
   const [communityMode, setCommunityMode] = useState("highlights");
+  const [searchQuery, setSearchQuery] = useState(null);
   const [screen, setScreen] = useState("feed");
   const [selected, setSelected] = useState(null);
   const [editingId, setEditingId] = useState(null);
@@ -102,6 +106,17 @@ function CommunityContent({ profile }) {
         setPosts(current =>
           append ? [...new Map([...current, ...data].map(post => [post.id, post])).values()] : data
         );
+        setCategoriesById(current => {
+          const next = new Map(current);
+          for (const post of data) {
+            if (Number.isSafeInteger(post.categoryId) && post.categoryId >= 0)
+              next.set(post.categoryId, {
+                id: post.categoryId,
+                name: post.category || `카테고리 ${post.categoryId}`,
+              });
+          }
+          return next;
+        });
         setNextPage(data.length === POST_PAGE_SIZE ? page + 1 : null);
       } catch (e) {
         if (controller.signal.aborted) return;
@@ -188,16 +203,6 @@ function CommunityContent({ profile }) {
     }, [cancelRead, load, openPost, postId, profile?.id])
   );
 
-  const categoriesById = new Map(
-    DEFAULT_CATEGORY_IDS.map(id => [id, { id, name: `카테고리 ${id}` }])
-  );
-  for (const post of posts) {
-    if (Number.isSafeInteger(post.categoryId) && post.categoryId >= 0)
-      categoriesById.set(post.categoryId, {
-        id: post.categoryId,
-        name: post.category || `카테고리 ${post.categoryId}`,
-      });
-  }
   const categories = [...categoriesById.values()];
   const selectedCategory = categoriesById.get(categoryId) ?? categories[0];
 
@@ -216,6 +221,7 @@ function CommunityContent({ profile }) {
         await updatePost(editingId, title.trim(), body.trim(), token);
       } else {
         await createPost(title.trim(), body.trim(), token, selectedCategory.id);
+        setSearchQuery(null);
       }
       setEditingId(null);
       setTitle("");
@@ -349,6 +355,8 @@ function CommunityContent({ profile }) {
           posts={posts}
           community={communityMode}
           onCommunityChange={setCommunityMode}
+          searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
           loading={loading}
           error={error}
           hasMore={nextPage !== null}
