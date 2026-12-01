@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import ProfileAvatar from "../mypage/ProfileAvatar";
 import detailStyles from "./detailStyles";
@@ -23,15 +23,18 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
   const [replies, setReplies] = useState({});
   const [count, setCount] = useState(null);
   const [content, setContent] = useState("");
-  const [target, setTarget] = useState(null);
+  const [openCommentId, setOpenCommentId] = useState(null);
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [loadingReplies, setLoadingReplies] = useState(false);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState("");
   const [mutating, setMutating] = useState(false);
   const [loaded, setLoaded] = useState(null);
   const busy = mutating || loaded?.postId !== post.id || loaded?.token !== token;
-  const [confirm, setConfirm] = useState(null);
+  const [menu, setMenu] = useState(null);
   const pending = useRef(false);
   const input = useRef(null);
+  const replyInput = useRef(null);
   useEffect(() => {
     const controller = new AbortController();
     pending.current = true;
@@ -70,48 +73,64 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
       setMutating(false);
     }
   }
-  function publish() {
-    if (!content.trim() || content.length > 1000) return;
-    if (editing && !isAuthor(editing)) return;
-    return run(async () => {
-      if (editing) await updateComment(post.id, editing.id, content.trim(), token);
-      else if (target) await createReply(post.id, target, content.trim(), token);
-      else await createComment(post.id, content.trim(), token);
-      setContent("");
-      setEditing(null);
-      if (target) {
-        const items = await listReplies(post.id, target, token);
-        setReplies(current => ({ ...current, [target]: items }));
-      } else setComments(await listComments(post.id, token));
-    });
+  async function refreshReplies(commentId) {
+    const items = await listReplies(post.id, commentId, token);
+    setReplies(current => ({ ...current, [commentId]: items }));
   }
-  function loadReplies(commentId) {
+  function publish(parent, edit, draft) {
+    if (!draft.trim() || draft.length > 1000) return;
+    if (edit && !isAuthor(edit.comment)) return;
     return run(async () => {
-      const items = await listReplies(post.id, commentId, token);
-      setReplies(current => ({ ...current, [commentId]: items }));
-    });
-  }
-  function remove() {
-    if (!isAuthor(confirm?.comment)) return;
-    return run(async () => {
-      const { comment, parent } = confirm;
-      if (parent) await deleteReply(post.id, parent, comment.id, token);
-      else await deleteComment(post.id, comment.id, token);
-      // Clear deleted state before refreshing; a failed refresh must not leave a stale target.
-      setConfirm(null);
-      if (editing?.id === comment.id || (!parent && target === comment.id)) {
+      if (edit) {
+        await updateComment(post.id, edit.comment.id, draft.trim(), token);
         setEditing(null);
-        setTarget(null);
+      } else if (parent !== null) {
+        await createReply(post.id, parent, draft.trim(), token);
+        setReplyDrafts(current => ({ ...current, [parent]: "" }));
+      } else {
+        await createComment(post.id, draft.trim(), token);
         setContent("");
       }
-      if (parent) {
+      if (parent !== null) await refreshReplies(parent);
+      else setComments(await listComments(post.id, token));
+    });
+  }
+  function toggleReplies(commentId) {
+    if (pending.current) return;
+    setMenu(null);
+    if (openCommentId === commentId) {
+      setOpenCommentId(null);
+      return;
+    }
+    setOpenCommentId(commentId);
+    return run(async () => {
+      setLoadingReplies(true);
+      try {
+        await refreshReplies(commentId);
+      } finally {
+        setLoadingReplies(false);
+      }
+    });
+  }
+  function remove(comment, parent) {
+    if (!isAuthor(comment)) return;
+    return run(async () => {
+      if (parent !== null) await deleteReply(post.id, parent, comment.id, token);
+      else await deleteComment(post.id, comment.id, token);
+      // Clear deleted state before refreshing so it stays cleared if the request fails.
+      setMenu(null);
+      if (editing?.comment.id === comment.id || editing?.parent === comment.id) {
+        setEditing(null);
+      }
+      if (parent !== null) {
         setReplies(current => ({
           ...current,
           [parent]: current[parent]?.filter(item => item.id !== comment.id),
         }));
-        const items = await listReplies(post.id, parent, token);
-        setReplies(current => ({ ...current, [parent]: items }));
+        await refreshReplies(parent);
       } else {
+        if (openCommentId === comment.id) setOpenCommentId(null);
+        setReplyDrafts(current => ({ ...current, [comment.id]: "" }));
         setComments(current => current.filter(item => item.id !== comment.id));
         setReplies(current => {
           const next = { ...current };
@@ -122,7 +141,110 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
       }
     });
   }
+
+  function composer(parent = null) {
+    const isReply = parent !== null;
+    const label = isReply ? "대댓글" : "댓글";
+    const edit = editing?.parent === parent ? editing : null;
+    const draft = edit ? edit.content : isReply ? (replyDrafts[parent] ?? "") : content;
+
+    return (
+      <View style={isReply ? detailStyles.replyComposer : detailStyles.composer}>
+        {edit && <Text style={detailStyles.meta}>{label} 수정</Text>}
+        <View style={detailStyles.composerRow}>
+          <TextInput
+            ref={isReply ? replyInput : input}
+            accessibilityLabel={`${label} 내용`}
+            placeholder={`${label}을 남겨주세요`}
+            placeholderTextColor="#737373"
+            multiline
+            maxLength={1000}
+            editable={!busy}
+            value={draft}
+            onChangeText={value => {
+              if (edit) setEditing({ ...edit, content: value });
+              else if (isReply) setReplyDrafts(current => ({ ...current, [parent]: value }));
+              else setContent(value);
+            }}
+            style={detailStyles.input}
+          />
+          <Action
+            label={`${label} 저장`}
+            disabled={busy || !draft.trim()}
+            onPress={() => publish(parent, edit, draft)}
+          >
+            <Icon name="arrow-up-circle" size={32} color="#202020" />
+          </Action>
+        </View>
+        {edit && (
+          <Action label={`${label} 수정 취소`} disabled={busy} onPress={() => setEditing(null)}>
+            <Text style={detailStyles.meta}>취소</Text>
+          </Action>
+        )}
+      </View>
+    );
+  }
+
+  function commentMenu(comment, parent, menuOpen) {
+    return (
+      <>
+        <Action
+          label="댓글 더보기"
+          disabled={busy}
+          selected={menuOpen}
+          style={detailStyles.commentMenuButton}
+          onPress={() => setMenu(menuOpen ? null : { id: comment.id, parent })}
+        >
+          <Icon name="ellipsis-horizontal" color="#737373" />
+        </Action>
+        {menuOpen &&
+          (menu.confirming ? (
+            <View style={detailStyles.commentConfirmation}>
+              <Text>댓글을 삭제할까요?</Text>
+              <View style={detailStyles.commentMenu}>
+                <Action label="댓글 삭제 취소" disabled={busy} onPress={() => setMenu(null)}>
+                  <Text style={detailStyles.meta}>취소</Text>
+                </Action>
+                <Action
+                  label="댓글 삭제 확인"
+                  disabled={busy}
+                  onPress={() => remove(comment, parent)}
+                >
+                  <Text style={detailStyles.deleteAction}>삭제 확인</Text>
+                </Action>
+              </View>
+            </View>
+          ) : (
+            <View style={detailStyles.commentMenu}>
+              <Action
+                label="댓글 수정"
+                disabled={busy}
+                onPress={() => {
+                  setMenu(null);
+                  setEditing({ comment, parent, content: comment.content });
+                  (parent === null ? input : replyInput).current?.focus();
+                }}
+              >
+                <Text style={detailStyles.meta}>수정</Text>
+              </Action>
+              <Action
+                label="댓글 삭제"
+                disabled={busy}
+                onPress={() => setMenu({ ...menu, confirming: true })}
+              >
+                <Text style={detailStyles.deleteAction}>삭제</Text>
+              </Action>
+            </View>
+          ))}
+      </>
+    );
+  }
+
   function row(comment, parent) {
+    const isReply = parent !== null;
+    const expanded = !isReply && openCommentId === comment.id;
+    const ownComment = isAuthor(comment);
+    const menuOpen = menu?.id === comment.id && menu.parent === parent;
     const name =
       comment.authorNickname ||
       comment.author?.nickname ||
@@ -130,10 +252,23 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
       comment.authorName ||
       comment.author?.name ||
       `사용자 ${comment.authorId}`;
+    const body = (
+      <>
+        <Text style={[detailStyles.commentName, ownComment && detailStyles.commentNameWithMenu]}>
+          {name}
+        </Text>
+        <View style={detailStyles.commentMessage}>
+          <Text style={detailStyles.commentText}>{comment.content}</Text>
+          {!isReply && (
+            <Icon name={expanded ? "chevron-up" : "chevron-down"} size={16} color="#737373" />
+          )}
+        </View>
+      </>
+    );
     return (
-      <View key={comment.id} style={parent ? detailStyles.reply : detailStyles.comment}>
+      <View key={comment.id} style={isReply ? detailStyles.reply : detailStyles.comment}>
         <View style={detailStyles.bubble}>
-          <View style={[detailStyles.commentAvatar, parent && detailStyles.replyAvatar]}>
+          <View style={[detailStyles.commentAvatar, isReply && detailStyles.replyAvatar]}>
             {Number.isSafeInteger(comment.authorId) && comment.authorId > 0 && onProfile ? (
               <Action label="댓글 작성자 프로필" onPress={() => onProfile(comment.authorId)}>
                 <ProfileAvatar size={36} />
@@ -142,54 +277,35 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
               <ProfileAvatar size={36} />
             )}
           </View>
-          <Text style={detailStyles.commentName}>{name}</Text>
-          <Text style={detailStyles.commentText}>{comment.content}</Text>
-          <View style={detailStyles.commentActions}>
-            {!parent && (
-              <>
-                <Action label="답글 보기" disabled={busy} onPress={() => loadReplies(comment.id)}>
-                  <Text style={detailStyles.meta}>답글 보기</Text>
-                </Action>
-                <Action
-                  label="답글 작성"
-                  disabled={busy}
-                  onPress={() => {
-                    setTarget(comment.id);
-                    setEditing(null);
-                    setContent("");
-                    input.current?.focus();
-                  }}
-                >
-                  <Text style={detailStyles.meta}>답글</Text>
-                </Action>
-              </>
-            )}
-            {isAuthor(comment) && (
-              <>
-                <Action
-                  label="댓글 수정"
-                  disabled={busy}
-                  onPress={() => {
-                    setEditing(comment);
-                    setTarget(parent || null);
-                    setContent(comment.content);
-                    input.current?.focus();
-                  }}
-                >
-                  <Text style={detailStyles.meta}>수정</Text>
-                </Action>
-                <Action
-                  label="댓글 삭제"
-                  disabled={busy}
-                  onPress={() => setConfirm({ comment, parent })}
-                >
-                  <Text style={detailStyles.meta}>삭제</Text>
-                </Action>
-              </>
-            )}
-          </View>
+          {isReply ? (
+            <View style={detailStyles.commentBody}>{body}</View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${name}, ${comment.content}`}
+              accessibilityHint={expanded ? "대댓글 접기" : "대댓글 목록과 입력창 열기"}
+              accessibilityState={{ expanded, disabled: busy }}
+              disabled={busy}
+              onPress={() => toggleReplies(comment.id)}
+              style={({ pressed }) => [
+                detailStyles.commentBody,
+                pressed && detailStyles.commentPressed,
+              ]}
+            >
+              {body}
+            </Pressable>
+          )}
+          {ownComment && commentMenu(comment, parent, menuOpen)}
         </View>
-        {!parent && replies[comment.id]?.map(item => row(item, comment.id))}
+        {expanded && (
+          <>
+            {replies[comment.id]?.map(item => row(item, comment.id))}
+            {loadingReplies && !replies[comment.id] && (
+              <ActivityIndicator accessibilityLabel="대댓글 불러오는 중" color="#737373" />
+            )}
+            {composer(comment.id)}
+          </>
+        )}
       </View>
     );
   }
@@ -235,10 +351,11 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
           </Text>
           <Action
             label="댓글 작성으로 이동"
+            disabled={busy}
             onPress={() => {
-              if (editing || target) setContent("");
-              setEditing(null);
-              setTarget(null);
+              setMenu(null);
+              setOpenCommentId(null);
+              if (editing?.parent === null) setEditing(null);
               input.current?.focus();
             }}
           >
@@ -272,52 +389,7 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
         ) : null}
         {comments.filter(item => item.parentId == null).map(item => row(item, null))}
       </View>
-      {confirm && (
-        <View style={detailStyles.composer}>
-          <Text>댓글을 삭제할까요?</Text>
-          <Action label="댓글 삭제 확인" disabled={busy} onPress={remove}>
-            <Text>삭제 확인</Text>
-          </Action>
-          <Action label="댓글 삭제 취소" disabled={busy} onPress={() => setConfirm(null)}>
-            <Text>취소</Text>
-          </Action>
-        </View>
-      )}
-      <View style={detailStyles.composer}>
-        {(target || editing) && (
-          <Text style={detailStyles.meta}>{editing ? "댓글 수정" : "답글 작성"}</Text>
-        )}
-        <View style={detailStyles.composerRow}>
-          <TextInput
-            ref={input}
-            accessibilityLabel="댓글 내용"
-            placeholder="댓글을 남겨주세요"
-            placeholderTextColor="#737373"
-            multiline
-            maxLength={1000}
-            editable={!busy}
-            value={content}
-            onChangeText={setContent}
-            style={detailStyles.input}
-          />
-          <Action label="댓글 저장" disabled={busy || !content.trim()} onPress={publish}>
-            <Icon name="arrow-up-circle" size={32} color="#202020" />
-          </Action>
-        </View>
-        {(target || editing) && (
-          <Action
-            label="댓글 작성 취소"
-            disabled={busy}
-            onPress={() => {
-              setTarget(null);
-              setEditing(null);
-              setContent("");
-            }}
-          >
-            <Text style={detailStyles.meta}>취소</Text>
-          </Action>
-        )}
-      </View>
+      {composer()}
       {error ? (
         <Text accessibilityRole="alert" style={detailStyles.error}>
           {error}

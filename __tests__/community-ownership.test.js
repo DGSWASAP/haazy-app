@@ -14,7 +14,7 @@ const hosts = Object.fromEntries(
     "Image",
   ].map(name => [name, name])
 );
-async function detail(currentUserId, check, getCount = async () => ({ count: 3 }), post = {}) {
+async function detail(currentUserId, check, getCount = async () => ({ count: 3 }), post = {}, api) {
   const load = createLoader({
     "react-native": hosts,
     "./CommunityUI": { Avatar: "Avatar", Action: "Action", Icon: "Icon", styles: {} },
@@ -32,6 +32,7 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
         { id: 3, authorId: 1, parentId: 2, content: "내 답글" },
         { id: 4, authorId: 2, parentId: 2, content: "다른 답글" },
       ],
+      ...api,
     },
   });
   let tree;
@@ -54,12 +55,20 @@ test("comment_and_reply_manage_controls_belong_only_to_verified_author", () =>
   detail(1, async root => {
     const actions = label =>
       root.findAllByType("Action").filter(node => node.props.label === label);
+    expect(actions("댓글 더보기")).toHaveLength(1);
+    expect(actions("댓글 수정")).toHaveLength(0);
+    expect(actions("댓글 삭제")).toHaveLength(0);
+    await act(async () => actions("댓글 더보기")[0].props.onPress());
     expect(actions("댓글 수정")).toHaveLength(1);
     expect(actions("댓글 삭제")).toHaveLength(1);
-    await act(async () => actions("답글 보기")[1].props.onPress());
-    expect(actions("댓글 수정")).toHaveLength(2);
-    expect(actions("댓글 삭제")).toHaveLength(2);
-    expect(actions("답글 작성")).toHaveLength(2);
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "댓글 별명, 다른 댓글" }).props.onPress()
+    );
+    expect(actions("댓글 더보기")).toHaveLength(2);
+    expect(actions("댓글 수정")).toHaveLength(0);
+    await act(async () => actions("댓글 더보기")[1].props.onPress());
+    expect(actions("댓글 수정")).toHaveLength(1);
+    expect(actions("댓글 삭제")).toHaveLength(1);
   }));
 test.each([undefined, null, 0, "1"])(
   "unverified_identity_has_no_comment_manage_controls (%s)",
@@ -68,7 +77,7 @@ test.each([undefined, null, 0, "1"])(
       expect(
         root
           .findAllByType("Action")
-          .some(node => ["댓글 수정", "댓글 삭제"].includes(node.props.label))
+          .some(node => ["댓글 더보기", "댓글 수정", "댓글 삭제"].includes(node.props.label))
       ).toBe(false);
     })
 );
@@ -246,7 +255,9 @@ test("comment_submission_keeps_open_replies_and_shows_server_nickname", () =>
     const actions = label =>
       root.findAllByType("Action").filter(node => node.props.label === label);
     const text = () => root.findAllByType("Text").map(node => node.props.children);
-    await act(async () => actions("답글 보기")[1].props.onPress());
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "댓글 별명, 다른 댓글" }).props.onPress()
+    );
     expect(text()).toContain("내 답글");
     expect(text()).toContain("댓글 별명");
     await act(async () =>
@@ -255,6 +266,71 @@ test("comment_submission_keeps_open_replies_and_shows_server_nickname", () =>
     await act(async () => actions("댓글 저장")[0].props.onPress());
     expect(text()).toContain("내 답글");
   }));
+
+test("tapping a comment opens its reply composer, preserves its draft and posts to that comment", async () => {
+  const createReply = jest.fn(async () => {});
+  await detail(
+    1,
+    async root => {
+      const comment = () => root.findByProps({ accessibilityLabel: "댓글 별명, 다른 댓글" });
+      const input = () => root.findAllByProps({ accessibilityLabel: "대댓글 내용" });
+      expect(input()).toHaveLength(0);
+      expect(comment().props.accessibilityState.expanded).toBe(false);
+      await act(async () => comment().props.onPress());
+      expect(comment().props.accessibilityState.expanded).toBe(true);
+      expect(root.findByProps({ children: "내 답글" })).toBeDefined();
+      await act(async () => input()[0].props.onChangeText("새 대댓글"));
+      await act(async () => comment().props.onPress());
+      expect(input()).toHaveLength(0);
+      await act(async () => comment().props.onPress());
+      expect(input()[0].props.value).toBe("새 대댓글");
+      await act(async () => root.findByProps({ label: "대댓글 저장" }).props.onPress());
+      expect(createReply).toHaveBeenCalledWith(10, 2, "새 대댓글", "token");
+      expect(input()[0].props.value).toBe("");
+      expect(root.findByProps({ children: "다른 답글" })).toBeDefined();
+    },
+    undefined,
+    {},
+    { createReply }
+  );
+});
+
+test("reply menu edits or deletes the selected reply without affecting its parent", async () => {
+  let replies = [{ id: 3, authorId: 1, parentId: 2, content: "내 답글" }];
+  const updateComment = jest.fn(async (_postId, _commentId, content) => {
+    replies = [{ ...replies[0], content }];
+  });
+  const deleteReply = jest.fn(async () => {
+    replies = [];
+  });
+  await detail(
+    1,
+    async root => {
+      const action = label => root.findByProps({ label }).props.onPress();
+      const openMenu = () => root.findAllByProps({ label: "댓글 더보기" }).at(-1).props.onPress();
+      const comment = () => root.findByProps({ accessibilityLabel: "댓글 별명, 다른 댓글" });
+      await act(async () => comment().props.onPress());
+      await act(openMenu);
+      await act(async () => action("댓글 수정"));
+      const input = root.findByProps({ accessibilityLabel: "대댓글 내용" });
+      expect(input.props.value).toBe("내 답글");
+      await act(async () => input.props.onChangeText("수정한 대댓글"));
+      await act(async () => action("대댓글 저장"));
+      expect(updateComment).toHaveBeenCalledWith(10, 3, "수정한 대댓글", "token");
+      expect(root.findByProps({ children: "수정한 대댓글" })).toBeDefined();
+      await act(openMenu);
+      await act(async () => action("댓글 삭제"));
+      expect(deleteReply).not.toHaveBeenCalled();
+      await act(async () => action("댓글 삭제 확인"));
+      expect(deleteReply).toHaveBeenCalledWith(10, 2, 3, "token");
+      expect(comment().props.accessibilityState.expanded).toBe(true);
+      expect(root.findAllByProps({ children: "수정한 대댓글" })).toHaveLength(0);
+    },
+    undefined,
+    {},
+    { updateComment, deleteReply, listReplies: async () => replies }
+  );
+});
 
 test("normalize_post_prefers_server_metadata_and_keeps_zero_counts", () => {
   const { normalizePost } = createLoader()("src/services/api/community/communityApi.js");
@@ -509,14 +585,21 @@ test("bottom_bar_respects_active_route_tab_bar_visibility", async () => {
   }
 });
 
-test("comment_shortcut_leaves_reply_or_edit_mode", () =>
+test("comment_shortcut_returns_to_the_top_level_composer", () =>
   detail(1, async root => {
-    const actions = label =>
-      root.findAllByType("Action").filter(node => node.props.label === label);
-    for (const label of ["댓글 수정", "답글 작성"]) {
-      await act(async () => actions(label)[0].props.onPress());
-      expect(actions("댓글 작성 취소")).toHaveLength(1);
-      await act(async () => actions("댓글 작성으로 이동")[0].props.onPress());
-      expect(actions("댓글 작성 취소")).toHaveLength(0);
-    }
+    const press = async label => act(async () => root.findByProps({ label }).props.onPress());
+    const input = () => root.findByProps({ accessibilityLabel: "댓글 내용" });
+    await act(async () => input().props.onChangeText("댓글 초안"));
+    await press("댓글 더보기");
+    await press("댓글 수정");
+    expect(input().props.value).toBe("내 댓글");
+    await press("댓글 작성으로 이동");
+    expect(input().props.value).toBe("댓글 초안");
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "댓글 별명, 다른 댓글" }).props.onPress()
+    );
+    expect(root.findAllByProps({ accessibilityLabel: "대댓글 내용" })).toHaveLength(1);
+    await press("댓글 작성으로 이동");
+    expect(root.findAllByProps({ accessibilityLabel: "대댓글 내용" })).toHaveLength(0);
+    expect(input().props.value).toBe("댓글 초안");
   }));
