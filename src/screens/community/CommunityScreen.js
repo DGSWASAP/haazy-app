@@ -30,6 +30,7 @@ import { getAccessToken } from "../../services/session";
 
 // Category 4 is the create API example; 1 and 2 are used by existing posts.
 const DEFAULT_CATEGORY_IDS = [4, 1, 2];
+const POST_PAGE_SIZE = 10;
 
 export default function CommunityScreen() {
   const { profile } = useCurrentUser();
@@ -43,13 +44,15 @@ function CommunityContent({ profile }) {
   const [token, setToken] = useState("");
   const [categoryId, setCategoryId] = useState(null);
   const [posts, setPosts] = useState([]);
+  const [nextPage, setNextPage] = useState(null);
+  const [loadMoreError, setLoadMoreError] = useState("");
   const [communityMode, setCommunityMode] = useState("highlights");
   const [screen, setScreen] = useState("feed");
   const [selected, setSelected] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [readKind, setReadKind] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -63,33 +66,63 @@ function CommunityContent({ profile }) {
   );
   const activeRequest = useRef(null);
   const mutation = useRef(false);
+  const loadingMore = readKind === "more";
+  const loading = readKind !== null && !loadingMore;
   const canManageSelected = Boolean(profile && selected && selected.authorId === profile.id);
 
-  const load = useCallback(async currentToken => {
+  const cancelRead = useCallback(() => {
     activeRequest.current?.abort();
-    const controller = new AbortController();
-    activeRequest.current = controller;
-    setLoading(true);
-    setError("");
-    try {
-      const accessToken = currentToken ?? (await getAccessToken());
-      if (controller.signal.aborted) return;
-      if (!accessToken) throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
-      setToken(accessToken);
-      const data = await listPosts(accessToken, controller.signal);
-      if (!controller.signal.aborted) setPosts(data);
-    } catch (e) {
-      if (!controller.signal.aborted) setError(e.message);
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
+    activeRequest.current = null;
   }, []);
-  useEffect(() => () => activeRequest.current?.abort(), []);
+
+  const load = useCallback(
+    async (page = 0) => {
+      const append = page > 0;
+      if (append && activeRequest.current) return;
+      cancelRead();
+      const controller = new AbortController();
+      activeRequest.current = controller;
+      setReadKind(append ? "more" : "posts");
+      setLoadMoreError("");
+      if (!append) {
+        setNextPage(null);
+        setError("");
+      }
+      try {
+        const accessToken = await getAccessToken();
+        if (controller.signal.aborted) return;
+        if (!accessToken)
+          throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
+        setToken(accessToken);
+        const data = await listPosts(accessToken, controller.signal, {
+          page,
+          size: POST_PAGE_SIZE,
+        });
+        if (controller.signal.aborted) return;
+        setPosts(current =>
+          append ? [...new Map([...current, ...data].map(post => [post.id, post])).values()] : data
+        );
+        setNextPage(data.length === POST_PAGE_SIZE ? page + 1 : null);
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        const message = e?.message || "게시글 목록을 불러오지 못했습니다.";
+        if (append) setLoadMoreError(message);
+        else setError(message);
+      } finally {
+        if (!controller.signal.aborted) {
+          activeRequest.current = null;
+          setReadKind(null);
+        }
+      }
+    },
+    [cancelRead]
+  );
+  useEffect(() => cancelRead, [cancelRead]);
 
   const back = useCallback(() => {
     if (mutation.current) return;
-    activeRequest.current?.abort();
-    setLoading(false);
+    cancelRead();
+    setReadKind(null);
     setConfirmDelete(false);
     setMenuOpen(false);
     setError("");
@@ -101,7 +134,7 @@ function CommunityContent({ profile }) {
     setScreen("feed");
     setCommunityMode("feed");
     if (postId) router.setParams({ postId: undefined });
-  }, [editingId, postId, router, screen]);
+  }, [cancelRead, editingId, postId, router, screen]);
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -113,39 +146,46 @@ function CommunityContent({ profile }) {
     }, [screen, back])
   );
 
-  const openPost = useCallback(async id => {
-    if (mutation.current) return;
-    activeRequest.current?.abort();
-    const controller = new AbortController();
-    activeRequest.current = controller;
-    setScreen("detail");
-    setSelected(null);
-    setLoading(true);
-    setError("");
-    setNotice("");
-    setConfirmDelete(false);
-    setMenuOpen(false);
-    try {
-      const accessToken = await getAccessToken();
-      if (controller.signal.aborted) return;
-      if (!accessToken) throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
-      setToken(accessToken);
-      const post = await getPost(id, accessToken, controller.signal);
-      if (!controller.signal.aborted) setSelected(post);
-    } catch (e) {
-      if (!controller.signal.aborted) setError(e.message);
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, []);
+  const openPost = useCallback(
+    async id => {
+      if (mutation.current) return;
+      cancelRead();
+      const controller = new AbortController();
+      activeRequest.current = controller;
+      setScreen("detail");
+      setSelected(null);
+      setReadKind("detail");
+      setError("");
+      setNotice("");
+      setConfirmDelete(false);
+      setMenuOpen(false);
+      try {
+        const accessToken = await getAccessToken();
+        if (controller.signal.aborted) return;
+        if (!accessToken)
+          throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
+        setToken(accessToken);
+        const post = await getPost(id, accessToken, controller.signal);
+        if (!controller.signal.aborted) setSelected(post);
+      } catch (e) {
+        if (!controller.signal.aborted) setError(e.message);
+      } finally {
+        if (!controller.signal.aborted) {
+          activeRequest.current = null;
+          setReadKind(null);
+        }
+      }
+    },
+    [cancelRead]
+  );
 
   useFocusEffect(
     useCallback(() => {
       if (!profile?.id) return;
       if (typeof postId === "string" && /^[1-9]\d*$/.test(postId)) openPost(postId);
       else load();
-      return () => activeRequest.current?.abort();
-    }, [load, openPost, postId, profile?.id])
+      return cancelRead;
+    }, [cancelRead, load, openPost, postId, profile?.id])
   );
 
   const categoriesById = new Map(
@@ -207,6 +247,7 @@ function CommunityContent({ profile }) {
       setMenuOpen(false);
       setNotice("게시글을 삭제했습니다.");
       if (postId) router.setParams({ postId: undefined });
+      else await load();
     } catch (e) {
       setError(e.message);
     } finally {
@@ -310,8 +351,12 @@ function CommunityContent({ profile }) {
           onCommunityChange={setCommunityMode}
           loading={loading}
           error={error}
+          hasMore={nextPage !== null}
+          loadingMore={loadingMore}
+          loadMoreError={loadMoreError}
           notice={notice}
           onRefresh={() => load()}
+          onLoadMore={() => nextPage !== null && load(nextPage)}
           onOpen={openPost}
           authenticated={Boolean(token)}
           onLogin={() => router.push(ROUTES.LOGIN)}

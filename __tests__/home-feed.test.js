@@ -8,6 +8,7 @@ test("home switches community modes, searches, and opens existing detail routes"
   const push = jest.fn();
   const onOpen = jest.fn();
   const onCompose = jest.fn();
+  const onLoadMore = jest.fn();
   let reduceMotion = false;
   const reduceMotionListeners = new Set();
   function setReduceMotion(enabled) {
@@ -114,6 +115,8 @@ test("home switches community modes, searches, and opens existing detail routes"
       onCommunityChange,
       onOpen,
       onCompose,
+      hasMore: true,
+      onLoadMore,
       canCompose: true,
       onRefresh() {},
     });
@@ -154,6 +157,7 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(indicator.props.style[1].transform[0].translateX.value).toBe(48);
     await act(async () => home.props.onPress());
     expect(root.findByType("FlatList").props.data).toEqual([]);
+    expect(root.findByType("FlatList").props.onEndReached).toBeUndefined();
     expect(root.findByType("ErrandCarousel").props.items.map(item => item.id)).toEqual(["1"]);
     expect(
       root.findAllByProps({ accessibilityLabel: "진행중인 심부름, 3,000P, 진행중" })
@@ -178,6 +182,8 @@ test("home switches community modes, searches, and opens existing detail routes"
     );
     expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([48, 21, 0]);
     expect(root.findByType("FlatList").props.data).toEqual(posts);
+    await act(async () => root.findByType("FlatList").props.onEndReached());
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
     const post = root.findByType("FlatList").props.renderItem({ item: posts[0] });
     post.props.onOpen("10");
     expect(onOpen).toHaveBeenCalledWith("10");
@@ -195,6 +201,11 @@ test("home switches community modes, searches, and opens existing detail routes"
     );
     expect(root.findByType("FlatList").props.data).toEqual([]);
     expect(root.findByType("ErrandCarousel").props.items).toEqual([]);
+    expect(root.findByType("FlatList").props.onEndReached).toBeUndefined();
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "이전 게시글 더 불러오기" }).props.onPress()
+    );
+    expect(onLoadMore).toHaveBeenCalledTimes(2);
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
