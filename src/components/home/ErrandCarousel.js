@@ -25,6 +25,11 @@ const FEATURED_LIMIT = 6;
 const CENTER_HOLD_MS = 2400;
 const SCROLL_EVENT_GRACE_MS = 1000;
 
+function originalCardOffset(x, firstOffset, cycle) {
+  const relative = Math.round((x - firstOffset) / CARD_STEP) * CARD_STEP;
+  return firstOffset + (((relative % cycle) + cycle) % cycle);
+}
+
 function ErrandCarouselCard({ item, index, itemCount, trackCount, inset, scrollX, onOpen }) {
   const [photo] = getErrandPhotos(item);
   const points = `${item.price.toLocaleString("ko-KR")}P`;
@@ -94,6 +99,7 @@ export default function ErrandCarousel({ items, onOpen }) {
   const offset = useRef(0);
   const alignedTrack = useRef(null);
   const onArrival = useRef(null);
+  const userDrag = useRef(false);
   const [paused, setPaused] = useState(false);
   const [touching, setTouching] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -160,8 +166,8 @@ export default function ErrandCarousel({ items, onOpen }) {
       }
 
       function advance() {
-        const relative = Math.round((offset.current - firstOffset) / CARD_STEP) * CARD_STEP;
-        const centered = firstOffset + (((relative % cycle) + cycle) % cycle);
+        userDrag.current = false;
+        const centered = originalCardOffset(offset.current, firstOffset, cycle);
         if (Math.abs(offset.current - centered) > 1) jumpTo(centered);
         target = centered + CARD_STEP;
         timer = setTimeout(settle, SCROLL_EVENT_GRACE_MS);
@@ -179,7 +185,9 @@ export default function ErrandCarousel({ items, onOpen }) {
       }
 
       onArrival.current = x => {
-        if (target !== null && Math.abs(target - x) <= 1) settle();
+        if (target === null || Math.abs(target - x) > 1) return false;
+        settle();
+        return true;
       };
       hold();
       return () => {
@@ -188,6 +196,26 @@ export default function ErrandCarousel({ items, onOpen }) {
       };
     }, [cycle, dragging, firstOffset, jumpTo, looping, paused, touching])
   );
+
+  const finishScroll = useCallback(
+    x => {
+      if (onArrival.current?.(x) || !firstOffset) return;
+      const snapped = Math.round(x / CARD_STEP) * CARD_STEP;
+      if (Math.abs(snapped - x) > 1) return;
+      const original = originalCardOffset(snapped, firstOffset, cycle);
+      if (original !== snapped && Math.abs(offset.current - original) > 1) jumpTo(original);
+    },
+    [cycle, firstOffset, jumpTo]
+  );
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const viewport = scroll.current?.getScrollableNode?.();
+    if (!viewport) return;
+    const handleEnd = () => finishScroll(viewport.scrollLeft);
+    viewport.addEventListener("scrollend", handleEnd);
+    return () => viewport.removeEventListener("scrollend", handleEnd);
+  }, [finishScroll]);
 
   return (
     <View>
@@ -209,6 +237,7 @@ export default function ErrandCarousel({ items, onOpen }) {
       <Animated.ScrollView
         ref={scroll}
         horizontal
+        style={Platform.OS === "web" ? styles.webScroll : undefined}
         showsHorizontalScrollIndicator={false}
         onLayout={event => setWidth(event.nativeEvent.layout.width)}
         onContentSizeChange={() => {
@@ -222,10 +251,22 @@ export default function ErrandCarousel({ items, onOpen }) {
         onTouchStart={() => setTouching(true)}
         onTouchEnd={() => setTouching(false)}
         onTouchCancel={() => setTouching(false)}
-        onScrollBeginDrag={() => setDragging(true)}
-        onScrollEndDrag={() => setDragging(false)}
-        onMomentumScrollBegin={() => setDragging(true)}
-        onMomentumScrollEnd={() => setDragging(false)}
+        onScrollBeginDrag={() => {
+          userDrag.current = true;
+          setDragging(true);
+        }}
+        onScrollEndDrag={({ nativeEvent }) => {
+          setDragging(false);
+          if (!nativeEvent.velocity?.x) finishScroll(nativeEvent.contentOffset.x);
+        }}
+        onMomentumScrollBegin={() => {
+          if (userDrag.current) setDragging(true);
+        }}
+        onMomentumScrollEnd={({ nativeEvent }) => {
+          userDrag.current = false;
+          setDragging(false);
+          finishScroll(nativeEvent.contentOffset.x);
+        }}
         onScroll={onScroll}
         scrollEventThrottle={16}
       >
@@ -259,7 +300,12 @@ const styles = StyleSheet.create({
   title: { color: SEMANTIC.secondary, fontSize: 17, fontWeight: "500" },
   play: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   track: { height: CARD_SIZE + 20 + CARD_GROWTH * 2 },
-  cardSlot: { position: "absolute", top: 8 + CARD_GROWTH },
+  webScroll: { scrollSnapType: "x mandatory" },
+  cardSlot: {
+    position: "absolute",
+    top: 8 + CARD_GROWTH,
+    ...(Platform.OS === "web" ? { scrollSnapAlign: "center" } : {}),
+  },
   card: {
     width: CARD_SIZE,
     height: CARD_SIZE,
