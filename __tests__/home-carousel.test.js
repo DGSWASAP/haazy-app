@@ -183,6 +183,8 @@ test("carousel waits with each card centered, then slides one card and wraps wit
     expect(scrollTo).toHaveBeenCalledTimes(1);
     await advance(1);
     expect(scrollTo).toHaveBeenLastCalledWith({ x: 360, animated: true });
+    await act(async () => root.findByType("ScrollView").props.onMomentumScrollBegin());
+    expect(pendingTimers()).toBe(1);
     await advance(400);
     await scrollEvent(360);
     await advance(2399);
@@ -198,6 +200,22 @@ test("carousel waits with each card centered, then slides one card and wraps wit
       [{ x: 360, animated: true }],
     ]);
     await background();
+    expect(pendingTimers()).toBe(0);
+  }));
+
+test("a manual swipe from a paused carousel settles on the accessible copy of the card", () =>
+  carousel(async ({ root, scrollEvent, scrollTo, pendingTimers }) => {
+    const scroll = root.findByType("ScrollView").props;
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "심부름 자동 슬라이드 일시정지" }).props.onPress()
+    );
+    await act(async () => scroll.onScrollBeginDrag());
+    await scrollEvent(540);
+    await act(async () =>
+      scroll.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 540 } } })
+    );
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 180, animated: false });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
     expect(pendingTimers()).toBe(0);
   }));
 
