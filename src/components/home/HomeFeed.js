@@ -28,6 +28,8 @@ export default function HomeFeed({
   posts,
   community,
   onCommunityChange,
+  searchQuery,
+  onSearchQueryChange,
   loading,
   error,
   hasMore,
@@ -46,10 +48,9 @@ export default function HomeFeed({
   const list = useRef(null);
   const previews = useHomePreviews();
   const [mode, setMode] = useState("home");
-  const [searching, setSearching] = useState(false);
-  const [query, setQuery] = useState("");
   const [headerHeight, setHeaderHeight] = useState(HOME_HEADER_HEIGHT);
-  const keyword = query.trim().toLowerCase();
+  const searching = searchQuery !== null;
+  const keyword = searchQuery?.trim().toLowerCase() ?? "";
   const matches = (...values) => values.join(" ").toLowerCase().includes(keyword);
   const canLoadMore = community === "feed" && hasMore && !loading && !loadingMore && !error;
   const activeErrands = previews.errands.items.filter(
@@ -70,7 +71,9 @@ export default function HomeFeed({
       !["COMPLETED", "CLOSED"].includes(item.status) &&
       matches(item.title, item.location)
   );
-  const filteredPosts = posts.filter(post => matches(post.title, post.body, post.name));
+  const filteredPosts = keyword
+    ? posts.filter(post => matches(post.title, post.body, post.name))
+    : posts;
   const openErrand = id => router.push({ pathname: ROUTES.ERRAND_DETAIL, params: { id } });
   const refresh = () => Promise.all([onRefresh(), previews.refresh()]);
 
@@ -82,7 +85,7 @@ export default function HomeFeed({
           {...previews.errands}
           empty={
             errands.length === 0
-              ? query
+              ? keyword
                 ? "검색된 심부름이 없어요."
                 : "새로운 심부름을 기다리고 있어요."
               : ""
@@ -107,7 +110,7 @@ export default function HomeFeed({
           {...previews.lost}
           empty={
             lost.length === 0
-              ? query
+              ? keyword
                 ? "검색된 분실물이 없어요."
                 : "현재 찾고 있는 분실물이 없어요."
               : ""
@@ -139,7 +142,22 @@ export default function HomeFeed({
           {notice}
         </Text>
       )}
-      {community === "feed" && <PreviewState loading={loading} error={error} onRetry={onRefresh} />}
+      {community === "feed" && (
+        <>
+          <PreviewState loading={loading} error={error} onRetry={onRefresh} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="새 게시글 쓰기"
+            accessibilityState={{ disabled: !canCompose }}
+            disabled={!canCompose}
+            onPress={onCompose}
+            style={styles.write}
+          >
+            <Ionicons name="create-outline" size={19} color={SEMANTIC.textInverse} />
+            <Text style={styles.writeText}>이야기 쓰기</Text>
+          </Pressable>
+        </>
+      )}
     </>
   );
 
@@ -157,8 +175,7 @@ export default function HomeFeed({
             value={mode}
             onChange={next => {
               setMode(next);
-              setSearching(false);
-              setQuery("");
+              onSearchQueryChange(null);
             }}
           />
           <Pressable
@@ -167,8 +184,7 @@ export default function HomeFeed({
             accessibilityState={{ expanded: searching }}
             onPress={() => {
               setMode("home");
-              setSearching(!searching);
-              setQuery("");
+              onSearchQueryChange(searching ? null : "");
             }}
             style={styles.searchButton}
           >
@@ -196,10 +212,10 @@ export default function HomeFeed({
               accessibilityLabel="홈 검색어"
               placeholder="홈에 불러온 글 검색"
               placeholderTextColor={SEMANTIC.textSecondary}
-              autoFocus
-              value={query}
+              autoFocus={searchQuery === ""}
+              value={searchQuery}
               onChangeText={value => {
-                setQuery(value);
+                onSearchQueryChange(value);
                 onCommunityChange("feed");
                 list.current?.scrollToOffset({ offset: 0, animated: false });
               }}
@@ -245,36 +261,18 @@ export default function HomeFeed({
           ListFooterComponent={
             community === "highlights" ? (
               <HomeHighlights />
-            ) : (
-              <>
-                {loadingMore || loadMoreError ? (
-                  <PreviewState loading={loadingMore} error={loadMoreError} onRetry={onLoadMore} />
-                ) : (
-                  !!keyword &&
-                  canLoadMore && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="이전 게시글 더 불러오기"
-                      onPress={onLoadMore}
-                      style={styles.retry}
-                    >
-                      <Text style={styles.body}>이전 게시글 더 불러오기</Text>
-                    </Pressable>
-                  )
-                )}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="새 게시글 쓰기"
-                  accessibilityState={{ disabled: !canCompose }}
-                  disabled={!canCompose}
-                  onPress={onCompose}
-                  style={styles.write}
-                >
-                  <Ionicons name="create-outline" size={19} color={SEMANTIC.textInverse} />
-                  <Text style={styles.writeText}>이야기 쓰기</Text>
-                </Pressable>
-              </>
-            )
+            ) : loadingMore || loadMoreError ? (
+              <PreviewState loading={loadingMore} error={loadMoreError} onRetry={onLoadMore} />
+            ) : keyword && canLoadMore ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="이전 게시글 더 불러오기"
+                onPress={onLoadMore}
+                style={styles.retry}
+              >
+                <Text style={styles.body}>이전 게시글 더 불러오기</Text>
+              </Pressable>
+            ) : null
           }
           onEndReached={canLoadMore && !keyword && !loadMoreError ? onLoadMore : undefined}
           onEndReachedThreshold={0.35}
