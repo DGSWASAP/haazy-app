@@ -30,8 +30,12 @@ export default function HomeFeed({
   onCommunityChange,
   loading,
   error,
+  hasMore,
+  loadingMore,
+  loadMoreError,
   notice,
   onRefresh,
+  onLoadMore,
   onOpen,
   onCompose,
   canCompose,
@@ -45,8 +49,9 @@ export default function HomeFeed({
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [headerHeight, setHeaderHeight] = useState(HOME_HEADER_HEIGHT);
-  const matches = (...values) =>
-    values.join(" ").toLowerCase().includes(query.trim().toLowerCase());
+  const keyword = query.trim().toLowerCase();
+  const matches = (...values) => values.join(" ").toLowerCase().includes(keyword);
+  const canLoadMore = community === "feed" && hasMore && !loading && !loadingMore && !error;
   const activeErrands = previews.errands.items.filter(
     item =>
       [
@@ -229,7 +234,11 @@ export default function HomeFeed({
           ListEmptyComponent={
             community === "feed" && !loading && !error ? (
               <Text style={styles.state}>
-                {query ? "검색 결과가 없어요." : "첫 번째 이야기를 들려주세요."}
+                {keyword
+                  ? hasMore
+                    ? "불러온 게시글에서 검색 결과가 없어요."
+                    : "검색 결과가 없어요."
+                  : "첫 번째 이야기를 들려주세요."}
               </Text>
             ) : null
           }
@@ -237,19 +246,38 @@ export default function HomeFeed({
             community === "highlights" ? (
               <HomeHighlights />
             ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="새 게시글 쓰기"
-                accessibilityState={{ disabled: !canCompose }}
-                disabled={!canCompose}
-                onPress={onCompose}
-                style={styles.write}
-              >
-                <Ionicons name="create-outline" size={19} color={SEMANTIC.textInverse} />
-                <Text style={styles.writeText}>이야기 쓰기</Text>
-              </Pressable>
+              <>
+                {loadingMore || loadMoreError ? (
+                  <PreviewState loading={loadingMore} error={loadMoreError} onRetry={onLoadMore} />
+                ) : (
+                  !!keyword &&
+                  canLoadMore && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="이전 게시글 더 불러오기"
+                      onPress={onLoadMore}
+                      style={styles.retry}
+                    >
+                      <Text style={styles.body}>이전 게시글 더 불러오기</Text>
+                    </Pressable>
+                  )
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="새 게시글 쓰기"
+                  accessibilityState={{ disabled: !canCompose }}
+                  disabled={!canCompose}
+                  onPress={onCompose}
+                  style={styles.write}
+                >
+                  <Ionicons name="create-outline" size={19} color={SEMANTIC.textInverse} />
+                  <Text style={styles.writeText}>이야기 쓰기</Text>
+                </Pressable>
+              </>
             )
           }
+          onEndReached={canLoadMore && !keyword && !loadMoreError ? onLoadMore : undefined}
+          onEndReachedThreshold={0.35}
           refreshing={Boolean(loading || previews.errands.loading || previews.lost.loading)}
           progressViewOffset={headerHeight}
           onRefresh={refresh}
