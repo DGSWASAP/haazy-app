@@ -292,6 +292,76 @@ test("like_count_is_unknown_while_loading_and_zero_only_after_server_confirmatio
   );
 });
 
+test("community loads ten posts, retries and appends the next page only once", async () => {
+  const first = Array.from({ length: 10 }, (_, index) => ({ id: String(20 - index) }));
+  let rejectPage;
+  const listPosts = jest
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockImplementationOnce(() => new Promise((_, reject) => (rejectPage = reject)))
+    .mockResolvedValueOnce([first.at(-1), { id: "10" }])
+    .mockResolvedValueOnce([{ id: "21" }]);
+  await feed(
+    1,
+    async root => {
+      const props = () => root.findByType("HomeFeed").props;
+      expect(listPosts).toHaveBeenCalledTimes(1);
+      expect(listPosts.mock.calls[0][2]).toEqual({ page: 0, size: 10 });
+      expect(props().posts).toEqual(first);
+      expect(props().hasMore).toBe(true);
+
+      await act(async () => {
+        props().onLoadMore();
+        props().onLoadMore();
+      });
+      expect(listPosts).toHaveBeenCalledTimes(2);
+      expect(listPosts.mock.calls[1][2]).toEqual({ page: 1, size: 10 });
+      expect(props().loadingMore).toBe(true);
+
+      await act(async () => rejectPage(new Error("연결 오류")));
+      expect(props().loadMoreError).toBe("연결 오류");
+      expect(props().posts).toEqual(first);
+      await act(async () => props().onLoadMore());
+      expect(listPosts.mock.calls[2][2]).toEqual({ page: 1, size: 10 });
+      expect(props().posts).toEqual([...first, { id: "10" }]);
+      expect(props().hasMore).toBe(false);
+      await act(async () => props().onLoadMore());
+      expect(listPosts).toHaveBeenCalledTimes(3);
+
+      await act(async () => props().onRefresh());
+      expect(listPosts.mock.calls[3][2]).toEqual({ page: 0, size: 10 });
+      expect(props().posts).toEqual([{ id: "21" }]);
+    },
+    { listPosts, open: false }
+  );
+});
+
+test("community refresh supersedes an in-flight next page", async () => {
+  const first = Array.from({ length: 10 }, (_, index) => ({ id: String(index + 1) }));
+  let completePage;
+  const listPosts = jest
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockImplementationOnce(() => new Promise(resolve => (completePage = resolve)))
+    .mockResolvedValueOnce([{ id: "fresh" }]);
+  await feed(
+    1,
+    async root => {
+      const props = () => root.findByType("HomeFeed").props;
+      await act(async () => {
+        props().onLoadMore();
+      });
+      await act(async () => props().onRefresh());
+      expect(listPosts.mock.calls[1][1].aborted).toBe(true);
+      await act(async () => completePage([{ id: "stale" }]));
+      expect(props().posts).toEqual([{ id: "fresh" }]);
+      expect(props().loadingMore).toBe(false);
+      expect(props().hasMore).toBe(false);
+    },
+    { listPosts, open: false }
+  );
+});
+
 test("community_blur_aborts_read_and_refocus_reloads_even_with_same_token", async () => {
   const requests = [];
   const listPosts = jest.fn(

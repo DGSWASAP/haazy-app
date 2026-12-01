@@ -32,8 +32,8 @@ export function normalizePost(post) {
       : [],
   };
 }
-export async function listPosts(token, signal) {
-  const data = await request("/community/posts", token, { signal });
+export async function listPosts(token, signal, { page, size } = {}) {
+  const data = await request("/community/posts", token, { query: { page, size }, signal });
   if (!Array.isArray(data)) throw new Error("게시글 목록이 배열이 아닙니다.");
   return data.map(normalizePost);
 }
