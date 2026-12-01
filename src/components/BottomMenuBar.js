@@ -1,17 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  Animated,
-  Easing,
-  Image,
-  Keyboard,
-  Platform,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
+import { useEffect, useState } from "react";
+import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 import { IMAGES } from "../constants/images";
+import { GlassSelectionGlyph, GlassSelectionIndicator, useReducedMotion } from "./GlassSelection";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "./LiquidGlassBackdrop";
 
 const TAB_CONFIG = {
@@ -39,136 +30,6 @@ const TAB_CONFIG = {
 const INDICATOR_HEIGHT = 62;
 const INDICATOR_HORIZONTAL_PADDING = 12;
 const ICON_CONTAINER_HEIGHT = 54;
-
-function moveTabValue(value, toValue) {
-  return Animated.timing(value, {
-    toValue,
-    duration: 300,
-    easing: Easing.bezier(0.42, 0, 0.58, 1),
-    useNativeDriver: Platform.OS !== "web",
-    isInteraction: false,
-  });
-}
-
-function useReducedMotion(measured) {
-  const [reduceMotion, setReduceMotion] = useState(true);
-
-  useEffect(() => {
-    if (!measured) return;
-    let active = true;
-    const update = enabled => {
-      if (active) setReduceMotion(enabled);
-    };
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then(update)
-      .catch(() => {});
-    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", update);
-    return () => {
-      active = false;
-      subscription.remove();
-    };
-  }, [measured]);
-
-  return reduceMotion;
-}
-
-function TabIndicator({ index, itemWidth, reduceMotion }) {
-  const target = itemWidth * index;
-  const [offset] = useState(() => new Animated.Value(target));
-  const previousWidth = useRef(itemWidth);
-  const previousTarget = useRef(target);
-
-  useLayoutEffect(() => {
-    const resized = previousWidth.current !== itemWidth;
-    const moved = previousTarget.current !== target;
-    previousWidth.current = itemWidth;
-    previousTarget.current = target;
-    if (reduceMotion || resized) {
-      offset.setValue(target);
-      return;
-    }
-    if (!moved) return;
-
-    const transition = moveTabValue(offset, target);
-    transition.start();
-    return () => transition.stop();
-  }, [itemWidth, offset, reduceMotion, target]);
-
-  const width = Math.min(INDICATOR_HEIGHT + INDICATOR_HORIZONTAL_PADDING * 2, itemWidth);
-  return (
-    <Animated.View
-      pointerEvents="none"
-      accessible={false}
-      style={[
-        styles.activeIndicator,
-        { width, left: (itemWidth - width) / 2, transform: [{ translateX: offset }] },
-      ]}
-    />
-  );
-}
-
-function IconWipeLayer({ name, size, offset, shift }) {
-  // Move the clipping window while keeping the glyph itself stationary.
-  const [mask, glyph] = useMemo(() => {
-    const translateX = shift === 0 ? offset : Animated.add(offset, shift);
-    return [translateX, Animated.multiply(translateX, -1)];
-  }, [offset, shift]);
-
-  return (
-    <Animated.View
-      style={[StyleSheet.absoluteFill, styles.wipeLayer, { transform: [{ translateX: mask }] }]}
-    >
-      <Animated.View style={{ transform: [{ translateX: glyph }] }}>
-        <Ionicons name={name} size={size} color="#000000" accessible={false} />
-      </Animated.View>
-    </Animated.View>
-  );
-}
-
-function TabGlyph({ icons, size, index, selectedIndex, reduceMotion }) {
-  const selected = index === selectedIndex;
-  const [offset] = useState(() => new Animated.Value(selected ? 0 : size));
-  const previousIndex = useRef(selectedIndex);
-  const isEmpty = useRef(!selected);
-  const animation = useRef(null);
-
-  useLayoutEffect(() => () => animation.current?.stop(), []);
-
-  useLayoutEffect(() => {
-    const previous = previousIndex.current;
-    previousIndex.current = selectedIndex;
-
-    if (reduceMotion) {
-      animation.current?.stop();
-      animation.current = null;
-      offset.setValue(selected ? 0 : size);
-      isEmpty.current = !selected;
-      return;
-    }
-    if (selected === (index === previous)) return;
-
-    const direction = Math.sign(selectedIndex - previous);
-    animation.current?.stop();
-    if (selected && isEmpty.current) offset.setValue(-direction * size);
-    isEmpty.current = false;
-    const transition = moveTabValue(offset, selected ? 0 : direction * size);
-    animation.current = transition;
-    transition.start(({ finished }) => {
-      if (finished && animation.current === transition) {
-        isEmpty.current = !selected;
-        animation.current = null;
-      }
-    });
-  }, [index, offset, reduceMotion, selected, selectedIndex, size]);
-
-  return (
-    <View pointerEvents="none" aria-hidden style={[styles.glyph, { width: size }]}>
-      <IconWipeLayer name={icons[0]} size={size} offset={offset} shift={-size} />
-      <IconWipeLayer name={icons[1]} size={size} offset={offset} shift={0} />
-      <IconWipeLayer name={icons[0]} size={size} offset={offset} shift={size} />
-    </View>
-  );
-}
 
 export default function BottomMenuBar({ state, descriptors, emitter, navigateToTab }) {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -207,6 +68,7 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
       descriptors[route.key].options.href !== null
   );
   const selectedIndex = visibleRoutes.findIndex(route => route.key === selectedRoute?.key);
+  const itemWidth = visibleRoutes.length ? rowWidth / visibleRoutes.length : 0;
 
   return (
     <View
@@ -217,10 +79,12 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
         <LiquidGlassBackdrop style={styles.glass} />
         <View style={styles.items} onLayout={event => setRowWidth(event.nativeEvent.layout.width)}>
           {rowWidth > 0 && selectedIndex >= 0 && (
-            <TabIndicator
+            <GlassSelectionIndicator
               index={selectedIndex}
-              itemWidth={rowWidth / visibleRoutes.length}
+              itemWidth={itemWidth}
+              width={Math.min(INDICATOR_HEIGHT + INDICATOR_HORIZONTAL_PADDING * 2, itemWidth)}
               reduceMotion={reduceMotion}
+              style={styles.activeIndicator}
             />
           )}
           {visibleRoutes.map((route, index) => {
@@ -262,12 +126,20 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
                       />
                     </View>
                   ) : rowWidth > 0 && selectedIndex >= 0 ? (
-                    <TabGlyph
-                      icons={config.icons}
-                      size={config.size}
+                    <GlassSelectionGlyph
+                      width={config.size}
                       index={index}
                       selectedIndex={selectedIndex}
                       reduceMotion={reduceMotion}
+                      style={styles.glyph}
+                      renderGlyph={filled => (
+                        <Ionicons
+                          name={config.icons[filled ? 1 : 0]}
+                          size={config.size}
+                          color="#000000"
+                          accessible={false}
+                        />
+                      )}
                     />
                   ) : (
                     <Ionicons
@@ -338,8 +210,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  glyph: { height: ICON_CONTAINER_HEIGHT, overflow: "hidden" },
-  wipeLayer: { justifyContent: "center", overflow: "hidden" },
+  glyph: { height: ICON_CONTAINER_HEIGHT },
   activeIndicator: {
     position: "absolute",
     top: "50%",

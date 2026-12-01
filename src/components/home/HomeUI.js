@@ -2,10 +2,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
 import { IMAGES } from "../../constants/images";
 import { SEMANTIC } from "../../constants/theme/color";
+import { GlassSelectionGlyph, GlassSelectionIndicator, useReducedMotion } from "../GlassSelection";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../LiquidGlassBackdrop";
-import styles from "./styles";
+import styles, { TOGGLE_TAB_WIDTH } from "./styles";
 
 export function HomeToggle({ options, value, onChange, glass = false }) {
+  const selectedIndex = options.findIndex(option => option.value === value);
+  const animateSelection = glass && selectedIndex >= 0;
+  const reduceMotion = useReducedMotion(animateSelection);
+  const inactiveColor = glass ? SEMANTIC.textSecondary : SEMANTIC.secondaryMuted;
+
   return (
     <View
       accessibilityRole="tablist"
@@ -16,30 +22,51 @@ export function HomeToggle({ options, value, onChange, glass = false }) {
       ]}
     >
       {glass && <LiquidGlassBackdrop style={styles.toggleGlass} />}
-      {options.map(({ value: optionValue, label, icon, Icon }) => {
-        const selected = value === optionValue;
-        const inactiveColor = glass ? SEMANTIC.textSecondary : SEMANTIC.secondaryMuted;
-        const color = selected ? SEMANTIC.secondary : inactiveColor;
-        return (
-          <Pressable
-            key={optionValue}
-            accessibilityRole="tab"
-            accessibilityLabel={label}
-            accessibilityState={{ selected }}
-            onPress={() => onChange(optionValue)}
-            style={[
-              styles.toggleTab,
-              selected && (glass ? styles.glassToggleSelected : styles.toggleSelected),
-            ]}
-          >
-            {Icon ? (
+      <View style={styles.toggleRow}>
+        {animateSelection && (
+          <GlassSelectionIndicator
+            index={selectedIndex}
+            itemWidth={TOGGLE_TAB_WIDTH}
+            reduceMotion={reduceMotion}
+            style={styles.glassToggleSelected}
+          />
+        )}
+        {options.map(({ value: optionValue, label, icon, Icon }, index) => {
+          const selected = index === selectedIndex;
+          const renderGlyph = active => {
+            const color = active ? SEMANTIC.secondary : inactiveColor;
+            return Icon ? (
               <Icon width={18} height={24} color={color} accessible={false} />
             ) : (
               <Ionicons name={icon} size={21} color={color} accessible={false} />
-            )}
-          </Pressable>
-        );
-      })}
+            );
+          };
+
+          return (
+            <Pressable
+              key={optionValue}
+              accessibilityRole="tab"
+              accessibilityLabel={label}
+              accessibilityState={{ selected }}
+              onPress={() => onChange(optionValue)}
+              style={[styles.toggleTab, !glass && selected && styles.toggleSelected]}
+            >
+              {animateSelection ? (
+                <GlassSelectionGlyph
+                  width={Icon ? 18 : 21}
+                  index={index}
+                  selectedIndex={selectedIndex}
+                  reduceMotion={reduceMotion}
+                  style={styles.toggleGlyph}
+                  renderGlyph={renderGlyph}
+                />
+              ) : (
+                renderGlyph(selected)
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }

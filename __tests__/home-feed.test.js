@@ -8,6 +8,14 @@ test("home switches community modes, searches, and opens existing detail routes"
   const push = jest.fn();
   const onOpen = jest.fn();
   const onCompose = jest.fn();
+  let reduceMotionChanged;
+  const timing = jest.fn((offset, { toValue }) => ({
+    start(onEnd) {
+      offset.setValue(toValue);
+      onEnd?.({ finished: true });
+    },
+    stop() {},
+  }));
   const previews = {
     errands: {
       items: [
@@ -44,7 +52,32 @@ test("home switches community modes, searches, and opens existing detail routes"
       TextInput: "TextInput",
       ActivityIndicator: "ActivityIndicator",
       Platform: { OS: "ios" },
-      StyleSheet: { create: value => value },
+      StyleSheet: {
+        create: value => value,
+        absoluteFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+      },
+      AccessibilityInfo: {
+        isReduceMotionEnabled: async () => false,
+        addEventListener: (_, listener) => {
+          reduceMotionChanged = listener;
+          return { remove() {} };
+        },
+      },
+      Animated: {
+        View: "Animated.View",
+        Value: class {
+          constructor(value) {
+            this.setValue(value);
+          }
+          setValue(value) {
+            this.value = value;
+          }
+        },
+        add: (offset, shift) => ({ offset, shift }),
+        multiply: (offset, scale) => ({ offset, scale }),
+        timing,
+      },
+      Easing: { bezier: jest.fn() },
       FlatList: props =>
         React.createElement(
           "FlatList",
@@ -92,12 +125,29 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(header.props.style).toMatchObject({ position: "absolute", top: 0 });
     expect(header.props.style.backgroundColor).toBeUndefined();
     const matching = root.findByProps({ accessibilityLabel: "랜덤 매칭" });
+    const home = root.findByProps({ accessibilityLabel: "홈" });
     expect(root.findAllByType("LiquidGlassView")).toHaveLength(1);
-    expect(matching.findAllByType("RandomMatchIcon")).toHaveLength(1);
+    expect(timing).not.toHaveBeenCalled();
     await act(async () => matching.props.onPress());
     expect(matching.props.accessibilityState.selected).toBe(true);
-    expect(root.findAllByType("RandomMatchIcon")).toHaveLength(2);
-    await act(async () => root.findByProps({ accessibilityLabel: "홈" }).props.onPress());
+    expect(root.findAllByType("RandomMatchIcon").some(icon => icon.props.width === 27)).toBe(true);
+    expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([48, 21, 0]);
+    expect(timing.mock.calls.every(([, config]) => config.duration === 300)).toBe(true);
+
+    timing.mockClear();
+    await act(async () => home.props.onPress());
+    expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([0, 0, -18]);
+
+    timing.mockClear();
+    await act(async () => reduceMotionChanged(true));
+    await act(async () => matching.props.onPress());
+    expect(matching.props.accessibilityState.selected).toBe(true);
+    expect(timing).not.toHaveBeenCalled();
+    const indicator = root
+      .findAllByType("Animated.View")
+      .find(view => view.props.pointerEvents === "none");
+    expect(indicator.props.style[1].transform[0].translateX.value).toBe(48);
+    await act(async () => home.props.onPress());
     expect(root.findByType("FlatList").props.data).toEqual([]);
     expect(root.findByType("ErrandCarousel").props.items.map(item => item.id)).toEqual(["1"]);
     expect(
