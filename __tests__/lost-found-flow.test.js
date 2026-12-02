@@ -94,6 +94,7 @@ async function mount(
       "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+      ...(native.location ? { "expo-location": native.location } : {}),
       "@services/requestId": { createRequestId: () => "request-1" },
       "../../services/api/errand/errandApi": {
         listErrands: async () => ({ content: [], totalPages: 0 }),
@@ -150,7 +151,8 @@ async function mount(
   };
 }
 const field = (h, label) =>
-  h.tree.root.findAllByType("TextInput").find(node => node.props.accessibilityLabel === label);
+  h.tree.root.findAllByType("TextInput").find(node => node.props.accessibilityLabel === label) ??
+  h.tree.root.findAllByType("input").find(node => node.props["aria-label"] === label);
 const button = (h, label) =>
   h.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel === label);
 const ids = h => h.tree.root.findByType("FlatList").props.data.map(item => item.id);
@@ -187,8 +189,10 @@ test.each(["LOST", "FOUND"])(
         field(h, "제목").props.onChangeText("이어폰");
         field(h, "설명").props.onChangeText("흰색 이어폰입니다.");
         field(h, "장소").props.onChangeText("본관 3층");
-        field(h, "날짜").props.onChangeText("2026-11-07");
-        field(h, "시간").props.onChangeText("15:30");
+        expect(field(h, "날짜").props.type).toBe("date");
+        expect(field(h, "시간").props.type).toBe("time");
+        field(h, "날짜").props.onChange({ target: { value: "2026-11-07" } });
+        field(h, "시간").props.onChange({ target: { value: "15:30" } });
       });
       const save = button(h, "게시글 저장");
       let saving;
@@ -631,7 +635,9 @@ test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", asy
   };
   try {
     const { Colors } = createLoader()("src/constants/theme/color.js");
-    const pageColor = flatten(h.tree.root.findAllByType("View")[0].props.style).backgroundColor;
+    const pageColor = flatten(
+      h.tree.root.findByType("KeyboardAvoidingView").props.style
+    ).backgroundColor;
     expect(pageColor).toBe(Colors.dark.background);
     const background = luminance(pageColor);
     for (const node of [
@@ -663,3 +669,89 @@ test("returning_to_the_same_editor_keeps_unsaved_draft_and_category", async () =
     await h.dispose();
   }
 });
+
+test("current location is selected explicitly, and a pending result cannot replace typed location", async () => {
+  const result = pending();
+  const coords = { latitude: 35.67, longitude: 128.44 };
+  const getCurrentPositionAsync = jest
+    .fn()
+    .mockResolvedValueOnce({ coords })
+    .mockReturnValueOnce(result.promise);
+  const h = await mount(
+    "src/screens/lostFound/LostItemEditorScreen.js",
+    {},
+    {},
+    "light",
+    undefined,
+    {
+      location: {
+        Accuracy: { Balanced: 3 },
+        requestForegroundPermissionsAsync: async () => ({ granted: true }),
+        getCurrentPositionAsync,
+        reverseGeocodeAsync: async () => [
+          { city: "대구", district: "달성군", street: "예시로", streetNumber: "1" },
+        ],
+      },
+    }
+  );
+  try {
+    expect(getCurrentPositionAsync).not.toHaveBeenCalled();
+    await act(async () => button(h, "현재 위치 선택").props.onPress());
+    expect(field(h, "장소").props.value).toBe("대구 달성군 예시로 1");
+    let locating;
+    await act(async () => {
+      locating = button(h, "현재 위치 선택").props.onPress();
+    });
+    await act(async () => field(h, "장소").props.onChangeText("본관 2층"));
+    await act(async () => {
+      result.resolve({ coords });
+      await locating;
+    });
+    expect(field(h, "장소").props.value).toBe("본관 2층");
+  } finally {
+    result.resolve({ coords });
+    await h.dispose();
+  }
+});
+
+test.each([
+  ["date", "날짜", "2026-12-02"],
+  ["time", "시간", "07:05"],
+])(
+  "native picker stores the selected local %s in the API format",
+  async (mode, label, expected) => {
+    const open = jest.fn(),
+      onChange = jest.fn();
+    const load = createLoader({
+      "@react-native-community/datetimepicker": {
+        DateTimePickerAndroid: { open, dismiss: jest.fn() },
+      },
+      "expo-router": { useFocusEffect: callback => React.useEffect(callback, [callback]) },
+      "react-native": {
+        View: "View",
+        Text: "Text",
+        Pressable: "Pressable",
+        Platform: { OS: "android" },
+        StyleSheet: { create: styles => styles },
+      },
+    });
+    const Picker = load("src/components/DateTimeField.native.js").default;
+    const { Colors } = load("src/constants/theme/color.js");
+    let tree;
+    try {
+      await act(async () => {
+        tree = create(
+          React.createElement(Picker, { mode, label, value: "", onChange, palette: Colors.light })
+        );
+      });
+      await act(async () => tree.root.findByType("Pressable").props.onPress());
+      const options = open.mock.calls[0][0];
+      expect(options.mode).toBe(mode);
+      expect(onChange).not.toHaveBeenCalled();
+      await act(async () => options.onValueChange({}, new Date(2026, 11, 2, 7, 5)));
+      expect(onChange).toHaveBeenCalledWith(expected);
+    } finally {
+      if (tree) await act(async () => tree.unmount());
+    }
+  }
+);

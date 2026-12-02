@@ -1,4 +1,3 @@
-import { SEMANTIC } from "../../../src/constants/theme/color";
 import BackIcon from "../../../src/components/BackIcon";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
@@ -9,13 +8,14 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import PhotoPostDraft from "../../../src/components/PhotoPostDraft";
+import PostLocationField from "../../../src/components/PostLocationField";
+import { PostFormField as FormField, postForm as form } from "../../../src/components/PostForm";
 import { ROUTES } from "../../../src/routes/routes";
 import {
   createErrand,
@@ -26,15 +26,6 @@ import {
 import { getAccessToken } from "../../../src/services/session";
 
 const MAX_POINT = 100000;
-
-function FormField({ label, children }) {
-  return (
-    <View style={form.field}>
-      <Text style={form.label}>{label}</Text>
-      {children}
-    </View>
-  );
-}
 
 export default function ErrandsWrite() {
   const { id } = useLocalSearchParams();
@@ -48,6 +39,7 @@ function ErrandForm({ id, userId }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [point, setPoint] = useState("");
+  const [location, setLocation] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const focusedView = useRef(null);
@@ -76,6 +68,7 @@ function ErrandForm({ id, userId }) {
           setTitle(item.title);
           setDescription(item.content ?? "");
           setPoint(String(item.price));
+          setLocation(item.location ?? "");
           setEditItem(item);
         } catch (error) {
           if (!controller.signal.aborted)
@@ -112,6 +105,7 @@ function ErrandForm({ id, userId }) {
         title: title.trim(),
         content: description.trim(),
         price: Number(point),
+        ...(location.trim() ? { location: location.trim() } : {}),
       };
       const token = await getAccessToken();
       if (view.signal.aborted) return;
@@ -221,6 +215,7 @@ function ErrandForm({ id, userId }) {
               value={description}
             />
           </FormField>
+          <PostLocationField value={location} onChange={setLocation} disabled={busy} optional />
           <FormField label="가격">
             <TextInput
               allowFontScaling={false}
@@ -251,73 +246,3 @@ function ErrandForm({ id, userId }) {
     </View>
   );
 }
-
-const form = StyleSheet.create({
-  flex: { flex: 1 },
-  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
-  scroll: { backgroundColor: SEMANTIC.background },
-  header: {
-    alignItems: "center",
-    flexDirection: "row",
-    height: 52,
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-  },
-  backButton: {
-    alignItems: "center",
-    flexDirection: "row",
-    height: 44,
-    width: 76,
-  },
-  backText: { color: "#202124", fontSize: 15 },
-  headerTitle: {
-    color: "#111",
-    flex: 1,
-    fontSize: 18,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  headerBalance: { width: 76 },
-  content: { flexGrow: 1, paddingTop: 22, paddingBottom: 54, paddingHorizontal: 16 },
-  photoPicker: { marginHorizontal: 12 },
-  field: { marginBottom: 40 },
-  label: {
-    color: "#171717",
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 12,
-    marginHorizontal: 12,
-  },
-  input: {
-    backgroundColor: "#fafafa",
-    borderRadius: 24,
-    color: "#222",
-    elevation: 3,
-    fontSize: 20,
-    height: 62,
-    includeFontPadding: false,
-    paddingHorizontal: 24,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.14,
-    shadowRadius: 6,
-  },
-  descriptionInput: { height: 170, fontSize: 16, lineHeight: 21, paddingTop: 18 },
-  priceInput: { height: 58 },
-  submitButton: {
-    alignItems: "center",
-    backgroundColor: "#6699ff",
-    borderRadius: 28,
-    elevation: 4,
-    height: 56,
-    justifyContent: "center",
-    marginHorizontal: 48,
-    marginTop: 20,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.18,
-    shadowRadius: 4,
-  },
-  pressed: { opacity: 0.8 },
-  submitText: { color: "#fff", fontSize: 17, fontWeight: "700" },
-});
