@@ -98,6 +98,17 @@ export async function getValidAccessToken() {
   return snapshot.accessToken;
 }
 
+async function sendForSession(path, snapshot, options) {
+  const result = await sendRequest(path, snapshot.accessToken, options);
+  try {
+    await assertCurrent(snapshot);
+  } catch (error) {
+    if (options.responseType === "blob") result?.close?.();
+    throw error;
+  }
+  return result;
+}
+
 export async function request(path, token, options = {}) {
   if (options.authenticated === false) return sendRequest(path, null, options);
   let snapshot = await getSession(token);
@@ -109,18 +120,14 @@ export async function request(path, token, options = {}) {
   }
   await assertCurrent(snapshot);
   try {
-    const result = await sendRequest(path, snapshot.accessToken, options);
-    await assertCurrent(snapshot);
-    return result;
+    return await sendForSession(path, snapshot, options);
   } catch (error) {
     if (!isSessionUnauthorized(error)) throw error;
     if (!refreshed && canRefresh(snapshot)) {
       const next = await refreshSession(snapshot);
       await assertCurrent(next);
       try {
-        const result = await sendRequest(path, next.accessToken, options);
-        await assertCurrent(next);
-        return result;
+        return await sendForSession(path, next, options);
       } catch (retryError) {
         if (isSessionUnauthorized(retryError)) await clearSessionIfCurrent(next.revision);
         throw retryError;

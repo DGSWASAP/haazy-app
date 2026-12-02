@@ -3,6 +3,39 @@ const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
 const authContract = require("./fixtures/contracts/auth.openapi.json");
 
+test("an authenticated binary response is released when its login changes before delivery", async () => {
+  let owner = { accessToken: "owner", identityRevision: 1, revision: 1 };
+  let closed = false;
+  const blob = {
+    close() {
+      closed = true;
+    },
+  };
+  const request = createLoader(
+    {
+      "../session": { getSession: async () => owner },
+      "react-native": { Platform: { OS: "web" } },
+    },
+    {
+      process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://example.com" } },
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        blob: async () => {
+          owner = { accessToken: "other", identityRevision: 2, revision: 2 };
+          return blob;
+        },
+      }),
+    }
+  )("src/services/api/api.js").request;
+  await assert.rejects(
+    request("/photo", undefined, { responseType: "blob" }),
+    error => error.code === "SESSION_CHANGED"
+  );
+  assert.equal(closed, true);
+  assert.equal(owner.accessToken, "other");
+});
+
 function harness(fetch) {
   let timeout,
     cleared = false;
@@ -108,6 +141,32 @@ async function mobileHarness(fetch, platform = "ios") {
   await session.saveSession({ accessToken: "original", refreshToken: refreshA, expiresIn: 3600 });
   return { ...load("src/services/api/api.js"), session, calls, load };
 }
+
+test("a refreshed binary response is released if another account logs in during delivery", async () => {
+  let closed = false;
+  const h = await mobileHarness(async (url, options) => {
+    if (url.endsWith("/refresh"))
+      return reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 });
+    if (options.headers.Authorization === "Bearer original") return reply(401, {});
+    return {
+      ok: true,
+      blob: async () => {
+        await h.session.saveSession({ accessToken: "other" });
+        return {
+          close: () => {
+            closed = true;
+          },
+        };
+      },
+    };
+  });
+  await assert.rejects(
+    h.request("/photo", undefined, { responseType: "blob" }),
+    error => error.code === "SESSION_CHANGED"
+  );
+  assert.equal(closed, true);
+  assert.equal((await h.session.getSession()).accessToken, "other");
+});
 
 test("concurrent_401_refreshes_once_and_retries_with_rotated_access", async () => {
   const started = deferred(),
