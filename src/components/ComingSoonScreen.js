@@ -1,18 +1,15 @@
 import { SEMANTIC } from "../constants/theme/color";
-import { Ionicons } from "@expo/vector-icons";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-export default function ComingSoonScreen({ title, icon, heading, description }) {
+export default function ComingSoonScreen({ title, icon, heading, description, topInset = 0 }) {
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={[styles.container, { paddingTop: 24 + topInset }]}>
       <Text style={styles.eyebrow}>HAAZY · OUR SCHOOL</Text>
       <Text accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
       <View style={styles.content}>
-        <View style={styles.icon}>
-          <Ionicons name={icon} size={36} color="#608EFF" />
-        </View>
+        <View style={styles.icon}>{icon}</View>
         <Text style={styles.badge}>준비 중</Text>
         <Text style={styles.heading}>{heading}</Text>
         <Text style={styles.description}>{description}</Text>

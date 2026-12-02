@@ -1,19 +1,57 @@
+/* global test, expect, jest */
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-async function withBar(check, prevented = false) {
+async function withBar(
+  check,
+  { prevented = false, glassSupported = false, platform = "ios" } = {}
+) {
+  const timing = jest.fn(() => ({ start: jest.fn(), stop: jest.fn() }));
+  const easeInOut = jest.fn();
+  const bezier = jest.fn(() => easeInOut);
+  let changeReduceMotion;
   const load = createLoader({
     "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "@callstack/liquid-glass": {
+      LiquidGlassView: "LiquidGlassView",
+      isLiquidGlassSupported: glassSupported,
+    },
     "react-native": {
       View: "View",
       Image: "Image",
       Pressable: "Pressable",
-      Platform: { OS: "ios" },
-      StyleSheet: { create: value => value, flatten: value => value },
+      Platform: { OS: platform },
+      StyleSheet: {
+        create: value => value,
+        flatten: value => value,
+        absoluteFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+      },
       Keyboard: { addListener: () => ({ remove() {} }) },
+      AccessibilityInfo: {
+        isReduceMotionEnabled: async () => false,
+        addEventListener: (_, listener) => {
+          changeReduceMotion = listener;
+          return { remove() {} };
+        },
+      },
+      Animated: {
+        View: "Animated.View",
+        add: (offset, shift) => ({ offset, shift }),
+        multiply: (offset, scale) => ({ offset, scale }),
+        Value: class {
+          constructor(value) {
+            this.setValue(value);
+          }
+          setValue(value) {
+            this.value = value;
+          }
+        },
+        timing,
+      },
+      Easing: { bezier },
     },
   });
   const Component = load("src/components/BottomMenuBar.js").default;
@@ -22,20 +60,28 @@ async function withBar(check, prevented = false) {
   const routes = [
     { key: "home-key", name: "home/Home" },
     { key: "chat-key", name: "chat" },
+    { key: "detail-key", name: "errand-detail" },
+    { key: "mypage-key", name: "mypage" },
   ];
+  const render = index =>
+    React.createElement(Component, {
+      state: { index, routes },
+      descriptors: Object.fromEntries(routes.map(route => [route.key, { options: {} }])),
+      emitter,
+      navigateToTab,
+    });
   let tree;
   try {
     await act(async () => {
-      tree = create(
-        React.createElement(Component, {
-          state: { index: 0, routes },
-          descriptors: Object.fromEntries(routes.map(route => [route.key, { options: {} }])),
-          emitter,
-          navigateToTab,
-        })
-      );
+      tree = create(render(0));
     });
-    await check(tree.root.findAllByType("Pressable"), emitter.emit, navigateToTab);
+    await check(tree.root.findAllByType("Pressable"), emitter.emit, navigateToTab, tree.root, {
+      timing,
+      bezier,
+      easeInOut,
+      select: index => act(async () => tree.update(render(index))),
+      reduceMotion: () => act(async () => changeReduceMotion(true)),
+    });
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
@@ -64,15 +110,154 @@ test("selected_tab_emits_press_without_navigating_again", () =>
   }));
 
 test("prevented_tab_press_does_not_navigate", () =>
-  withBar(async (tabs, emit, navigate) => {
-    await act(async () => tabs[1].props.onPress());
-    expect(emit).toHaveBeenCalledTimes(1);
-    expect(navigate).not.toHaveBeenCalled();
-  }, true));
+  withBar(
+    async (tabs, emit, navigate) => {
+      await act(async () => tabs[1].props.onPress());
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(navigate).not.toHaveBeenCalled();
+    },
+    { prevented: true }
+  ));
 
 test("tab_long_press_uses_sdk58_emitter", () =>
   withBar(async (tabs, emit, navigate) => {
     await act(async () => tabs[1].props.onLongPress());
     expect(emit).toHaveBeenCalledWith({ type: "tabLongPress", target: "chat-key" });
     expect(navigate).not.toHaveBeenCalled();
+  }));
+
+test("home_tab_bar_floats_over_content_without_an_opaque_container", () =>
+  withBar((tabs, emit, navigate, root) => {
+    const container = root.findAllByType("View")[0];
+    const style = Object.assign({}, ...[container.props.style].flat().filter(Boolean));
+    expect(style.backgroundColor).toBe("transparent");
+    expect(style.position).toBe("absolute");
+    expect(style.bottom).toBe(0);
+    expect(container.props.pointerEvents).toBe("box-none");
+  }));
+
+test.each([
+  ["ios", true, true],
+  ["ios", false, false],
+  ["android", true, false],
+  ["web", true, false],
+])("tab bar uses native glass only on supported iOS (%s, %s)", (platform, glassSupported, native) =>
+  withBar(
+    (tabs, emit, navigate, root) => {
+      const surfaces = root.findAllByType("LiquidGlassView");
+      expect(surfaces).toHaveLength(native ? 1 : 0);
+      if (native) {
+        expect(surfaces[0].props).toMatchObject({ effect: "regular", pointerEvents: "none" });
+      } else {
+        const surfaces = root
+          .findAllByType("View")
+          .map(view => Object.assign({}, ...[view.props.style].flat()));
+        expect(surfaces.some(style => style.backgroundColor === "rgba(255, 255, 255, 0.72)")).toBe(
+          true
+        );
+      }
+    },
+    { platform, glassSupported }
+  )
+);
+
+test("the tab indicator uses ease-in-out for the same duration over different distances", () =>
+  withBar(
+    async (tabs, emit, navigate, root, { timing, bezier, easeInOut, select, reduceMotion }) => {
+      const row = root.findAllByType("View").find(node => node.props.onLayout);
+      await act(async () => row.props.onLayout({ nativeEvent: { layout: { width: 300 } } }));
+      expect(timing).not.toHaveBeenCalled();
+
+      const indicator = root
+        .findAllByType("Animated.View")
+        .find(node => node.props.pointerEvents === "none");
+      const offset = indicator.props.style[1].transform[0].translateX;
+      const indicatorAnimations = () =>
+        timing.mock.results
+          .filter((_, index) => timing.mock.calls[index][0] === offset)
+          .map(result => result.value);
+      await select(1);
+      expect(bezier).toHaveBeenLastCalledWith(0.42, 0, 0.58, 1);
+      expect(timing).toHaveBeenCalledWith(
+        offset,
+        expect.objectContaining({ toValue: 100, duration: 300, easing: easeInOut })
+      );
+
+      await select(0);
+      await select(3);
+      expect(timing).toHaveBeenCalledWith(
+        offset,
+        expect.objectContaining({ toValue: 200, duration: 300, easing: easeInOut })
+      );
+      expect(indicatorAnimations()).toHaveLength(3);
+      for (const animation of indicatorAnimations().slice(0, 2))
+        expect(animation.stop).toHaveBeenCalled();
+
+      await reduceMotion();
+      expect(indicatorAnimations().at(-1).stop).toHaveBeenCalled();
+      await select(1);
+      expect(indicatorAnimations()).toHaveLength(3);
+      expect(offset.value).toBe(100);
+    }
+  ));
+
+test("filled icons follow the direction of the tab indicator and skip intermediate tabs", () =>
+  withBar(async (tabs, emit, navigate, root, { timing, easeInOut, select, reduceMotion }) => {
+    const row = root.findAllByType("View").find(node => node.props.onLayout);
+    await act(async () => row.props.onLayout({ nativeEvent: { layout: { width: 300 } } }));
+    const fillOffset = name =>
+      root
+        .findAllByType("Animated.View")
+        .find(
+          node =>
+            Array.isArray(node.props.style) &&
+            node.findAllByType("Ionicons").some(icon => icon.props.name === name)
+        )
+        .props.style.at(-1).transform[0].translateX;
+    const home = fillOffset("home");
+    const chat = fillOffset("paper-plane");
+
+    await select(3);
+    expect(home.value).toBe(0);
+    expect(timing).toHaveBeenCalledWith(
+      home,
+      expect.objectContaining({ toValue: 26, duration: 300, easing: easeInOut })
+    );
+    expect(timing.mock.calls.some(([offset]) => offset === chat)).toBe(false);
+
+    await select(1);
+    expect(chat.value).toBe(25);
+    expect(timing).toHaveBeenCalledWith(
+      chat,
+      expect.objectContaining({ toValue: 0, duration: 300, easing: easeInOut })
+    );
+
+    await reduceMotion();
+    await select(0);
+    expect(home.value).toBe(0);
+    expect(chat.value).toBe(25);
+  }));
+
+test("native icon clipping layers overlap instead of taking up separate rows", () =>
+  withBar(async (tabs, emit, navigate, root) => {
+    const row = root.findAllByType("View").find(node => node.props.onLayout);
+    await act(async () => row.props.onLayout({ nativeEvent: { layout: { width: 300 } } }));
+
+    const layers = root
+      .findAllByType("Animated.View")
+      .filter(
+        node => Array.isArray(node.props.style) && node.findAllByType("Ionicons").length === 1
+      );
+    expect(layers).toHaveLength(6);
+    for (const layer of layers) {
+      expect(Object.assign({}, ...layer.props.style)).toMatchObject({
+        position: "absolute",
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        justifyContent: "center",
+        overflow: "hidden",
+      });
+    }
   }));
