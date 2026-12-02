@@ -143,8 +143,7 @@ export default function MyConfig() {
   const handleOpenNotice = () => openGuide("notices");
   const handleOpenTerms = () => openGuide("terms");
   const handleOpenPrivacy = () => openGuide("privacy");
-  const handleWithdraw = () =>
-    showMessage("회원 탈퇴", "회원 탈퇴는 준비 중입니다. 현재는 탈퇴나 문의가 접수되지 않습니다.");
+  const handleWithdraw = () => router.push(ROUTES.WITHDRAWAL);
 
   const showUnavailable = title =>
     showMessage(title, "서비스 준비 중입니다. 지원되면 이용할 수 있습니다.");

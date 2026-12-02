@@ -8,6 +8,7 @@ export const ROUTES = {
   REPORT: "/features/mypage/report",
   REPORTS: "/features/mypage/reports",
   BLOCKS: "/features/mypage/blocks",
+  WITHDRAWAL: "/features/mypage/withdrawal",
   NOTIFICATIONS: "/features/mypage/notifications",
   MYCONFIG: "/features/mypage/myconfig",
   GOOGLE_LINK: "/features/mypage/google-link",

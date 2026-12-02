@@ -134,12 +134,11 @@ test("cache_requires_confirmation_and_reports_failure", () =>
     await act(async () => remove());
     expect(alerts.mock.calls.at(-1)[0]).toBe("캐시 삭제 실패");
   }));
-test("withdrawal_does_not_fake_support_submission_or_deletion", () =>
-  screen(async (root, alerts) => {
+test("withdrawal_opens_preview_without_submitting_or_claiming_deletion", () =>
+  screen(async (root, alerts, openURL, { push }) => {
     await act(async () => root.findByProps({ accessibilityLabel: "회원 탈퇴" }).props.onPress());
-    expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
-    expect(alerts.mock.calls.at(-1)[2]).toBeUndefined();
-    expect(JSON.stringify(alerts.mock.calls)).not.toMatch(/접수되었|모든 활동 데이터|support@/);
+    expect(push).toHaveBeenCalledWith("/features/mypage/withdrawal");
+    expect(alerts).not.toHaveBeenCalled();
   }));
 test.each([
   ["공지사항", "notices"],

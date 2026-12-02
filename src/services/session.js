@@ -241,6 +241,14 @@ export function clearSessionIfCurrent(expectedRevision, { retryLogout = false } 
     return true;
   });
 }
+export function clearSessionForIdentity(expectedIdentityRevision) {
+  return withSessionStorage(async () => {
+    const current = await loadSession();
+    if (!current || current.identityRevision !== expectedIdentityRevision) return false;
+    await removeSession(pendingLogouts(current));
+    return true;
+  });
+}
 export function getPendingSessionLogouts() {
   return withSessionStorage(async () => pendingLogouts(await readMobileRecord()));
 }
