@@ -27,7 +27,7 @@
 - [x] 포함한 27개 API의 최신 계약과 연결 위치 점검 및 자체 코드 리뷰. 계정 전환 시 버리는 바이너리 응답 자원을 정리하며, 일반 요청·토큰 갱신 후 재요청을 모두 회귀 검사한다.
 - [x] 로컬 API 대역을 사용하는 실제 브라우저 흐름 확인. 문의·신고 목록/상세 전환 오류 수정과 회귀 검사 추가.
 - [x] Expo 의존성 검사와 Android/iOS/Web export.
-- [ ] PR 작성 및 원격 CI 확인. 팀원 승인 없이 머지하지 않는다.
+- PR: [#75](https://github.com/DGSWASAP/haazy-app/pull/75), `develop` 대상 초안 및 팀원 리뷰 요청. 최신 원격 CI 결과는 PR에서 확인한다. 팀원 승인 없이 머지하지 않는다.
 
 Expo 58의 버전별 `ImagePicker`·`FileSystem` 공식 문서를 확인했다. 기본 전역 fetch가 Expo fetch이므로 네이티브 multipart에는 `File`을 넣는다. 기존 AI 초안 사진 요청도 같은 파일 직렬화 함수를 사용하도록 수정했으며 게시글 유형·요청 계약·화면 동선은 유지한다. 사진 선택 결과의 `fileSize`, `width`, `height`, 웹 `file`을 보존하고 MIME을 추정하지 않는다. Android 활동 복구는 원래 계정·대화와 대조하고 사용자가 미리보기 후 전송한다.
 
