@@ -1,6 +1,6 @@
 # 계정·소통 API 연결 (#74)
 
-2026-12-02 작업 중. 이슈: https://github.com/DGSWASAP/haazy-app/issues/74
+2026-12-02 구현 및 로컬 검증 완료. 이슈: https://github.com/DGSWASAP/haazy-app/issues/74
 
 ## 사용자 확인 범위
 
@@ -20,23 +20,57 @@
 - [x] 내 게시글의 이전 페이지 누락 수정. 최초 로그인 토큰으로 조회 범위를 고정하고 부분 페이지 실패를 전파한다.
 - [x] 일반 1:1 및 심부름·분실물 문의 채팅 열기. 서버가 확인한 상대·게시글 문맥의 방으로만 이동하고 중복 클릭·이탈 뒤 이동을 차단한다.
 - [x] 채팅 목록 페이지 전환, 기존 목록 갱신·실시간 구독·생성 실패 복구 보존. 이미 불러온 페이지를 갱신하고 실패한 다음 페이지를 재시도한다.
-- [ ] 채팅 사진 전송·인증 조회·본인 사진 삭제, 사진 선택 실패/복구·재시도 및 URL 정리.
-- [ ] 채팅 메시지 신고와 대화 참가자 프로필·신고·차단 진입.
+- [x] 채팅 사진 전송·인증 조회·본인 사진 삭제, 사진 선택 실패/복구·재시도 및 URL 정리.
+- [x] 채팅 메시지 신고와 대화 참가자 프로필·신고·차단 진입. 관리자 신고도 64비트 대상 ID를 보존한다.
+- [x] 회원 공지 목록·상세 및 관리자 작성·수정·삭제. 불확실한 작성의 중복 재전송 차단과 영구 삭제 확인. 기존 외부 공지 안내도 제공한다.
 - [x] 관리자 심부름 검토 목록·진행/보관 포인트·의견 조회·확인 후 최종 판정, 권한·경합·불확실한 결과 재조회.
-- [ ] 포함한 API의 계약 누락 점검, 코드 리뷰 및 남은 문제 수정.
-- [ ] 실제 브라우저 흐름 확인, Expo 의존성 검사와 Android/iOS/Web export.
+- [x] 포함한 27개 API의 최신 계약과 연결 위치 점검 및 자체 코드 리뷰. 계정 전환 시 버리는 바이너리 응답 자원을 정리하며, 일반 요청·토큰 갱신 후 재요청을 모두 회귀 검사한다.
+- [x] 로컬 API 대역을 사용하는 실제 브라우저 흐름 확인. 문의·신고 목록/상세 전환 오류 수정과 회귀 검사 추가.
+- [x] Expo 의존성 검사와 Android/iOS/Web export.
 - [ ] PR 작성 및 원격 CI 확인. 팀원 승인 없이 머지하지 않는다.
 
-2026-12-02 중간 검사: lint 경고/오류 없음, Jest 42개 suite의 391개 테스트, API 167개 통과. 최종 전체 완료 검증은 위 미완료 항목 구현 후 수행한다.
+Expo 58의 버전별 `ImagePicker`·`FileSystem` 공식 문서를 확인했다. 기본 전역 fetch가 Expo fetch이므로 네이티브 multipart에는 `File`을 넣는다. 기존 AI 초안 사진 요청도 같은 파일 직렬화 함수를 사용하도록 수정했으며 게시글 유형·요청 계약·화면 동선은 유지한다. 사진 선택 결과의 `fileSize`, `width`, `height`, 웹 `file`을 보존하고 MIME을 추정하지 않는다. Android 활동 복구는 원래 계정·대화와 대조하고 사용자가 미리보기 후 전송한다.
 
-다음 작업은 채팅 사진 3개 API와 메시지 신고·대화 참가자 정보 연결이다. Expo 58의 `ImagePicker`·`FileSystem` 공식 문서를 확인했다. 설치된 Expo 58은 기본 전역 fetch를 Expo fetch로 교체하므로 `File`을 multipart에 넣을 수 있다. 원래 UI 브랜치의 `c667deb`에 있는 `photoFormData.js`와 같은 방식을 채팅에 재사용할 수 있으며, 이번 범위에서 심부름·분실물 업로드 흐름을 바꾸지는 않는다. 사진 선택 결과의 `fileSize`, `width`, `height`, 웹 `file`을 보존하고 MIME을 추정하지 않아야 한다. Android 활동 복구는 원래 계정·대화와 대조하고 사용자가 미리보기 후 전송하도록 한다.
+## 백엔드에만 있던 API의 앱 연결
+
+| 기능           | 이번에 연결한 operation                                                                                                                                       | 어댑터 / 진입 화면                                           | 주요 검증                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 안내           | `GET /api/info/public`, `GET /api/info/member`                                                                                                                | `settings/guidesApi.js` / 가입 전·설정 안내                  | `guides-api.test.cjs`, `guides.test.js`                                                                                                                    |
+| 내 문의        | `GET·POST /api/users/me/inquiries`, `GET /api/users/me/inquiries/{id}`                                                                                        | `settings/memberApi.js` / 문의하기·내 문의                   | `member-inquiries-api.test.cjs`, `member-inquiries.test.js`                                                                                                |
+| 내 신고        | `GET·POST /api/users/me/reports`, `GET /api/users/me/reports/{id}`                                                                                            | `settings/safetyApi.js` / 글·댓글·회원·메시지 신고와 내 신고 | `safety-api.test.cjs`, `safety.test.js`, `admin-support-api.test.cjs`                                                                                      |
+| 차단           | `GET /api/users/me/blocks`, `PUT·DELETE /api/users/me/blocks/{userId}`                                                                                        | `settings/safetyApi.js` / 사용자 작업·차단 목록              | `safety-api.test.cjs`, `safety.test.js`                                                                                                                    |
+| 탈퇴           | `GET·POST /api/users/me/withdrawal`                                                                                                                           | `settings/withdrawalApi.js` / 회원 탈퇴                      | `withdrawal-api.test.cjs`, `withdrawal.test.js`                                                                                                            |
+| 대화 열기·목록 | `POST /api/chat/rooms/direct`, `POST /api/chat/rooms/inquiries/errands/{id}`, `POST /api/chat/rooms/inquiries/lost-items/{id}`, `GET /api/chat/rooms/my/page` | `chat/chatApi.js` / 공개 프로필·게시글 상세·채팅 목록        | `chat-opening-api.test.cjs`, `chat-opening.test.js`, `chat-management.test.js`                                                                             |
+| 채팅 사진      | `POST /api/chat/rooms/{id}/photos`, `GET·DELETE /api/chat/rooms/{id}/messages/{messageId}/photo`                                                              | `chat/chatPhotoApi.js` / 채팅방                              | `chat-photo-api.test.cjs`, `chat-photo-picker.test.js`, `chat-photo-view.test.js`, `chat-media-screen.test.js`, `chat-receive.test.js`, `request.test.cjs` |
+| 공지 게시판    | `GET /api/notices`, `GET /api/notices/{id}`, `POST /api/admin/notices`, `PUT·DELETE /api/admin/notices/{id}`                                                  | `settings/noticesApi.js` / 설정 → 공지사항                   | `notices-api.test.cjs`, `notices.test.js`                                                                                                                  |
+| 관리자 판정    | `GET /auth/admin/errand-reviews`, `POST /auth/admin/errand-reviews/{actionId}/resolve`                                                                        | `admin/reviewsApi.js` / 설정 → 심부름 정산 검토              | `admin-reviews-api.test.cjs`, `admin-reviews.test.js`                                                                                                      |
+
+합계 27개 operation이다. 기존 workflow·당사자 의견 조회, 공개 프로필, 텍스트 메시지 송수신, 읽음·실시간 갱신, 관리자 문의·신고 처리 등은 기존 어댑터를 재사용했다. 내 게시글은 기존 목록 API의 전체 페이지를 확인해 누락을 수정했다.
+
+## 백엔드 기능·설정이 필요한 항목
+
+- 기존 계약으로 위 범위를 구현했으므로 이번 작업에 새 endpoint는 필요하지 않다.
+- OpenAPI 공개 안내의 보안 표시와 일부 성공 응답 DTO 표기를 보완하면 계약 검증이 더 정확해진다.
+- 약관·개인정보 문서 URL은 서버 설정이 필요하다. 공개 조회 시 모두 `UNCONFIGURED`였다.
+- API가 없는 방해금지 시간·숨긴 사용자·연이 닿은 사람·결제는 사용자 확인에 따라 제외했다. 세부 정책과 계약 확정 후 별도 구현한다.
+- 본인 커뮤니티 글의 직접 페이지 조회 API는 규모가 커질 때 필요하다. 현재는 전체 목록을 페이지 단위로 읽어 본인 ID로 필터링한다.
+
+## 검증 증거와 한계
+
+- 최종 결과: lint 경고·오류 없음, Jest 46개 suite의 404개 테스트와 API 174개 테스트 통과. Expo SDK 의존성 호환성과 Android/iOS/Web export 성공.
+- 필수 검사: `npm run lint -- --no-cache`, `npm test -- --runInBand`, `npm run test:api`, 온라인 `npx expo install --check`, `npx expo export --platform all --max-workers 2`.
+- 브라우저: 로컬 API 대역으로 문의 목록·기존 답변·접수·상세 전환, 메시지 신고·신고 상세·목록 복귀, 인증된 사진 조회·본인 사진 삭제, 참가자 정보·차단·해제, 공개 프로필의 1:1 대화 열기·문자 전송, 문서 미설정 안내, 탈퇴 동의 전후 버튼 활성화, 관리자 검토 의견·최종 확인·완료 결과를 확인했다. 모바일 390px 폭의 탈퇴 화면도 확인했다. 마지막 브라우저 검사에서 console 오류·경고는 없었다.
+- 공지 브라우저: 로컬 대역으로 목록→상세→목록, 관리자 작성→본문 수정→삭제 확인→목록 반영을 확인했고 console 오류·경고가 없었다. 일반 회원의 관리 버튼 비노출과 불확실한 작성 후 중복 방지는 자동 테스트로 검사했다.
+- 사진 파일 선택 브라우저 자동화는 제어 도구가 응답하지 않아 완료하지 못했다. 업로드·UUID 재시도·글 초안 유지·삭제 후 오래된 이벤트 무시는 API/컴포넌트 테스트로 확인했다. Android 활동 복구·실제 OS 사진 선택·네이티브 multipart 전송은 실기기 통합 검증이 남는다.
+- 바이너리 응답 자원 정리 조건을 임시 반전한 mutation 검사에서 일반 요청·토큰 갱신 후 요청의 두 회귀 테스트가 모두 실패했고, 원복 후 통과했다.
 
 ## 계약·제한
 
-- 배포 OpenAPI의 81개 경로·111개 operation은 `tests/fixtures/openapi.json`과 일치한다. 저장된 기능별 예전 fixture만으로 최신 계약을 판단하지 않는다.
+- 작업 시작 시 81개 경로·111개였고 최종 점검에서 공지 5개가 추가된 85개 경로·116개 operation을 확인해 `tests/fixtures/openapi.json`을 갱신했다. 기존 계약 변경은 operationId 중복 번호뿐이며 DTO 변경은 없었다. 저장된 기능별 예전 fixture만으로 최신 계약을 판단하지 않는다.
 - 성공 응답이 OpenAPI에서 생략된 차단·신고·채팅 목록은 서버 소스의 DTO/컨트롤러도 확인했다. 확인 커밋: `DGSWASAP/haazy-server@8856ce9e3343a8b4e7d0b9eccab1797b589bb0c0`.
 - 공개 `/api/info/public`의 약관·개인정보 URL은 조회 당시 모두 `UNCONFIGURED`였다. 실제 문서 연결에는 서버 설정이 필요하며 앱에서 가짜 URL이나 문서를 만들지 않는다.
 - 작성자 필터 API가 없어 내 글은 전체 게시글 페이지를 조회한 후 필터링한다. 규모가 커지면 서버의 본인 글 조회 계약이 필요하다.
+- 공개 안내 API는 실제로 무인증 200을 반환하지만 OpenAPI에는 전역 Bearer 보안이 상속돼 있다. 문서에서 공개 operation에 `security: []`를 명시하면 실제 동작과 일치한다. 공지 목록·상세·수정의 성공 응답 스키마도 생략돼 있어 같은 서버 커밋의 `NoticeDto`·컨트롤러와 `docs/notices.md`로 확인했다.
 - 실제 운영 계정의 신고·차단·탈퇴·최종 판정은 실행하지 않는다. 테스트 대역으로 검증하며 실제 권한·정산 원자성·실기기 푸시는 서버/기기 통합 검증 대상이다.
 
 ## 작업 공간

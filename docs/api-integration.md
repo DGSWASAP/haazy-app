@@ -1,6 +1,10 @@
 # Swagger API 연동
 
-## 최신 명세
+## 최신 구현·명세 (2026-12-02)
+
+배포 명세는 최종 확인 시 85개 경로·116개 operation이다. 공지 게시판의 5개 API를 포함해 이번에 27개 API를 앱에 연결했다. 최신 snapshot은 `tests/fixtures/openapi.json`, 구현·검증·제외 범위와 서버 설정 요청은 [계정·소통 API 연결](features/account-communication-api.md)에 정리했다. 아래 기록의 과거 미연결 표는 현재 상태를 뜻하지 않는다.
+
+## 2026-11-28 명세 기록
 
 2026-11-28 확인한 [배포 OpenAPI](https://haazy-aws.duckdns.org/v3/api-docs/haazy)는 81개 경로와 111개 operation이다. 원문 SHA-256은 `7bfc6c7adf26454b3565d71ad0d23ac905703b82525832065f8466a42d22eba3`이며 전체 명세는 `tests/fixtures/openapi.json`에 보관한다. [API 작업 분담](api-work-units.md)에 111개 메서드와 경로를 정리했다.
 
