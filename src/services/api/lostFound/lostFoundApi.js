@@ -1,4 +1,5 @@
 import { request } from "../api";
+import { appendPhoto } from "../photoFormData";
 import { Platform } from "react-native";
 
 function itemId(value) {
@@ -167,16 +168,7 @@ export async function uploadLostPhoto(id, asset, requestId, token, signal) {
     );
   const body = new FormData();
   body.append("requestId", requestId);
-  body.append(
-    "image",
-    Platform.OS === "web"
-      ? asset.file
-      : {
-          uri: asset.uri,
-          type,
-          name: type === "image/png" ? "photo.png" : "photo.jpg",
-        }
-  );
+  appendPhoto(body, asset);
   const photo = normalizePhoto(
     await request(`/lost/items/${key}/photos`, token, {
       method: "POST",
