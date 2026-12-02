@@ -8,6 +8,10 @@ import { getLostStatusLabel } from "../../constants/lostFound";
 import { SEMANTIC } from "../../constants/theme/color";
 import useHomePreviews from "../../hooks/useHomePreviews";
 import { ROUTES } from "../../routes/routes";
+import { IMAGES } from "../../constants/images";
+import { getErrandPhotos } from "../../services/api/errand/errandApi";
+import { ErrandPhoto } from "../errand/ErrandPhoto";
+import LostPhoto from "../lostFound/LostPhoto";
 import ComingSoonScreen from "../ComingSoonScreen";
 import PostCard from "../community/PostCard";
 import ErrandCarousel from "./ErrandCarousel";
@@ -62,7 +66,7 @@ export default function HomeFeed({
         "COMPLETION_PENDING",
         "CANCELLATION_PENDING",
         "UNDER_REVIEW",
-      ].includes(item.status) && matches(item.title, item.content)
+      ].includes(item.status) && matches(item.title, item.content, item.location)
   );
   const errands = activeErrands.filter(item => item.status === "MATCHING");
   const lost = previews.lost.items.filter(
@@ -93,16 +97,29 @@ export default function HomeFeed({
           onRetry={previews.refresh}
         />
         <SectionHeading title="모집중인 심부름" onAll={() => router.navigate(ROUTES.LOST_FOUND)} />
-        {activeErrands.slice(0, 3).map(item => (
-          <PreviewCard
-            key={item.id}
-            title={item.title}
-            subtitle={`${item.price.toLocaleString("ko-KR")}P`}
-            status={getErrandStatusLabel(item.status)}
-            matched={item.status !== "MATCHING"}
-            onPress={() => openErrand(item.id)}
-          />
-        ))}
+        {activeErrands.slice(0, 3).map(item => {
+          const [photo] = getErrandPhotos(item);
+          return (
+            <PreviewCard
+              key={item.id}
+              title={item.title}
+              subtitle={`${item.price.toLocaleString("ko-KR")}P`}
+              status={getErrandStatusLabel(item.status)}
+              matched={item.status !== "MATCHING"}
+              thumbnail={
+                photo && (
+                  <ErrandPhoto
+                    photo={photo}
+                    fallbackSource={IMAGES.LOGO}
+                    style={styles.previewImage}
+                    accessibilityLabel=""
+                  />
+                )
+              }
+              onPress={() => openErrand(item.id)}
+            />
+          );
+        })}
       </View>
       <View style={styles.section}>
         <SectionHeading title="현재 찾는 분실물" onAll={() => router.navigate(ROUTES.LOST_FOUND)} />
@@ -117,16 +134,29 @@ export default function HomeFeed({
           }
           onRetry={previews.refresh}
         />
-        {lost.slice(0, 3).map(item => (
-          <PreviewCard
-            key={item.id}
-            title={item.title}
-            subtitle={[item.location, getLostStatusLabel(item)].filter(Boolean).join(" · ")}
-            onPress={() =>
-              router.push({ pathname: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id } })
-            }
-          />
-        ))}
+        {lost.slice(0, 3).map(item => {
+          const photo = item.photos?.[0];
+          return (
+            <PreviewCard
+              key={item.id}
+              title={item.title}
+              subtitle={[item.location, getLostStatusLabel(item)].filter(Boolean).join(" · ")}
+              thumbnail={
+                photo && (
+                  <LostPhoto
+                    key={photo.id}
+                    itemId={item.id}
+                    photo={photo}
+                    thumbnailStyle={styles.previewImage}
+                  />
+                )
+              }
+              onPress={() =>
+                router.push({ pathname: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id } })
+              }
+            />
+          );
+        })}
       </View>
       <View style={styles.community}>
         <View style={styles.communityHeading}>
