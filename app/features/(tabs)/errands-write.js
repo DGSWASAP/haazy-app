@@ -188,10 +188,7 @@ function ErrandForm({ id, userId }) {
                 title={title}
                 content={description}
                 disabled={busy}
-                onApply={draft => {
-                  setTitle(draft.title);
-                  setDescription(draft.content);
-                }}
+                onFillBody={setDescription}
               />
             </View>
           ) : null}

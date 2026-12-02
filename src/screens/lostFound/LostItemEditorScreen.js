@@ -207,7 +207,7 @@ export default function LostItemEditorScreen() {
             title={draft.title}
             content={draft.content}
             disabled={disabled}
-            onApply={result => setDraft(previous => ({ ...previous, ...result }))}
+            onFillBody={content => change("content", content)}
           />
         ) : null}
         <FormField
