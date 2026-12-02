@@ -3,6 +3,7 @@ export const ROUTES = {
   LOGIN: "/features/auth/Login",
   EMAIL_VERIFICATION: "/features/auth/EmailVerification",
   SIGNUP: "/features/auth/Signup",
+  GUIDES: "/features/guides",
   NOTIFICATIONS: "/features/mypage/notifications",
   MYCONFIG: "/features/mypage/myconfig",
   GOOGLE_LINK: "/features/mypage/google-link",

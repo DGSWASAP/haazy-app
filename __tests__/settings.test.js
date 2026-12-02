@@ -137,34 +137,17 @@ test("withdrawal_does_not_fake_support_submission_or_deletion", () =>
     expect(alerts.mock.calls.at(-1)[2]).toBeUndefined();
     expect(JSON.stringify(alerts.mock.calls)).not.toMatch(/접수되었|모든 활동 데이터|support@/);
   }));
-test.each(["공지사항", "서비스 이용약관"])("unavailable_document_is_honest (%s)", title =>
-  screen(async (root, alerts) => {
+test.each([
+  ["공지사항", "notices"],
+  ["서비스 이용약관", "terms"],
+  ["개인정보 처리방침", "privacy"],
+])("documents use server guide screen (%s)", (title, kind) =>
+  screen(async (root, alerts, openURL, { push }) => {
     await act(async () => root.findByProps({ accessibilityLabel: title }).props.onPress());
-    expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
+    expect(push).toHaveBeenCalledWith({ pathname: "/features/guides", params: { kind } });
+    expect(openURL).not.toHaveBeenCalled();
   })
 );
-test("privacy_policy_opens_the_requested_url", () =>
-  screen(async (root, alerts, openURL) => {
-    await act(async () =>
-      root.findByProps({ accessibilityLabel: "개인정보 처리방침" }).props.onPress()
-    );
-    expect(openURL).toHaveBeenCalledWith("https://dgswasap.github.io/haazy-privacy/index.html");
-    expect(alerts).not.toHaveBeenCalled();
-  }));
-
-test("privacy_policy_shows_an_error_only_when_opening_fails", () =>
-  screen(
-    async (root, alerts) => {
-      await act(async () =>
-        root.findByProps({ accessibilityLabel: "개인정보 처리방침" }).props.onPress()
-      );
-      expect(alerts).toHaveBeenCalledWith(
-        "개인정보 처리방침",
-        "개인정보 처리방침 페이지를 열지 못했습니다."
-      );
-    },
-    jest.fn().mockRejectedValue(new Error("Cannot open URL"))
-  ));
 
 test("version_is_configured_version_without_latest_claim", () =>
   screen(root => {

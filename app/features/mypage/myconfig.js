@@ -14,7 +14,6 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -26,8 +25,6 @@ import {
 } from "react-native";
 
 import HaazyWordmark from "../../../assets/images/wordmark.svg";
-
-const PRIVACY_POLICY_URL = "https://dgswasap.github.io/haazy-privacy/index.html";
 
 function showMessage(title, message) {
   if (Platform.OS === "web") window.alert(`${title}\n${message}`);
@@ -142,15 +139,10 @@ export default function MyConfig() {
     }
   };
 
-  const handleOpenNotice = () => showMessage("공지사항", "공지사항 연결은 준비 중입니다.");
-  const handleOpenTerms = () => showMessage("이용약관", "이용약관 문서 연결은 준비 중입니다.");
-  const handleOpenPrivacy = async () => {
-    try {
-      await Linking.openURL(PRIVACY_POLICY_URL);
-    } catch {
-      showMessage("개인정보 처리방침", "개인정보 처리방침 페이지를 열지 못했습니다.");
-    }
-  };
+  const openGuide = kind => router.push({ pathname: ROUTES.GUIDES, params: { kind } });
+  const handleOpenNotice = () => openGuide("notices");
+  const handleOpenTerms = () => openGuide("terms");
+  const handleOpenPrivacy = () => openGuide("privacy");
   const handleWithdraw = () =>
     showMessage("회원 탈퇴", "회원 탈퇴는 준비 중입니다. 현재는 탈퇴나 문의가 접수되지 않습니다.");
 
