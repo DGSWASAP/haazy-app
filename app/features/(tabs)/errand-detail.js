@@ -91,7 +91,7 @@ export default function ErrandDetail() {
 
   function back() {
     if (router.canGoBack()) router.back();
-    else router.replace(ROUTES.ERRANDS);
+    else router.replace(ROUTES.LOST_FOUND);
   }
 
   async function remove() {

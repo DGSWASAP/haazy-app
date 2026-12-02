@@ -7,7 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 async function withBar(
   check,
-  { prevented = false, glassSupported = false, platform = "ios" } = {}
+  { prevented = false, glassSupported = false, platform = "ios", routes: customRoutes } = {}
 ) {
   const timing = jest.fn(() => ({ start: jest.fn(), stop: jest.fn() }));
   const easeInOut = jest.fn();
@@ -57,7 +57,7 @@ async function withBar(
   const Component = load("src/components/BottomMenuBar.js").default;
   const emitter = { emit: jest.fn(() => ({ defaultPrevented: prevented })) };
   const navigateToTab = jest.fn();
-  const routes = [
+  const routes = customRoutes ?? [
     { key: "home-key", name: "home/Home" },
     { key: "chat-key", name: "chat" },
     { key: "detail-key", name: "errand-detail" },
@@ -261,3 +261,53 @@ test("native icon clipping layers overlap instead of taking up separate rows", (
       });
     }
   }));
+
+test("main_tabs_put_the_combined_list_first_and_registration_second_without_an_errands_route", async () => {
+  const Tabs = props => React.createElement("Tabs", props, props.children);
+  Tabs.Screen = "Screen";
+  const MainTabs = createLoader({
+    "expo-router": { Tabs },
+    "react-native": { StyleSheet: { create: styles => styles } },
+    "../../../src/components/SessionGate": ({ children }) => children,
+    "../../../src/components/BottomMenuBar": () => null,
+  })("app/features/(tabs)/_layout.js").default;
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(React.createElement(MainTabs));
+    });
+    const screens = tree.root.findAllByType("Screen").map(node => node.props);
+    expect(screens.slice(0, 2).map(screen => screen.name)).toEqual(["lost-found", "register"]);
+    expect(screens.map(screen => screen.name)).not.toContain("errands");
+    expect(screens[0].options.tabBarAccessibilityLabel).toBe("심부름·분실물 찾기");
+    expect(screens[1].options.tabBarAccessibilityLabel).toBe("심부름·분실물 등록");
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test("first_and_second_bottom_tabs_navigate_to_browse_and_registration_with_their_icons", () =>
+  withBar(
+    async (tabs, emit, navigate, root, { select }) => {
+      expect(
+        root
+          .findAllByType("Ionicons")
+          .slice(0, 2)
+          .map(icon => icon.props.name)
+      ).toEqual(["compass", "add-circle-outline"]);
+      await act(async () => tabs[1].props.onPress());
+      expect(navigate).toHaveBeenLastCalledWith("register-key");
+      await select(1);
+      await act(async () => root.findAllByType("Pressable")[0].props.onPress());
+      expect(navigate).toHaveBeenLastCalledWith("browse-key");
+    },
+    {
+      routes: [
+        { key: "browse-key", name: "lost-found" },
+        { key: "register-key", name: "register" },
+        { key: "chat-key", name: "chat" },
+        { key: "home-key", name: "home/Home" },
+        { key: "mypage-key", name: "mypage" },
+      ],
+    }
+  ));

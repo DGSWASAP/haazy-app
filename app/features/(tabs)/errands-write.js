@@ -90,7 +90,7 @@ function ErrandForm({ id, userId }) {
 
   function back() {
     if (router.canGoBack()) router.back();
-    else router.replace(ROUTES.ERRANDS);
+    else router.replace(ROUTES.LOST_FOUND);
   }
 
   function updatePoint(value) {
