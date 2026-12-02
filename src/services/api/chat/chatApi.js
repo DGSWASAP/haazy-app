@@ -1,12 +1,12 @@
 import { LosslessNumber } from "lossless-json";
 import { integerJson } from "../integerJson";
+import { positiveId } from "../id";
 import { BASE_URL } from "../../../constants/api";
 import { request } from "../api";
 
 export const CHAT_MESSAGE_LIMIT = 1000;
 export const CHAT_REFRESH_INTERVAL_MS = 10000;
 export const CHAT_LOOKUP_LIMIT = 100;
-const MAX_CHAT_ID = "9223372036854775807";
 
 export { parseIntegerJson as parseChatJson } from "../integerJson";
 
@@ -15,14 +15,11 @@ function requestChat(path, token, options) {
 }
 
 function roomId(value) {
-  const id = String(value);
-  if (
-    (typeof value === "number" && !Number.isSafeInteger(value)) ||
-    !/^[1-9]\d{0,18}$/.test(id) ||
-    compareChatIds(id, MAX_CHAT_ID) > 0
-  )
+  try {
+    return positiveId(value);
+  } catch {
     throw new Error("채팅방 정보를 확인해주세요.");
-  return id;
+  }
 }
 export function compareChatIds(left, right) {
   if (left.length !== right.length) return left.length - right.length;
@@ -43,7 +40,8 @@ function toConversation(raw) {
       (!Array.isArray(raw.participants) ||
         raw.participants.some(
           value => typeof value !== "string" || !value.trim() || value.length > 254
-        )))
+        ))) ||
+    (raw.members != null && !Array.isArray(raw.members))
   )
     throw new Error("채팅방 응답이 올바르지 않습니다.");
   return {
@@ -62,7 +60,21 @@ function toConversation(raw) {
     unread: Number.isSafeInteger(raw.unreadCount) ? raw.unreadCount > 0 : null,
     updatedAt: timestamp(raw.lastMessage?.createdAt),
     lastReadMessageId: raw.lastReadMessageId ? roomId(raw.lastReadMessageId) : "0",
-    members: Array.isArray(raw.members) ? raw.members : [],
+    members: (raw.members ?? []).map(member => ({
+      id: roomId(member?.id),
+      nickname:
+        member.available === false
+          ? "탈퇴한 사용자"
+          : typeof member.nickname === "string" && member.nickname.trim()
+            ? member.nickname
+            : "참가자 정보 미제공",
+      avatarId: typeof member.avatarId === "string" ? member.avatarId : "default",
+      available: typeof member.available === "boolean" ? member.available : null,
+      lastReadMessageId:
+        member.lastReadMessageId == null || String(member.lastReadMessageId) === "0"
+          ? "0"
+          : roomId(member.lastReadMessageId),
+    })),
   };
 }
 export function toMessage(raw, conversationId) {
@@ -73,6 +85,14 @@ export function toMessage(raw, conversationId) {
     (raw.kind !== "PHOTO" && typeof raw.content !== "string")
   )
     throw new Error("메시지 응답이 올바르지 않습니다.");
+  let photo = null;
+  if (raw.kind === "PHOTO") {
+    const deletedAt = timestamp(raw.photo?.deletedAt);
+    const path = `/api/chat/rooms/${conversationId}/messages/${roomId(raw.id)}/photo`;
+    if (!raw.photo || (!deletedAt && raw.photo.url !== path))
+      throw new Error("채팅 사진 정보가 올바르지 않습니다.");
+    photo = { ...raw.photo, deletedAt, url: deletedAt ? null : path };
+  }
   return {
     id: roomId(raw.id),
     chatRoomId: conversationId,
@@ -81,6 +101,9 @@ export function toMessage(raw, conversationId) {
     senderUsername: raw.username || "",
     senderId: raw.senderId == null ? null : roomId(raw.senderId),
     senderNickname: raw.senderNickname || null,
+    senderAvatarId: raw.senderAvatarId || "default",
+    senderAvailable: typeof raw.senderAvailable === "boolean" ? raw.senderAvailable : null,
+    photo,
     revision: raw.revision ?? 0,
     from: "unknown",
     createdAt: timestamp(raw.createdAt),

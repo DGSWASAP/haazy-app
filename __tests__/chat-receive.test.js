@@ -55,6 +55,55 @@ test("room pages retain older rooms on refresh and retry a failed next page with
   }
 });
 
+test("photo acknowledgement and deletion are merged once and an older live event cannot restore the image", async () => {
+  const photo = {
+    id: "42",
+    chatRoomId: "15",
+    kind: "PHOTO",
+    senderId: "8",
+    revision: 1,
+    photo: { deletedAt: null },
+    text: "사진",
+  };
+  const send = jest.fn(async () => photo),
+    remove = jest.fn(async () => ({
+      ...photo,
+      revision: 2,
+      photo: { deletedAt: "2026-12-02T00:00:00Z" },
+      text: "삭제된 사진",
+    }));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages: async () => ({ messages: [], nextCursor: "0", hasMore: false }),
+    sendChatPhoto: send,
+    deleteChatPhoto: remove,
+  });
+  try {
+    const screen = () => h.tree.root.findByProps({ photoOwnerId: "8" });
+    await act(async () =>
+      expect(
+        screen().props.onSendMessage({
+          attachment: { uri: "file:///photo.jpg" },
+          text: "",
+          requestId: "request",
+        })
+      ).resolves.toBe(true)
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findByType("FlatList").props.data[0].from).toBe("user");
+    await expect(
+      screen().props.onSendMessage({ attachment: {}, text: "내용", requestId: "request" })
+    ).rejects.toThrow(/별도/);
+    await act(async () => screen().props.onDeletePhoto("42"));
+    await act(async () => h.sockets[0].onUpdate("15", photo));
+    const latest = h.tree.root.findByType("FlatList").props.data[0];
+    expect(latest.revision).toBe(2);
+    expect(latest.photo.deletedAt).toBeTruthy();
+  } finally {
+    await h.dispose();
+  }
+});
+
 async function mount(
   file,
   api = {},
@@ -83,6 +132,7 @@ async function mount(
             "ScrollView",
             "ActivityIndicator",
             "KeyboardAvoidingView",
+            "Modal",
           ].map(type => [type, type])
         ),
         FlatList: props =>
@@ -117,6 +167,13 @@ async function mount(
         useSafeAreaInsets: () => ({ top: 24, bottom: 0 }),
       },
       "expo-modules-core": { uuid: { v4: makeUuid } },
+      "../services/requestId": { createRequestId: makeUuid },
+      "../../services/api/chat/chatPhotoApi": {
+        sendChatPhoto: api.sendChatPhoto,
+        deleteChatPhoto: api.deleteChatPhoto,
+        getChatPhoto: api.getChatPhoto,
+      },
+      "../../components/chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
       "../../providers/CurrentUserProvider": {
         useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
       },

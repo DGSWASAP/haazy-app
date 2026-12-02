@@ -15,6 +15,7 @@ import {
   syncChatMessages,
 } from "../../services/api/chat/chatApi";
 import { watchChatRooms } from "../../services/api/chat/chatRealtime";
+import { deleteChatPhoto, sendChatPhoto } from "../../services/api/chat/chatPhotoApi";
 
 export default function ChatRoomScreen() {
   const params = useLocalSearchParams();
@@ -240,23 +241,39 @@ function ChatRoom({ conversationId, userId }) {
     }, [configError, conversationId, loadMessages, userId])
   );
 
-  async function sendMessage({ text, requestId }) {
+  async function sendMessage({ text, attachment, requestId }) {
     const scope = foreground.current;
     const permission = scope?.permission;
     if (!permission) return false;
+    if (attachment && text?.trim()) throw new Error("사진과 글은 별도 메시지로 보내주세요.");
     const { signal } = scope.controller;
-    const message = await createChatMessage({
-      conversationId,
-      content: text,
-      requestId,
-      signal,
-    });
+    const message = attachment
+      ? await sendChatPhoto({ conversationId, image: attachment, requestId, signal })
+      : await createChatMessage({
+          conversationId,
+          content: text,
+          requestId,
+          signal,
+        });
     if (signal.aborted || scope.permission !== permission) return false;
     mergeMessages([message]);
     return true;
   }
 
-  const otherMembers = room?.members.filter(member => String(member.id) !== userId) || [];
+  async function removePhoto(messageId) {
+    const scope = foreground.current,
+      permission = scope?.permission;
+    if (!permission) return false;
+    const { signal } = scope.controller;
+    const message = await deleteChatPhoto(conversationId, messageId, signal);
+    if (signal.aborted || scope.permission !== permission) return false;
+    mergeMessages([message]);
+    return true;
+  }
+
+  const otherMembers =
+    room?.members.filter(member => String(member.id) !== userId && member.available !== false) ||
+    [];
   const displayedMessages = messages.map(message => ({
     ...message,
     isRead:
@@ -277,7 +294,9 @@ function ChatRoom({ conversationId, userId }) {
       errorMessage={errorMessage || liveError}
       onRetry={errorMessage ? () => loadMessages() : undefined}
       onSendMessage={room ? sendMessage : undefined}
-      canSendPhoto={false}
+      photoOwnerId={userId}
+      onDeletePhoto={room ? removePhoto : undefined}
+      canSendPhoto={Boolean(room)}
       sendUnavailableReason="채팅방 정보를 불러오면 메시지를 보낼 수 있어요."
     />
   );
