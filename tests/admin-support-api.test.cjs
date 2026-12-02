@@ -13,6 +13,29 @@ const summary = {
   reporterId: 1,
   resolutionNote: null,
 };
+test("admin report list, detail and processing retain a signed 64-bit chat message target", async () => {
+  const targetId = "9007199254740993";
+  const large = { ...summary, report: { ...summary.report, targetType: "CHAT_MESSAGE", targetId } };
+  const api = load({
+    "../api": {
+      request: async (path, token, options) => {
+        const value =
+          path === "/api/admin/reports"
+            ? { content: [large], page: 0, size: 20, totalPages: 1, totalElements: 1 }
+            : options.method === "PATCH"
+              ? large
+              : { summary: large, target: { available: true, text: "신고 메시지" } };
+        return options.json.parse(JSON.stringify(value).replace(`"${targetId}"`, targetId));
+      },
+    },
+  })("src/services/api/admin/supportApi.js");
+  assert.equal((await api.listAdminReports()).content[0].targetId, targetId);
+  assert.equal((await api.getAdminReport(2)).targetId, targetId);
+  assert.equal(
+    (await api.processReport(2, { status: "RESOLVED", resolutionNote: "확인" })).targetId,
+    targetId
+  );
+});
 function setup(response) {
   const calls = [];
   const api = load({
