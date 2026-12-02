@@ -1,4 +1,4 @@
-import { request } from "./api";
+import { getValidAccessToken, request } from "./api";
 import { listPosts } from "./community/communityApi";
 import { getErrandRole, normalizeErrand } from "./errand/errandApi";
 import { REGEX } from "../../constants/regex";
@@ -239,11 +239,23 @@ async function myErrandItems(path, requestedOnly, { page = 0, size = 20 }, token
  * 8. 내가 작성한 게시글 목록 조회
  */
 export async function getMyPosts(token, signal) {
-  const [profile, posts] = await Promise.all([
-    getMyProfile(token, signal),
-    listPosts(token, signal),
-  ]);
-  return posts.filter(post => post.authorId === profile.id);
+  const accessToken = token ?? (await getValidAccessToken());
+  const profile = await getMyProfile(accessToken, signal);
+  const mine = new Map();
+  const seen = new Set();
+  // shortcut: 작성자 필터 API가 없어 전체 페이지를 조회한다, 게시글 증가 시 서버의 본인 글 조회로 전환한다.
+  for (let page = 0; ; page += 1) {
+    const posts = await listPosts(accessToken, signal, { page, size: 100 });
+    let added = 0;
+    for (const post of posts) {
+      if (!seen.has(post.id)) added += 1;
+      seen.add(post.id);
+      if (post.authorId === profile.id) mine.set(post.id, post);
+    }
+    if (posts.length < 100) break;
+    if (!added) throw new Error("게시글 페이지가 진행되지 않습니다. 다시 조회해주세요.");
+  }
+  return [...mine.values()];
 }
 
 /**
