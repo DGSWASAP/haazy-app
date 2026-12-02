@@ -9,7 +9,7 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
-async function mount(postType = "COMMUNITY") {
+async function mount(postType = "COMMUNITY", extraProps = {}) {
   let focused = true,
     listener,
     identity = 1;
@@ -54,7 +54,7 @@ async function mount(postType = "COMMUNITY") {
     },
   });
   const Component = load("src/components/PhotoPostDraft.js").default;
-  let props = { title: "기존 제목", content: "기존 내용", postType, onApply: apply },
+  let props = { title: "기존 제목", content: "기존 내용", postType, onApply: apply, ...extraProps },
     tree;
   await act(async () => {
     tree = create(React.createElement(Component, props));
@@ -91,6 +91,7 @@ async function mount(postType = "COMMUNITY") {
 }
 const select = "AI 초안 사진 선택",
   consent = "외부 AI 전송에 동의하고 초안 생성",
+  replaceBody = "외부 AI 전송에 동의하고 본문 바꾸기",
   apply = "검토한 초안을 제목·내용에 적용",
   cancel = "AI 초안 취소";
 test.each(["ERRAND", "LOST", "FOUND", "COMMUNITY"])(
@@ -132,6 +133,46 @@ test("selection needs explicit external-transfer consent, review and explicit ap
     expect(h.apply).not.toHaveBeenCalled();
     await h.press(apply);
     expect(h.apply).toHaveBeenCalledWith({ title: "AI 제목", content: "AI 내용" });
+  } finally {
+    await h.dispose();
+  }
+});
+test("after consent an AI response fills the body without opening a review", async () => {
+  const onFillBody = jest.fn();
+  const h = await mount("ERRAND", { onFillBody });
+  try {
+    await h.press(select);
+    expect(h.generate).not.toHaveBeenCalled();
+    expect(h.button(replaceBody)).toBeDefined();
+    await h.press(replaceBody);
+    expect(h.generate).toHaveBeenCalledTimes(1);
+    expect(onFillBody).toHaveBeenCalledTimes(1);
+    expect(onFillBody).toHaveBeenCalledWith("AI 내용");
+    expect(h.apply).not.toHaveBeenCalled();
+    expect(h.button(apply)).toBeUndefined();
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a late AI response cannot replace a body edited while generating", async () => {
+  const onFillBody = jest.fn();
+  const h = await mount("LOST", { onFillBody });
+  const flight = deferred();
+  try {
+    await h.press(select);
+    h.generate.mockReturnValueOnce(flight.promise);
+    let running;
+    await act(async () => {
+      running = h.button(replaceBody).props.onPress();
+    });
+    await h.render({ content: "요청 중 입력한 본문" });
+    await act(async () => {
+      flight.resolve({ title: "AI 제목", content: "AI 내용" });
+      await running;
+    });
+    expect(onFillBody).not.toHaveBeenCalled();
   } finally {
     await h.dispose();
   }

@@ -11,7 +11,14 @@ import {
 } from "../services/api/ai/postDraftApi";
 import { getSession, subscribeSession, withCurrentSession } from "../services/session";
 
-export default function PhotoPostDraft({ postType, title, content, onApply, disabled = false }) {
+export default function PhotoPostDraft({
+  postType,
+  title,
+  content,
+  onApply,
+  onFillBody,
+  disabled = false,
+}) {
   const [image, setImage] = useState(null);
   const [context, setContext] = useState("");
   const [draft, setDraft] = useState(null);
@@ -90,8 +97,14 @@ export default function PhotoPostDraft({ postType, title, content, onApply, disa
       );
       if (current !== revision.current || controller.signal.aborted) return;
       await withCurrentSession(session.identityRevision, () => {
-        if (current === revision.current)
+        if (current !== revision.current) return;
+        if (onFillBody) {
+          onFillBody(result.content);
+          setImage(null);
+          setContext("");
+        } else {
           setDraft({ ...result, source, identityRevision: session.identityRevision });
+        }
       });
     } catch (error) {
       if (current === revision.current && !controller.signal.aborted)
@@ -126,6 +139,8 @@ export default function PhotoPostDraft({ postType, title, content, onApply, disa
       setError(draftErrorMessage(error));
     }
   }
+
+  const bodyAction = content.trim() ? "바꾸기" : "채우기";
 
   return (
     <View style={styles.container}>
@@ -172,7 +187,11 @@ export default function PhotoPostDraft({ postType, title, content, onApply, disa
           </Text>
           {!draft ? (
             <PrimaryButton
-              title="외부 AI 전송에 동의하고 초안 생성"
+              title={
+                onFillBody
+                  ? `외부 AI 전송에 동의하고 본문 ${bodyAction}`
+                  : "외부 AI 전송에 동의하고 초안 생성"
+              }
               onPress={generate}
               loading={busy}
               disabled={disabled}
