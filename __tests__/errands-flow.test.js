@@ -89,6 +89,11 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     "@services/session": { getAccessToken: async () => "token" },
     "@services/requestId": { createRequestId: api.createRequestId ?? (() => "request-1") },
     "../../../src/services/api/errand/errandApi": errandApi,
+    "../../services/api/errand/errandApi": errandApi,
+    "../../services/session": { getAccessToken: async () => "token" },
+    "../../services/api/lostFound/lostFoundApi": {
+      listLostItems: api.listLostItems ?? (async () => []),
+    },
     "@services/api/errand/errandApi": errandApi,
     "@services/api/mypageApi": {
       getMyErrandsHistory: async (...args) => (await api.listMyErrandsHistory(...args)).content,
@@ -182,7 +187,7 @@ test("late_search_page_is_ignored_and_duplicate_load_more_merges_once", async ()
   const listErrands = jest.fn(({ keyword, page: number }) =>
     !keyword ? old.promise : number === 1 ? more.promise : Promise.resolve(page([errand(2)], 0, 2))
   );
-  const h = await mount("app/features/(tabs)/errands.js", { listErrands });
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands });
   try {
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("새 검색")
@@ -213,7 +218,7 @@ test("failed_replacement_search_requires_page_zero_retry_before_automatic_append
     if (keyword && failed) throw new Error("offline");
     return page([errand(keyword ? 10 + number : 1 + number)], number, 3);
   });
-  const h = await mount("app/features/(tabs)/errands.js", { listErrands });
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands });
   try {
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
     await act(async () =>
@@ -242,7 +247,7 @@ test("failed_replacement_search_requires_page_zero_retry_before_automatic_append
 test.each(["FUTURE_STATUS", "__proto__", "constructor"])(
   "unknown_errand_status_is_not_reported_as_recruiting (%s)",
   async status => {
-    const h = await mount("app/features/(tabs)/errands.js", {
+    const h = await mount("app/features/(tabs)/lost-found.js", {
       listErrands: async () => page([errand(15, { status })]),
     });
     try {
@@ -255,7 +260,7 @@ test.each(["FUTURE_STATUS", "__proto__", "constructor"])(
 );
 
 test("missing_server_time_is_not_reported_as_a_new_errand", async () => {
-  const h = await mount("app/features/(tabs)/errands.js", {
+  const h = await mount("app/features/(tabs)/lost-found.js", {
     listErrands: async () => page([errand(15, { createdAt: undefined })]),
   });
   try {
@@ -1112,7 +1117,7 @@ test("grid_filters_real_boards_with_colliding_ids_and_opens_the_matching_detail"
     status: "SEARCHING",
     createdAt: "2026-12-02T00:00:00Z",
   };
-  const h = await mount("app/features/(tabs)/errands.js", {
+  const h = await mount("app/features/(tabs)/lost-found.js", {
     listErrands: async () => page([errand(15)]),
     listLostItems: async () => [lost],
   });
@@ -1139,10 +1144,6 @@ test("grid_filters_real_boards_with_colliding_ids_and_opens_the_matching_detail"
       h.tree.root.findByProps({ accessibilityLabel: "분실물" }).props.accessibilityState.selected
     ).toBe(true);
     await act(async () =>
-      h.tree.root.findByProps({ accessibilityLabel: "새 분실물 글쓰기" }).props.onPress()
-    );
-    expect(h.router.push).toHaveBeenLastCalledWith("/features/lost-found/write");
-    await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름" }).props.onPress()
     );
     expect(list().props.data.map(item => item.board)).toEqual(["errand"]);
@@ -1152,7 +1153,7 @@ test("grid_filters_real_boards_with_colliding_ids_and_opens_the_matching_detail"
 });
 
 test("lost_search_filters_titles_and_locations_and_clearing_restores_the_list", async () => {
-  const h = await mount("app/features/(tabs)/errands.js", {
+  const h = await mount("app/features/(tabs)/lost-found.js", {
     listErrands: async () => page([]),
     listLostItems: async () => [
       { id: "1", title: "지갑", type: "LOST", location: "도서관", status: "SEARCHING" },
@@ -1179,7 +1180,7 @@ test("lost_search_filters_titles_and_locations_and_clearing_restores_the_list", 
 test("switching_boards_ignores_the_previous_request_and_an_unavailable_lost_feed", async () => {
   const old = deferred();
   const listLostItems = jest.fn(() => old.promise);
-  const h = await mount("app/features/(tabs)/errands.js", {
+  const h = await mount("app/features/(tabs)/lost-found.js", {
     listErrands: async () => page([errand(2)]),
     listLostItems,
   });
@@ -1193,6 +1194,18 @@ test("switching_boards_ignores_the_previous_request_and_an_unavailable_lost_feed
     expect(ids(h.tree)).toEqual(["2"]);
   } finally {
     old.resolve([]);
+    await h.dispose();
+  }
+});
+
+test("registration_tab_opens_each_existing_registration_form", async () => {
+  const h = await mount("app/features/(tabs)/register.js", {});
+  try {
+    await act(async () => card(h.tree, "심부름 등록").props.onPress());
+    expect(h.router.push).toHaveBeenLastCalledWith("/features/(tabs)/errands-write");
+    await act(async () => card(h.tree, "분실물·습득물 등록").props.onPress());
+    expect(h.router.push).toHaveBeenLastCalledWith("/features/lost-found/write");
+  } finally {
     await h.dispose();
   }
 });

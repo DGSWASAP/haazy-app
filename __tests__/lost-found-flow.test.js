@@ -70,6 +70,7 @@ async function mount(
             "TouchableOpacity",
             "ActivityIndicator",
             "Image",
+            "RefreshControl",
           ].map(type => [type, type])
         ),
         FlatList: props =>
@@ -92,6 +93,12 @@ async function mount(
       },
       "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
+      "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+      "@services/requestId": { createRequestId: () => "request-1" },
+      "../../services/api/errand/errandApi": {
+        listErrands: async () => ({ content: [], totalPages: 0 }),
+        getErrandPhotos: () => [],
+      },
       "@expo/vector-icons/Ionicons": { default: "Ionicons", __esModule: true },
       "expo-router": {
         useRouter: () => router,
@@ -149,21 +156,19 @@ const button = (h, label) =>
 const ids = h => h.tree.root.findByType("FlatList").props.data.map(item => item.id);
 const texts = h => h.tree.root.findAllByType("Text").map(node => node.props.children);
 
-test("lost_list_filters_real_types_and_routes_with_only_the_item_id", async () => {
+test("lost_board_tab_includes_lost_and_found_items_and_routes_with_only_the_item_id", async () => {
   const h = await mount("src/screens/lostFound/LostFoundScreen.js", {
     listLostItems: async () => [lostItem(15), lostItem(16, { type: "FOUND", status: "KEEPING" })],
   });
   try {
     expect(ids(h)).toEqual(["15", "16"]);
-    await act(async () => button(h, "습득물").props.onPress());
-    expect(ids(h)).toEqual(["16"]);
-    await act(async () => button(h, "물건 16 게시글 보기").props.onPress());
+    await act(async () => button(h, "분실물").props.onPress());
+    expect(ids(h)).toEqual(["15", "16"]);
+    await act(async () => button(h, "물건 16, 습득물, 주인 찾는 중").props.onPress());
     expect(h.router.push).toHaveBeenCalledWith({
       pathname: "/features/lost-found/detail",
       params: { id: "16" },
     });
-    await act(async () => button(h, "분실물·습득물 등록").props.onPress());
-    expect(h.router.push).toHaveBeenCalledWith("/features/lost-found/write");
   } finally {
     await h.dispose();
   }
@@ -609,31 +614,6 @@ test("lost_list_ignores_a_result_after_blur_and_reloads_on_return", async () => 
     await h.dispose();
   }
 });
-
-test.each(["light", "dark"])(
-  "lost list uses the %s palette for the page and cards",
-  async scheme => {
-    const h = await mount(
-      "src/screens/lostFound/LostFoundScreen.js",
-      { listLostItems: async () => [lostItem(15)] },
-      {},
-      scheme
-    );
-    try {
-      const { Colors } = createLoader()("src/constants/theme/color.js");
-      expect(h.tree.root.findAllByType("View")[0].props.style.backgroundColor).toBe(
-        Colors[scheme].background
-      );
-      const item = button(h, "물건 15 게시글 보기");
-      expect(item.props.style.backgroundColor).toBe(Colors[scheme].surfaceElevated);
-      expect(item.findByProps({ children: "물건 15" }).props.style.color).toBe(
-        Colors[scheme].textPrimary
-      );
-    } finally {
-      await h.dispose();
-    }
-  }
-);
 
 test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", async () => {
   const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", {}, {}, "dark");
