@@ -150,7 +150,9 @@ test("after consent an AI response fills the body without opening a review", asy
     expect(onFillBody).toHaveBeenCalledWith("AI 내용");
     expect(h.apply).not.toHaveBeenCalled();
     expect(h.button(apply)).toBeUndefined();
-    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(1);
+    await h.press(replaceBody);
+    expect(h.generate.mock.calls[1][0]).toBe(h.generate.mock.calls[0][0]);
   } finally {
     await h.dispose();
   }

@@ -1,9 +1,20 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import DateTimeField from "../../components/DateTimeField";
+import PostLocationField from "../../components/PostLocationField";
+import { PostFormField, postForm } from "../../components/PostForm";
 import PhotoPostDraft from "../../components/PhotoPostDraft";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
-import { FormField } from "../../components/auth/FormField";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { LOST_TYPES } from "../../constants/lostFound";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
@@ -117,6 +128,14 @@ export default function LostItemEditorScreen() {
       setError("분류를 선택해주세요.");
       return;
     }
+    if (!draft.location.trim()) {
+      setError("발생 장소를 선택하거나 입력해주세요.");
+      return;
+    }
+    if (!draft.occurredDate) {
+      setError("발생 날짜를 선택해주세요.");
+      return;
+    }
     const revision = generation.current;
     submitting.current = true;
     setSaving(true);
@@ -143,16 +162,23 @@ export default function LostItemEditorScreen() {
     }
   };
   const disabled = loading || saving || locked;
+  const inputStyle = [
+    postForm.input,
+    { color: palette.textPrimary, backgroundColor: palette.surfaceElevated },
+  ];
   return (
-    <View style={styles.screen}>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
       <SubPageHeader
         palette={palette}
         title={id ? "게시글 수정" : "분실물·습득물 등록"}
         onBack={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOST_FOUND))}
       />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={postForm.content} keyboardShouldPersistTaps="handled">
         {loading ? <ActivityIndicator /> : null}
-        {error ? (
+        {error && locked ? (
           <Text accessibilityRole="alert" style={styles.error}>
             {error}
           </Text>
@@ -160,119 +186,140 @@ export default function LostItemEditorScreen() {
         {locked && !loading ? (
           <PrimaryButton title="작성 정보 다시 불러오기" onPress={load} />
         ) : null}
-        <Text style={styles.note}>
-          사진은 게시글 저장 후 상세 화면에서 최대 5장 첨부할 수 있습니다. 포인트는 사용하거나
-          지급하지 않습니다.
-        </Text>
-        <View style={styles.row}>
-          {LOST_TYPES.map(option => (
-            <Pressable
-              key={option.value}
-              accessibilityRole="radio"
-              accessibilityLabel={option.label}
-              disabled={disabled || completed}
-              accessibilityState={{ checked: draft.type === option.value }}
-              style={[styles.chip, draft.type === option.value && styles.selected]}
-              onPress={() => change("type", option.value)}
-            >
-              <Text style={styles.text}>{option.label}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={styles.label}>분류</Text>
-        <View style={styles.row}>
-          {categories.map(category => (
-            <Pressable
-              key={category.id}
-              accessibilityRole="radio"
-              accessibilityLabel={category.name}
+        {!id ? (
+          <View style={postForm.photoPicker}>
+            <PhotoPostDraft
+              postType={draft.type}
+              title={draft.title}
+              content={draft.content}
               disabled={disabled}
-              accessibilityState={{ checked: draft.categoryId === category.id }}
-              style={[styles.chip, draft.categoryId === category.id && styles.selected]}
-              onPress={() => change("categoryId", category.id)}
-            >
-              <Text style={styles.text}>{category.name}</Text>
-            </Pressable>
-          ))}
-        </View>
-        {!loading && !categories.length ? (
-          <View>
-            <Text style={styles.note}>등록 가능한 분류가 없습니다.</Text>
-            <PrimaryButton title="분류 다시 불러오기" onPress={load} />
+              onFillBody={content => change("content", content)}
+            />
           </View>
         ) : null}
-        {!id ? (
-          <PhotoPostDraft
-            postType={draft.type}
-            title={draft.title}
-            content={draft.content}
-            disabled={disabled}
-            onFillBody={content => change("content", content)}
+        <PostFormField label="유형" palette={palette}>
+          <View style={styles.row}>
+            {LOST_TYPES.map(option => (
+              <Pressable
+                key={option.value}
+                accessibilityRole="radio"
+                accessibilityLabel={option.label}
+                disabled={disabled || completed}
+                accessibilityState={{ checked: draft.type === option.value }}
+                style={[styles.chip, draft.type === option.value && styles.selected]}
+                onPress={() => change("type", option.value)}
+              >
+                <Text style={styles.text}>{option.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </PostFormField>
+        <PostFormField label="분류" palette={palette}>
+          <View style={styles.row}>
+            {categories.map(category => (
+              <Pressable
+                key={category.id}
+                accessibilityRole="radio"
+                accessibilityLabel={category.name}
+                disabled={disabled}
+                accessibilityState={{ checked: draft.categoryId === category.id }}
+                style={[styles.chip, draft.categoryId === category.id && styles.selected]}
+                onPress={() => change("categoryId", category.id)}
+              >
+                <Text style={styles.text}>{category.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {!loading && !categories.length ? (
+            <View>
+              <Text style={styles.note}>등록 가능한 분류가 없습니다.</Text>
+              <PrimaryButton title="분류 다시 불러오기" onPress={load} />
+            </View>
+          ) : null}
+        </PostFormField>
+        <PostFormField label="제목" palette={palette}>
+          <TextInput
+            accessibilityLabel="제목"
+            placeholder="제목을 입력해주세요."
+            placeholderTextColor={palette.textSecondary}
+            value={draft.title}
+            onChangeText={value => change("title", value)}
+            editable={!disabled}
+            maxLength={100}
+            style={inputStyle}
           />
-        ) : null}
-        <FormField
+        </PostFormField>
+        <PostFormField label="자세한 설명" palette={palette}>
+          <TextInput
+            accessibilityLabel="설명"
+            placeholder="물건을 잃어버리거나 주운 상황을 알려주세요."
+            placeholderTextColor={palette.textSecondary}
+            value={draft.content}
+            onChangeText={value => change("content", value)}
+            editable={!disabled}
+            maxLength={10000}
+            multiline
+            style={[inputStyle, postForm.descriptionInput]}
+          />
+        </PostFormField>
+        <PostLocationField
+          key={viewKey}
           palette={palette}
-          label="제목"
-          accessibilityLabel="제목"
-          value={draft.title}
-          onChangeText={value => change("title", value)}
-          editable={!disabled}
-          maxLength={100}
-        />
-        <FormField
-          palette={palette}
-          label="설명"
-          accessibilityLabel="설명"
-          value={draft.content}
-          onChangeText={value => change("content", value)}
-          editable={!disabled}
-          multiline
-        />
-        <FormField
-          palette={palette}
-          label="장소"
-          accessibilityLabel="장소"
           value={draft.location}
-          onChangeText={value => change("location", value)}
-          editable={!disabled}
-          maxLength={255}
+          onChange={value => change("location", value)}
+          disabled={disabled}
         />
-        <FormField
-          palette={palette}
-          label="날짜 (YYYY-MM-DD)"
-          accessibilityLabel="날짜"
+        <DateTimeField
+          key={`${viewKey}:date`}
+          label="날짜"
+          mode="date"
           value={draft.occurredDate}
-          onChangeText={value => change("occurredDate", value)}
-          editable={!disabled}
-          maxLength={10}
-          placeholder="2026-11-07"
-        />
-        <FormField
+          onChange={value => change("occurredDate", value)}
+          disabled={disabled}
           palette={palette}
+        />
+        <DateTimeField
+          key={`${viewKey}:time`}
           label="시간 (선택)"
-          accessibilityLabel="시간"
+          mode="time"
           value={draft.occurredTime}
-          onChangeText={value => change("occurredTime", value)}
-          editable={!disabled}
-          placeholder="15:30"
-        />
-        <FormField
+          onChange={value => change("occurredTime", value)}
+          disabled={disabled}
           palette={palette}
-          label="특징 (선택)"
-          accessibilityLabel="특징"
-          value={draft.characteristics}
-          onChangeText={value => change("characteristics", value)}
-          editable={!disabled}
-          maxLength={1000}
-          multiline
         />
-        <PrimaryButton
-          title="게시글 저장"
-          onPress={save}
-          loading={saving}
-          disabled={loading || locked || !categories.length}
-        />
+        <PostFormField label="특징 (선택)" palette={palette}>
+          <TextInput
+            accessibilityLabel="특징"
+            placeholder="색상이나 눈에 띄는 특징을 알려주세요."
+            placeholderTextColor={palette.textSecondary}
+            value={draft.characteristics}
+            onChangeText={value => change("characteristics", value)}
+            editable={!disabled}
+            maxLength={1000}
+            style={inputStyle}
+          />
+        </PostFormField>
+        {error && !locked ? (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="게시글 저장"
+          accessibilityState={{ busy: saving, disabled: disabled || !categories.length }}
+          disabled={disabled || !categories.length}
+          onPress={disabled || !categories.length ? undefined : save}
+          style={({ pressed }) => [
+            postForm.submitButton,
+            (pressed || disabled) && postForm.pressed,
+          ]}
+        >
+          <Text style={postForm.submitText}>
+            {saving ? "저장 중…" : id ? "수정 완료" : "작성 완료"}
+          </Text>
+        </Pressable>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

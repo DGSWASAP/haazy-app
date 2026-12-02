@@ -35,7 +35,13 @@ export function normalizeErrand(item) {
     item.price < 0
   )
     throw new Error("심부름 정보가 올바르지 않습니다.");
-  return { ...item, id: String(item.id) };
+  const match =
+    typeof item.content === "string" && /^장소: ([^\r\n]{1,255})\n\n/.exec(item.content);
+  return {
+    ...item,
+    id: String(item.id),
+    ...(match ? { location: match[1], content: item.content.slice(match[0].length) } : {}),
+  };
 }
 export function getErrandRole(item, currentUserId) {
   if (!Number.isSafeInteger(currentUserId) || currentUserId <= 0) return null;
@@ -64,7 +70,7 @@ function readPage(response, requestedPage) {
     number: response.number ?? requestedPage,
   };
 }
-function fields({ categoryId, title, content, price }) {
+function fields({ categoryId, title, content, price, location }) {
   if (!Number.isSafeInteger(categoryId) || categoryId < 0)
     throw new Error("유효한 카테고리를 선택해주세요.");
   if (typeof title !== "string" || !title.trim() || title.trim().length > 100)
@@ -73,7 +79,19 @@ function fields({ categoryId, title, content, price }) {
     throw new Error("보상은 0 이상의 유효한 정수로 입력해주세요.");
   if (content !== undefined && typeof content !== "string")
     throw new Error("상세 내용은 글자로 입력해주세요.");
-  return { categoryId, title: title.trim(), content, price };
+  if (
+    location !== undefined &&
+    (typeof location !== "string" || location.length > 255 || /[\r\n]/.test(location))
+  )
+    throw new Error("장소는 한 줄에 255자 이하로 입력해주세요.");
+  // shortcut: 장소는 기존 본문에 함께 저장하며, 서버에 장소 필드가 추가되면 전환한다.
+  const place = location?.trim();
+  return {
+    categoryId,
+    title: title.trim(),
+    price,
+    content: place ? `장소: ${place}\n\n${content ?? ""}` : content,
+  };
 }
 export function createErrand(body, token) {
   return request("/api/errands", token, { method: "POST", body: fields(body) });

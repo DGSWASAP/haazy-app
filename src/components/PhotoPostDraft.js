@@ -100,8 +100,6 @@ export default function PhotoPostDraft({
         if (current !== revision.current) return;
         if (onFillBody) {
           onFillBody(result.content);
-          setImage(null);
-          setContext("");
         } else {
           setDraft({ ...result, source, identityRevision: session.identityRevision });
         }
