@@ -352,7 +352,7 @@ export default function MyErrand() {
               <Text style={styles.emptySubtitle}>캠퍼스 친구들과 작은 도움을 주고받아보세요!</Text>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => router.navigate(ROUTES.ERRANDS)}
+                onPress={() => router.navigate(ROUTES.LOST_FOUND)}
                 style={styles.exploreButton}
               >
                 <Text style={styles.exploreButtonText}>심부름 둘러보기</Text>

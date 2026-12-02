@@ -92,7 +92,7 @@ export default function HomeFeed({
           }
           onRetry={previews.refresh}
         />
-        <SectionHeading title="모집중인 심부름" onAll={() => router.navigate(ROUTES.ERRANDS)} />
+        <SectionHeading title="모집중인 심부름" onAll={() => router.navigate(ROUTES.LOST_FOUND)} />
         {activeErrands.slice(0, 3).map(item => (
           <PreviewCard
             key={item.id}

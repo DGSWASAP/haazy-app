@@ -10,7 +10,7 @@ const TAB_CONFIG = {
     icons: ["compass-outline", "compass"],
     size: 28,
   },
-  errands: {
+  register: {
     icons: ["add-circle-outline", "add-circle"],
     size: 30,
   },
