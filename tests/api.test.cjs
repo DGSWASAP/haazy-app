@@ -541,6 +541,20 @@ test("explicit screen tokens cannot bypass expiry or survive a 401", async () =>
   assert.equal(await session.getAccessToken(), null);
 });
 
+test("community posts send the requested zero-based page and size", async () => {
+  const local = harness();
+  const service = local.load("src/services/api/community/communityApi.js");
+  local.storage.set("userToken", "token");
+  local.setReply(200, [post]);
+  for (const page of [0, 1]) {
+    const results = await service.listPosts("token", undefined, { page, size: 10 });
+    const params = new URL(local.calls.at(-1).url).searchParams;
+    assert.equal(params.get("page"), String(page));
+    assert.equal(params.get("size"), "10");
+    assert.equal(results[0].id, String(post.id));
+  }
+});
+
 test("like_count_rejects_unknown_or_invalid_totals_instead_of_inventing_zero", async () => {
   const local = harness(),
     service = local.load("src/services/api/community/communityApi.js");

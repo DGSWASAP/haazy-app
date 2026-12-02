@@ -11,6 +11,7 @@ for (const editingReply of [false, true]) {
     const load = createLoader({
       "react-native": {
         ActivityIndicator: "ActivityIndicator",
+        Pressable: "Pressable",
         ScrollView: "ScrollView",
         Text: "Text",
         TextInput: "Input",
@@ -51,13 +52,23 @@ for (const editingReply of [false, true]) {
       );
     });
     const actions = label => tree.root.findAllByType("Action").filter(x => x.props.label === label);
+    await act(async () => tree.root.findByType("Pressable").props.onPress());
     if (editingReply) {
-      await act(async () => actions("답글 보기")[0].props.onPress());
-      await act(async () => actions("댓글 수정")[1].props.onPress());
-    } else await act(async () => actions("답글 작성")[0].props.onPress());
+      await act(async () => actions("댓글 더보기")[1].props.onPress());
+      await act(async () => actions("댓글 수정")[0].props.onPress());
+      assert.equal(
+        tree.root.findByProps({ accessibilityLabel: "대댓글 내용" }).props.value,
+        "reply"
+      );
+    } else {
+      await act(async () =>
+        tree.root.findByProps({ accessibilityLabel: "대댓글 내용" }).props.onChangeText("draft")
+      );
+    }
+    await act(async () => actions("댓글 더보기")[0].props.onPress());
     await act(async () => actions("댓글 삭제")[0].props.onPress());
     await act(async () => actions("댓글 삭제 확인")[0].props.onPress());
-    assert.equal(actions("댓글 작성 취소").length, 0);
+    assert.equal(tree.root.findAllByProps({ accessibilityLabel: "대댓글 내용" }).length, 0);
     assert.equal(tree.root.findByType("Input").props.value, "");
     await act(async () => tree.root.findByType("Input").props.onChangeText("new comment"));
     await act(async () => actions("댓글 저장")[0].props.onPress());

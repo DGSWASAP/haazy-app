@@ -151,6 +151,23 @@ function screen(file, options = {}) {
       };
     if (name.endsWith("/CommunityUI"))
       return { Action: mock("action"), Icon: mock("icon"), styles: {} };
+    if (name.endsWith("/home/HomeFeed"))
+      return {
+        __esModule: true,
+        default: props =>
+          React.createElement(
+            React.Fragment,
+            null,
+            React.createElement("FlatList", { data: props.posts }),
+            React.createElement("action", {
+              label: "새 게시글 쓰기",
+              disabled: !props.canCompose,
+              onPress: props.onCompose,
+            }),
+            !props.authenticated &&
+              React.createElement("action", { label: "로그인하기", onPress: props.onLogin })
+          ),
+      };
     if (name.endsWith("/main-background.json")) return { heart: "heart", flower: "flower" };
     if (name.endsWith(".svg") || name.endsWith(".png"))
       return {

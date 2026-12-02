@@ -1,8 +1,9 @@
-import { SEMANTIC } from "../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 import { IMAGES } from "../constants/images";
+import { GlassSelectionGlyph, GlassSelectionIndicator, useReducedMotion } from "./GlassSelection";
+import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "./LiquidGlassBackdrop";
 
 const TAB_CONFIG = {
   "lost-found": {
@@ -26,8 +27,14 @@ const TAB_CONFIG = {
   },
 };
 
+const INDICATOR_HEIGHT = 62;
+const INDICATOR_HORIZONTAL_PADDING = 12;
+const ICON_CONTAINER_HEIGHT = 54;
+
 export default function BottomMenuBar({ state, descriptors, emitter, navigateToTab }) {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [rowWidth, setRowWidth] = useState(0);
+  const reduceMotion = useReducedMotion(rowWidth > 0);
 
   useEffect(() => {
     const show = Keyboard.addListener(
@@ -44,10 +51,9 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
     };
   }, []);
 
-  const currentRoute = state.routes[state.index]?.name;
-  const tabBarStyle = StyleSheet.flatten(
-    descriptors[state.routes[state.index]?.key]?.options?.tabBarStyle
-  );
+  const selectedRoute = state.routes[state.index];
+  const currentRoute = selectedRoute?.name;
+  const tabBarStyle = StyleSheet.flatten(descriptors[selectedRoute?.key]?.options?.tabBarStyle);
   if (
     keyboardVisible ||
     tabBarStyle?.display === "none" ||
@@ -61,14 +67,28 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
       !["errands-write", "errand-detail"].includes(route.name) &&
       descriptors[route.key].options.href !== null
   );
+  const selectedIndex = visibleRoutes.findIndex(route => route.key === selectedRoute?.key);
+  const itemWidth = visibleRoutes.length ? rowWidth / visibleRoutes.length : 0;
 
   return (
-    <View style={styles.container}>
-      <View style={styles.bar}>
-        {visibleRoutes
-          .filter(route => descriptors[route.key]?.options?.href !== null)
-          .map(route => {
-            const isSelected = state.routes[state.index]?.key === route.key;
+    <View
+      pointerEvents="box-none"
+      style={[styles.container, currentRoute === "home/Home" && styles.overlay]}
+    >
+      <View style={[styles.bar, !hasNativeLiquidGlass && styles.fallbackGlass]}>
+        <LiquidGlassBackdrop style={styles.glass} />
+        <View style={styles.items} onLayout={event => setRowWidth(event.nativeEvent.layout.width)}>
+          {rowWidth > 0 && selectedIndex >= 0 && (
+            <GlassSelectionIndicator
+              index={selectedIndex}
+              itemWidth={itemWidth}
+              width={Math.min(INDICATOR_HEIGHT + INDICATOR_HORIZONTAL_PADDING * 2, itemWidth)}
+              reduceMotion={reduceMotion}
+              style={styles.activeIndicator}
+            />
+          )}
+          {visibleRoutes.map((route, index) => {
+            const isSelected = index === selectedIndex;
             const { options } = descriptors[route.key];
             const label = options.title || route.name;
             const config = TAB_CONFIG[route.name] || {
@@ -95,7 +115,7 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
                 onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
                 style={({ pressed }) => [styles.item, pressed && styles.pressed]}
               >
-                <View style={[styles.indicator, isSelected && styles.activeIndicator]}>
+                <View style={styles.icon}>
                   {config.isAvatar ? (
                     <View style={[styles.avatarCircle, isSelected && styles.activeAvatarCircle]}>
                       <Image
@@ -105,6 +125,22 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
                         accessible={false}
                       />
                     </View>
+                  ) : rowWidth > 0 && selectedIndex >= 0 ? (
+                    <GlassSelectionGlyph
+                      width={config.size}
+                      index={index}
+                      selectedIndex={selectedIndex}
+                      reduceMotion={reduceMotion}
+                      style={styles.glyph}
+                      renderGlyph={filled => (
+                        <Ionicons
+                          name={config.icons[filled ? 1 : 0]}
+                          size={config.size}
+                          color="#000000"
+                          accessible={false}
+                        />
+                      )}
+                    />
                   ) : (
                     <Ionicons
                       name={config.icons[isSelected ? 1 : 0]}
@@ -117,6 +153,7 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
               </Pressable>
             );
           })}
+        </View>
       </View>
     </View>
   );
@@ -124,23 +161,30 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: SEMANTIC.background,
+    backgroundColor: "transparent",
     paddingHorizontal: 20,
     paddingTop: 4,
     paddingBottom: Platform.OS === "ios" ? 14 : 12,
     alignItems: "center",
+  },
+  overlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   bar: {
     width: "100%",
     maxWidth: 420,
     height: 68,
     borderRadius: 34,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
     paddingHorizontal: 8,
-    backgroundColor: "rgba(110, 115, 125, 0.48)",
     borderWidth: 1.5,
+    borderColor: "transparent",
+  },
+  glass: { borderRadius: 34 },
+  fallbackGlass: {
+    backgroundColor: "rgba(255, 255, 255, 0.72)",
     borderColor: "rgba(255, 255, 255, 0.65)",
     shadowColor: "#000000",
     shadowOffset: { width: 0, height: 6 },
@@ -154,23 +198,26 @@ const styles = StyleSheet.create({
         }
       : {}),
   },
+  items: { flex: 1, flexDirection: "row" },
   item: {
     flex: 1,
     height: "100%",
     alignItems: "center",
     justifyContent: "center",
   },
-  indicator: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+  icon: {
+    height: ICON_CONTAINER_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "transparent",
   },
+  glyph: { height: ICON_CONTAINER_HEIGHT },
   activeIndicator: {
-    backgroundColor: "rgba(255, 255, 255, 0.28)",
-    borderRadius: 27,
+    position: "absolute",
+    top: "50%",
+    marginTop: -INDICATOR_HEIGHT / 2,
+    height: INDICATOR_HEIGHT,
+    backgroundColor: "rgba(110, 115, 125, 0.12)",
+    borderRadius: INDICATOR_HEIGHT / 2,
   },
   avatarCircle: {
     width: 44,
