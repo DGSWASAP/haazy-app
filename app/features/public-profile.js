@@ -5,6 +5,7 @@ import SessionGate from "../../src/components/SessionGate";
 import SubPageHeader from "../../src/components/mypage/SubPageHeader";
 import ProfileAvatar from "../../src/components/mypage/ProfileAvatar";
 import MemberActions from "../../src/components/community/MemberActions";
+import OpenChatButton from "../../src/components/chat/OpenChatButton";
 import { styles } from "../../src/components/mypage/style";
 import { useCurrentUser } from "../../src/providers/CurrentUserProvider";
 import { ROUTES } from "../../src/routes/routes";
@@ -73,7 +74,6 @@ function ProfileContent({ userId }) {
         ) : null}
         {profile && (
           <>
-            <MemberActions userId={profile.id} />
             <View style={styles.profileCard}>
               <View style={styles.profileHeader}>
                 <ProfileAvatar avatarId={profile.avatarId} />
@@ -98,6 +98,8 @@ function ProfileContent({ userId }) {
                 ))}
               </View>
             </View>
+            <OpenChatButton key={profile.id} kind="DIRECT" targetId={profile.id} />
+            <MemberActions userId={profile.id} />
             <View style={styles.recruitingSection}>
               <Text accessibilityRole="header" style={styles.userName}>
                 모집 중 심부름

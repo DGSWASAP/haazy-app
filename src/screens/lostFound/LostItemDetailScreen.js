@@ -3,6 +3,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
 import { PrimaryButton } from "../../components/PrimaryButton";
+import OpenChatButton from "../../components/chat/OpenChatButton";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import { ROUTES } from "../../routes/routes";
@@ -253,7 +254,7 @@ export default function LostItemDetailScreen() {
                 </Pressable>
               </>
             ) : (
-              <PrimaryButton title="작성자와 채팅 (준비 중)" disabled />
+              <OpenChatButton key={item.id} kind="LOST_ITEM" targetId={item.id} />
             )}
           </>
         ) : null}

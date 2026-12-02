@@ -51,6 +51,7 @@ async function mount(
   const alerts = jest.fn();
   const load = createLoader(
     {
+      "../../components/chat/OpenChatButton": { default: "OpenChatButton", __esModule: true },
       "expo-image-picker": {
         launchImageLibraryAsync: pick,
         getPendingResultAsync: native.recover ?? (async () => null),

@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { getErrandStatusLabel } from "../../../src/constants/errands";
 import { ErrandActions, ErrandApplicants } from "@components/errand/ErrandWorkflow";
+import OpenChatButton from "@components/chat/OpenChatButton";
 import { ErrandPhoto, ErrandPhotoManager } from "@components/errand/ErrandPhoto";
 import { useAuthorProfile } from "@components/errand/useAuthorProfile";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
@@ -228,6 +229,7 @@ export default function ErrandDetail() {
                 </View>
                 <Text style={styles.mapCaption}>위치 정보 제공 준비 중</Text>
               </View>
+              {!own ? <OpenChatButton key={item.id} kind="ERRAND" targetId={item.id} /> : null}
               {role ? (
                 <View style={styles.workflowActions}>
                   <ErrandActions key={detailRevision} item={item} role={role} onChanged={load} />

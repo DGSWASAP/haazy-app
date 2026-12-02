@@ -48,6 +48,8 @@ function toConversation(raw) {
     throw new Error("채팅방 응답이 올바르지 않습니다.");
   return {
     id: roomId(raw.id),
+    kind: raw.kind ?? null,
+    contextId: raw.contextId == null ? null : roomId(raw.contextId),
     name: raw.name || "채팅방",
     participants: raw.participants == null ? null : [...raw.participants],
     createdAt: timestamp(raw.createdAt),
@@ -96,6 +98,61 @@ export async function fetchConversations({ accessToken, signal } = {}) {
   if (!Array.isArray(response)) throw new Error("채팅방 목록 응답이 올바르지 않습니다.");
   return response.map(toConversation);
 }
+export async function fetchConversationPage({ accessToken, signal, page = 0, size = 20 } = {}) {
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 0 ||
+    !Number.isSafeInteger(size) ||
+    size < 1 ||
+    size > 100
+  )
+    throw new Error("대화 목록 페이지를 확인해주세요.");
+  const value = await requestChat("/api/chat/rooms/my/page", accessToken, {
+    query: { page, size },
+    signal,
+  });
+  if (
+    !Array.isArray(value?.content) ||
+    value.page !== page ||
+    value.size !== size ||
+    !Number.isSafeInteger(value.totalElements) ||
+    value.totalElements < 0 ||
+    !Number.isSafeInteger(value.totalPages) ||
+    value.totalPages < 0 ||
+    typeof value.hasNext !== "boolean"
+  )
+    throw new Error("대화 목록을 확인하지 못했습니다.");
+  return { ...value, content: value.content.map(toConversation) };
+}
+
+export async function openDirectChat(recipientId, token, signal) {
+  const id = roomId(recipientId);
+  const room = toConversation(
+    await requestChat("/api/chat/rooms/direct", token, {
+      method: "POST",
+      body: { recipientId: new LosslessNumber(id) },
+      signal,
+    })
+  );
+  if (room.kind !== "DIRECT" || !room.members.some(member => String(member.id) === id))
+    throw new Error("대화 상대를 확인하지 못했습니다.");
+  return room;
+}
+
+async function openInquiry(route, kind, contextId, token, signal) {
+  const id = roomId(contextId);
+  const room = toConversation(
+    await requestChat(`/api/chat/rooms/inquiries/${route}/${id}`, token, { method: "POST", signal })
+  );
+  if (room.kind !== kind || room.contextId !== id)
+    throw new Error("문의 대상 게시글을 확인하지 못했습니다.");
+  return room;
+}
+
+export const openErrandInquiry = (id, token, signal) =>
+  openInquiry("errands", "ERRAND", id, token, signal);
+export const openLostItemInquiry = (id, token, signal) =>
+  openInquiry("lost-items", "LOST_ITEM", id, token, signal);
 export async function getChatRoom(conversationId, accessToken, signal) {
   const id = roomId(conversationId);
   const room = toConversation(await requestChat(`/api/chat/rooms/${id}`, accessToken, { signal }));

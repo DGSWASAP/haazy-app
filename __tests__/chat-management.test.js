@@ -46,6 +46,7 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "../../components/LiquidGlass": { default: "Glass", __esModule: true },
       "../../services/session": {
+        getAccessToken: async () => session?.accessToken,
         getSession: async () => session,
         subscribeSession: listener => {
           subscribers.add(listener);
@@ -53,6 +54,10 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
         },
       },
       "../../services/api/chat/chatApi": {
+        fetchConversationPage: async options => {
+          const content = await (api.fetchConversations ?? (async () => [room]))(options);
+          return { content, page: options.page, size: 20, totalPages: 1, hasNext: false };
+        },
         fetchConversations: async () => [room],
         getChatRoom: async () => room,
         ...api,

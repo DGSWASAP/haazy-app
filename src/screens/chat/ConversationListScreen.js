@@ -14,7 +14,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { CHAT_REFRESH_INTERVAL_MS, fetchConversations } from "../../services/api/chat/chatApi";
+import { CHAT_REFRESH_INTERVAL_MS, fetchConversationPage } from "../../services/api/chat/chatApi";
+import { getAccessToken } from "../../services/session";
+import { PrimaryButton } from "../../components/PrimaryButton";
 import { watchChatRooms } from "../../services/api/chat/chatRealtime";
 import { ROUTES } from "../../routes/routes";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
@@ -33,6 +35,10 @@ export default function ConversationListScreen({ onSelectConversation }) {
   const [showRoomSettings, setShowRoomSettings] = useState(false);
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
   const [requiresListReview, setRequiresListReview] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [retryAppend, setRetryAppend] = useState(false);
+  const loadedPages = useRef(1),
+    cachedRooms = useRef([]);
   const creationPending = useRef(false);
   const foreground = useRef(null);
   const visibleError = error || liveError;
@@ -47,6 +53,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
     showLoader = false,
     force = false,
     queue = false,
+    append = false,
   } = {}) {
     const scope = foreground.current;
     if (!scope) return false;
@@ -57,11 +64,27 @@ export default function ConversationListScreen({ onSelectConversation }) {
     scope.pending?.abort();
     const controller = new AbortController();
     scope.pending = controller;
-    if (showLoader) setIsLoading(true);
+    if (showLoader || append) setIsLoading(true);
     try {
-      const data = await fetchConversations({ signal: controller.signal });
+      const accessToken = await getAccessToken();
       if (controller.signal.aborted) return false;
+      const start = append ? loadedPages.current : 0;
+      const end = append ? start + 1 : loadedPages.current;
+      const collected = append ? [...cachedRooms.current] : [];
+      let lastPage;
+      for (let page = start; page < end; page += 1) {
+        lastPage = await fetchConversationPage({ accessToken, page, signal: controller.signal });
+        if (controller.signal.aborted) return false;
+        collected.push(...lastPage.content);
+        if (!lastPage.hasNext) break;
+      }
+      if (controller.signal.aborted) return false;
+      const data = [...new Map(collected.map(room => [room.id, room])).values()];
+      loadedPages.current = lastPage.page + 1;
+      cachedRooms.current = data;
       setConversations(data);
+      setHasMore(lastPage.hasNext);
+      setRetryAppend(false);
       setError(null);
       if (!scope.socket) {
         const refresh = () => {
@@ -82,7 +105,10 @@ export default function ConversationListScreen({ onSelectConversation }) {
       scope.socket.setRooms(data.map(room => room.id));
       return true;
     } catch (error) {
-      if (!controller.signal.aborted) setError(error.message);
+      if (!controller.signal.aborted) {
+        setError(error.message);
+        setRetryAppend(append);
+      }
       return false;
     } finally {
       if (!controller.signal.aborted) {
@@ -249,10 +275,9 @@ export default function ConversationListScreen({ onSelectConversation }) {
                 onReviewRooms={reviewRooms}
                 onSuccess={room => {
                   setCreating(false);
-                  setConversations(previous => [
-                    room,
-                    ...previous.filter(item => item.id !== room.id),
-                  ]);
+                  const next = [room, ...cachedRooms.current.filter(item => item.id !== room.id)];
+                  cachedRooms.current = next;
+                  setConversations(next);
                   onSelectConversation?.(room);
                 }}
               />
@@ -266,7 +291,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="채팅방 다시 불러오기"
-                  onPress={() => loadConversations({ showLoader: true })}
+                  onPress={() => loadConversations({ showLoader: true, append: retryAppend })}
                 >
                   <Text accessibilityRole="alert" style={styles.error}>
                     {visibleError} 다시 시도
@@ -301,6 +326,15 @@ export default function ConversationListScreen({ onSelectConversation }) {
                     ) : null
                   }
                   showsVerticalScrollIndicator={false}
+                  ListFooterComponent={
+                    hasMore ? (
+                      <PrimaryButton
+                        title="대화 더 불러오기"
+                        disabled={isLoading || isCreatingRoom}
+                        onPress={() => loadConversations({ append: true })}
+                      />
+                    ) : null
+                  }
                   contentContainerStyle={styles.list}
                   refreshing={isLoading}
                   onRefresh={() => loadConversations({ showLoader: true })}

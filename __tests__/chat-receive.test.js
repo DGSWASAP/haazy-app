@@ -23,6 +23,38 @@ const room = id => ({
   members: [],
 });
 
+test("room pages retain older rooms on refresh and retry a failed next page without dropping the list", async () => {
+  let failed = false;
+  const pages = jest.fn(async ({ page }) => {
+    if (page === 1 && !failed) {
+      failed = true;
+      throw new Error("다음 페이지 실패");
+    }
+    return { content: [room(page === 0 ? 15 : 16)], page, hasNext: page === 0 };
+  });
+  const h = await mount("src/screens/chat/ConversationListScreen.js", {
+    fetchConversationPage: pages,
+  });
+  try {
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "대화 더 불러오기" }).props.onPress()
+    );
+    expect(h.tree.root.findByType("FlatList").props.data.map(item => item.id)).toEqual(["15"]);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "채팅방 다시 불러오기" }).props.onPress()
+    );
+    expect(pages.mock.calls.map(([value]) => value.page)).toEqual([0, 1, 1]);
+    await h.tick();
+    expect(h.tree.root.findByType("FlatList").props.data.map(item => item.id)).toEqual([
+      "15",
+      "16",
+    ]);
+    expect(pages.mock.calls.slice(-2).map(([value]) => value.page)).toEqual([0, 1]);
+  } finally {
+    await h.dispose();
+  }
+});
+
 async function mount(
   file,
   api = {},
@@ -66,7 +98,8 @@ async function mount(
                     props.renderItem({ item, index })
                   )
                 )
-              : props.ListEmptyComponent
+              : props.ListEmptyComponent,
+            props.ListFooterComponent
           ),
         StyleSheet: { create: styles => styles },
         Platform: { OS: platform, select: values => values[platform] || values.default },
@@ -98,6 +131,10 @@ async function mount(
           React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       },
       "../../services/api/chat/chatApi": {
+        fetchConversationPage: async options => {
+          const content = await (api.fetchConversations ?? (async () => []))(options);
+          return { content, page: options.page, size: 20, totalPages: 1, hasNext: false };
+        },
         getChatApiConfigError: () => null,
         CHAT_MESSAGE_LIMIT: 1000,
         CHAT_LOOKUP_LIMIT: 100,
@@ -107,6 +144,7 @@ async function mount(
         lookupChatMessages: async () => [],
         ...api,
       },
+      "../../services/session": { getAccessToken: async () => "token" },
       "../../components/LiquidGlass": {
         default: ({ children }) => React.createElement("Glass", null, children),
         __esModule: true,
