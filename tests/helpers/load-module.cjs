@@ -76,6 +76,7 @@ module.exports = function createLoader(mocks = {}, globals = {}) {
 
     const requireFile = name => {
       if (Object.hasOwn(mocks, name)) return mocks[name];
+      if (name === "expo-location") return {};
       if (name === "expo-file-system") {
         return {
           File: class {

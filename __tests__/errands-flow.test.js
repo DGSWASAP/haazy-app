@@ -387,7 +387,7 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
   );
   try {
     const fields = h.tree.root.findAllByType("TextInput");
-    expect(fields.map(field => field.props.value)).toEqual(["심부름 15", "본관 앞", "20"]);
+    expect(fields.map(field => field.props.value)).toEqual(["심부름 15", "본관 앞", "", "20"]);
     await act(async () => fields[1].props.onChangeText("  "));
     await act(async () => card(h.tree, "수정 완료").props.onPress());
     expect(h.alerts).toHaveBeenCalledWith("자세한 설명을 입력해 주세요.");
@@ -417,7 +417,8 @@ test("create_uses_JWT_author_and_prevents_duplicate_submission", async () => {
     await act(async () => {
       fields[0].props.onChangeText("제목");
       fields[1].props.onChangeText("설명");
-      fields[2].props.onChangeText("20");
+      fields[2].props.onChangeText("본관 앞");
+      fields[3].props.onChangeText("20");
     });
     const submit = card(h.tree, "작성 완료");
     let first;
@@ -427,6 +428,7 @@ test("create_uses_JWT_author_and_prevents_duplicate_submission", async () => {
     });
     expect(createErrand).toHaveBeenCalledTimes(1);
     expect(createErrand.mock.calls[0][0]).not.toHaveProperty("requesterId");
+    expect(createErrand.mock.calls[0][0].location).toBe("본관 앞");
     await act(async () => {
       saved.resolve(15);
       await first;
