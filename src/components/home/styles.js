@@ -105,6 +105,7 @@ export default StyleSheet.create({
     boxShadow: "1px 4px 6px rgba(0,0,0,0.14)",
   },
   previewLogo: { width: 56, height: 56 },
+  previewImage: { width: 56, height: 56, borderRadius: 10 },
   previewText: { flex: 1, minWidth: 0, gap: 5 },
   previewSubtitle: { color: SEMANTIC.secondary, fontSize: 14, fontWeight: "700" },
   body: { fontSize: 13, lineHeight: 20, color: SEMANTIC.secondary },

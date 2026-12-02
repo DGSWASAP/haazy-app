@@ -119,7 +119,7 @@ export function PreviewState({ loading, error, empty, onRetry }) {
   return empty ? <Text style={styles.state}>{empty}</Text> : null;
 }
 
-export function PreviewCard({ title, subtitle, status, matched = false, onPress }) {
+export function PreviewCard({ title, subtitle, status, matched = false, thumbnail, onPress }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -127,7 +127,14 @@ export function PreviewCard({ title, subtitle, status, matched = false, onPress 
       onPress={onPress}
       style={({ pressed }) => [styles.previewCard, pressed && styles.pressed]}
     >
-      <Image source={IMAGES.LOGO} resizeMode="contain" style={styles.previewLogo} />
+      {thumbnail ?? (
+        <Image
+          source={IMAGES.LOGO}
+          resizeMode="contain"
+          style={styles.previewLogo}
+          accessible={false}
+        />
+      )}
       <View style={styles.previewText}>
         <Text style={styles.body} numberOfLines={2}>
           {title}

@@ -5,70 +5,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { uuid } from "expo-modules-core";
 import { Image, Platform, Text, View } from "react-native";
 import { PrimaryButton } from "../../components/PrimaryButton";
-import { getLostPhoto } from "../../services/api/lostFound/lostFoundApi";
+import LostPhoto from "../../components/lostFound/LostPhoto";
 import { useLostTheme } from "./styles";
 const PICKER_CONTEXT = "haazy.lostPhotoPicker";
-
-function LostPhoto({ itemId, photo, index }) {
-  const { styles } = useLostTheme();
-  const [uri, setUri] = useState(null),
-    [error, setError] = useState("");
-  const pending = useRef(null);
-  const load = useCallback(() => {
-    pending.current?.();
-    const controller = new AbortController();
-    let reader;
-    pending.current = () => {
-      controller.abort();
-      if (reader?.readyState === 1) reader.abort();
-    };
-    setUri(null);
-    setError("");
-    getLostPhoto(itemId, photo.id, undefined, controller.signal)
-      .then(blob => {
-        if (controller.signal.aborted) return;
-        reader = new FileReader();
-        reader.onload = () => {
-          if (!controller.signal.aborted) setUri(reader.result);
-        };
-        reader.onerror = () => {
-          if (!controller.signal.aborted) setError("사진을 표시하지 못했습니다.");
-        };
-        reader.readAsDataURL(blob);
-      })
-      .catch(error => {
-        if (!controller.signal.aborted) setError(error.message || "사진을 불러오지 못했습니다.");
-      });
-  }, [itemId, photo.id]);
-  useFocusEffect(
-    useCallback(() => {
-      load();
-      return () => pending.current?.();
-    }, [load])
-  );
-  return uri ? (
-    <Image
-      accessibilityLabel={`첨부 사진 ${index + 1}`}
-      source={{ uri }}
-      style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: 12 }}
-      resizeMode="contain"
-      onError={() => {
-        setUri(null);
-        setError("사진을 표시하지 못했습니다.");
-      }}
-    />
-  ) : (
-    <View>
-      <Text
-        accessibilityRole={error ? "alert" : undefined}
-        style={error ? styles.error : styles.note}
-      >
-        {error || "사진 불러오는 중…"}
-      </Text>
-      {error ? <PrimaryButton title={`사진 ${index + 1} 다시 불러오기`} onPress={load} /> : null}
-    </View>
-  );
-}
 
 export default function LostItemPhotos({ item, editable, busy, onUpload, onDelete }) {
   const { styles } = useLostTheme();
@@ -168,7 +107,9 @@ export default function LostItemPhotos({ item, editable, busy, onUpload, onDelet
   };
   return (
     <View style={{ gap: 12 }}>
-      <Text style={styles.label}>사진 {item.photos?.length ?? 0}/5</Text>
+      <Text accessibilityRole="header" style={styles.label}>
+        {editable ? `사진 ${item.photos?.length ?? 0}/5` : "첨부 사진"}
+      </Text>
       {(item.photos ?? []).map((photo, index) => (
         <View key={photo.id} style={{ gap: 8 }}>
           <LostPhoto itemId={item.id} photo={photo} index={index} />

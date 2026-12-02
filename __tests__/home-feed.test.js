@@ -25,7 +25,13 @@ test("home switches community modes, searches, and opens existing detail routes"
   const previews = {
     errands: {
       items: [
-        { id: "1", title: "책 가져다주세요", status: "MATCHING", price: 1000 },
+        {
+          id: "1",
+          title: "책 가져다주세요",
+          status: "MATCHING",
+          price: 1000,
+          photos: [{ id: "11", url: "/api/errands/1/photos/11" }],
+        },
         { id: "2", title: "완료된 심부름", status: "COMPLETED", price: 2000 },
         { id: "5", title: "진행중인 심부름", status: "IN_PROGRESS", price: 3000 },
       ],
@@ -40,6 +46,7 @@ test("home switches community modes, searches, and opens existing detail routes"
           type: "LOST",
           status: "SEARCHING",
           location: "도서관",
+          photos: [{ id: "31", url: "/lost/items/3/photos/31" }],
         },
         { id: "4", title: "찾은 지갑", type: "LOST", status: "COMPLETED" },
       ],
@@ -48,7 +55,13 @@ test("home switches community modes, searches, and opens existing detail routes"
     },
     refresh: jest.fn(),
   };
-  const load = createLoader({
+  const mocks = {
+    "expo-image-picker": {},
+    "@services/requestId": {},
+    "@services/api/errand/errandApi": {
+      getErrandPhotoSource: async url => ({ uri: `https://fixture.invalid${url}` }),
+    },
+    "../../services/api/lostFound/lostFoundApi": { getLostPhoto: async () => "image bytes" },
     "react-native": {
       View: "View",
       Text: "Text",
@@ -58,6 +71,7 @@ test("home switches community modes, searches, and opens existing detail routes"
       TextInput: "TextInput",
       ActivityIndicator: "ActivityIndicator",
       Platform: { OS: "ios" },
+      useColorScheme: () => "light",
       StyleSheet: {
         create: value => value,
         absoluteFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
@@ -93,7 +107,10 @@ test("home switches community modes, searches, and opens existing detail routes"
           props.ListFooterComponent
         ),
     },
-    "expo-router": { useRouter: () => ({ push }) },
+    "expo-router": {
+      useRouter: () => ({ push }),
+      useFocusEffect: callback => React.useEffect(callback, [callback]),
+    },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "@callstack/liquid-glass": {
       LiquidGlassView: "LiquidGlassView",
@@ -104,6 +121,14 @@ test("home switches community modes, searches, and opens existing detail routes"
     "./ErrandCarousel": { __esModule: true, default: "ErrandCarousel" },
     "./HomeHighlights": { __esModule: true, default: "HomeHighlights" },
     "../community/PostCard": { __esModule: true, default: "PostCard" },
+  };
+  const load = createLoader(mocks, {
+    FileReader: class {
+      readAsDataURL() {
+        this.result = "data:image/jpeg;base64,dGVzdA==";
+        this.onload();
+      }
+    },
   });
   const HomeFeed = load("src/components/home/HomeFeed.js").default;
   const posts = [{ id: "10", title: "도서관 이야기", body: "안녕하세요", name: "친구" }];
@@ -162,6 +187,16 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(root.findByType("FlatList").props.data).toEqual([]);
     expect(root.findByType("FlatList").props.onEndReached).toBeUndefined();
     expect(root.findByType("ErrandCarousel").props.items.map(item => item.id)).toEqual(["1"]);
+    const thumbnail = label => root.findByProps({ accessibilityLabel: label }).findByType("Image");
+    expect(thumbnail("책 가져다주세요, 1,000P, 모집중").props.source.uri).toBe(
+      "https://fixture.invalid/api/errands/1/photos/11"
+    );
+    const lostCard = () => thumbnail("지갑 찾아주세요, 도서관 · 찾는 중");
+    expect(lostCard().props.source.uri).toBe("data:image/jpeg;base64,dGVzdA==");
+    const fallback = thumbnail("진행중인 심부름, 3,000P, 진행중").props.source;
+    expect(fallback).toContain("logo.png");
+    await act(async () => lostCard().props.onError());
+    expect(lostCard().props.source).toBe(fallback);
     expect(
       root.findAllByProps({ accessibilityLabel: "진행중인 심부름, 3,000P, 진행중" })
     ).toHaveLength(1);
