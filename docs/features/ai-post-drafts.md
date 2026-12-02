@@ -5,7 +5,7 @@
 ## 계약과 설계
 
 - 배포된 OpenAPI의 `POST /api/ai/post-drafts`를 기존 세션·Bearer 요청 계층으로 호출한다. multipart에는 `image`만 넣고 `postType`, 선택적 `context`(최대 1,000자)는 배포 명세와 Spring `@RequestParam`에 맞게 query로 전달한다. multipart Content-Type과 boundary는 플랫폼이 설정한다.
-- SDK54 ImagePicker를 사용한다. JPEG/PNG이고 크기를 확인할 수 있는 1바이트~5MiB 사진만 허용한다. Web은 picker의 File, Android/iOS는 URI·MIME·이름을 사용한다. 실제 이미지 디코딩과 메타데이터 제거는 서버가 담당한다.
+- ImagePicker에서 JPEG/PNG이고 크기를 확인할 수 있는 1바이트~5MiB 사진만 허용한다. Web은 picker의 `File`을 전송하고, Android/iOS는 선택한 URI를 `expo-file-system`의 `File`로 열어 Expo SDK 58의 multipart 요청에 첨부한다. 실제 이미지 디코딩과 메타데이터 제거는 서버가 담당한다.
 - 서버 서비스 소스는 최초 응답 및 언어 재시도를 포함한 브라우저 대기 65초를 명시한다. 공통 요청은 기본 10초를 유지하고 AI 요청만 65초를 사용하며 기존 AbortSignal 전달·정리는 유지한다.
 - 응답은 비어 있지 않은 제목(최대 100자)과 본문(최대 2,000자)을 확인한다. 심부름 입력도 본문 2,000자를 허용하여 검토한 초안을 잘라내지 않는다.
 - 공유 `PhotoPostDraft`가 사진 선택 → 외부 전송 동의 → 생성 → 검토 → 명시적 적용을 담당한다. 적용은 제목·내용만 바꾼다. 분류·장소·날짜·보상 등 다른 입력은 유지한다.
