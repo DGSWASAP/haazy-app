@@ -18,6 +18,7 @@ import ErrandCarousel from "./ErrandCarousel";
 import HomeHighlights from "./HomeHighlights";
 import { HomeToggle, PreviewCard, PreviewState, SectionHeading } from "./HomeUI";
 import styles, { HOME_HEADER_HEIGHT } from "./styles";
+import useErrandStatusHint from "./useErrandStatusHint";
 
 const HOME_MODES = [
   { value: "home", label: "홈", icon: "home-outline" },
@@ -69,6 +70,7 @@ export default function HomeFeed({
       ].includes(item.status) && matches(item.title, item.content, item.location)
   );
   const errands = activeErrands.filter(item => item.status === "MATCHING");
+  const statusHint = useErrandStatusHint(mode === "home" && !searching && activeErrands.length > 0);
   const lost = previews.lost.items.filter(
     item =>
       item.type === "LOST" &&
@@ -97,7 +99,7 @@ export default function HomeFeed({
           onRetry={previews.refresh}
         />
         <SectionHeading title="모집중인 심부름" onAll={() => router.navigate(ROUTES.LOST_FOUND)} />
-        {activeErrands.slice(0, 3).map(item => {
+        {activeErrands.slice(0, 3).map((item, index) => {
           const [photo] = getErrandPhotos(item);
           return (
             <PreviewCard
@@ -106,6 +108,7 @@ export default function HomeFeed({
               subtitle={`${item.price.toLocaleString("ko-KR")}P`}
               status={getErrandStatusLabel(item.status)}
               matched={item.status !== "MATCHING"}
+              statusHint={index === 0 ? statusHint.visible : undefined}
               thumbnail={
                 photo && (
                   <ErrandPhoto
@@ -192,7 +195,7 @@ export default function HomeFeed({
   );
 
   return (
-    <View style={styles.root}>
+    <View style={styles.root} {...statusHint.touchHandlers}>
       <View
         pointerEvents="box-none"
         style={styles.headerOverlay}
@@ -309,6 +312,8 @@ export default function HomeFeed({
           refreshing={Boolean(loading || previews.errands.loading || previews.lost.loading)}
           progressViewOffset={headerHeight}
           onRefresh={refresh}
+          onScroll={statusHint.reset}
+          scrollEventThrottle={100}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.content, { paddingTop: headerHeight }]}
