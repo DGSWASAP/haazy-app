@@ -35,7 +35,7 @@ test("inquiry failures keep the draft and UUID, duplicate taps create one receip
     },
     "../../../src/services/requestId": { createRequestId: () => "same-uuid" },
     "../../../src/services/api/settings/memberApi": {
-      listMyInquiries: async () => ({ content: [], totalPages: 0 }),
+      listMyInquiries: async () => ({ content: [receipt], totalPages: 1 }),
       getMyInquiry: async () => receipt,
       createInquiry: submit,
       INQUIRY_LABELS: { ANSWERED: "답변 완료" },
@@ -47,6 +47,12 @@ test("inquiry failures keep the draft and UUID, duplicate taps create one receip
     await act(async () => {
       tree = create(React.createElement(load("app/features/mypage/inquiries.js").default));
     });
+    await act(async () =>
+      tree.root.findByProps({ accessibilityLabel: "문의 7 상세" }).props.onPress()
+    );
+    expect(JSON.stringify(tree.toJSON())).toContain("확인했습니다");
+    await act(async () => press("문의 목록"));
+    expect(tree.root.findByProps({ accessibilityLabel: "문의 7 상세" })).toBeDefined();
     await act(async () => press("새 문의 작성"));
     await act(async () => {
       tree.root.findByProps({ label: "문의 제목" }).props.onChangeText("질문");

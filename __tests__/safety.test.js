@@ -39,6 +39,31 @@ function setup(api, params = {}, profileId = 1) {
   return { load, router };
 }
 
+test("report history can open a receipt and return to its list without rendering the previous response", async () => {
+  const receipt = { id: "7", targetType: "USER", status: "PENDING", reason: "신고 사유" };
+  const { load } = setup({
+    listMyReports: async () => ({ content: [receipt], hasNext: false }),
+    getMyReport: async () => receipt,
+    REPORT_LABELS: { PENDING: "대기" },
+    REPORT_TARGETS: { USER: "사용자" },
+  });
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(React.createElement(load("app/features/mypage/reports.js").default));
+    });
+    await act(async () =>
+      tree.root.findByProps({ accessibilityLabel: "신고 7 상세" }).props.onPress()
+    );
+    expect(JSON.stringify(tree.toJSON())).toContain("접수 번호");
+    expect(JSON.stringify(tree.toJSON())).toContain("신고 사유");
+    await act(async () => tree.root.findByProps({ title: "신고 목록" }).props.onPress());
+    expect(tree.root.findByProps({ accessibilityLabel: "신고 7 상세" })).toBeDefined();
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
 test("report receipt follows server acknowledgement and failed retries keep the reason and key", async () => {
   const submit = jest
     .fn()

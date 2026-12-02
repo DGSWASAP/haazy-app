@@ -56,7 +56,13 @@ function ReportHistory() {
   return (
     <OperationsPage title="내 신고">
       {selected != null ? (
-        <PrimaryButton title="신고 목록" onPress={() => setSelected(null)} />
+        <PrimaryButton
+          title="신고 목록"
+          onPress={() => {
+            setData(null);
+            setSelected(null);
+          }}
+        />
       ) : null}
       {!data && !error ? <ActivityIndicator accessibilityLabel="신고 불러오는 중" /> : null}
       {data && selected != null ? (
@@ -78,7 +84,10 @@ function ReportHistory() {
               key={item.id}
               accessibilityRole="button"
               accessibilityLabel={`신고 ${item.id} 상세`}
-              onPress={() => setSelected(item.id)}
+              onPress={() => {
+                setData(null);
+                setSelected(item.id);
+              }}
               style={styles.card}
             >
               <Text style={styles.label}>
