@@ -1,25 +1,23 @@
+import * as Linking from "expo-linking";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import BoardSwitch, { BoardSearchButton } from "../../components/BoardSwitch";
-import BackIcon from "../../components/BackIcon";
-import { boardLayout } from "../../constants/theme/boardLayout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   BackHandler,
-  FlatList,
   KeyboardAvoidingView,
   Platform,
   Share,
   Text,
-  TextInput,
   View,
 } from "react-native";
+import BackIcon from "../../components/BackIcon";
 import { Action, BLUE, Icon, styles } from "../../components/community/CommunityUI";
-import PostCard from "../../components/community/PostCard";
-import * as Linking from "expo-linking";
 import detailStyles from "../../components/community/detailStyles";
 import PostDetail from "../../components/community/PostDetail";
 import PostEditor from "../../components/community/PostEditor";
+import HomeFeed from "../../components/home/HomeFeed";
+import { boardLayout } from "../../constants/theme/boardLayout";
+import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import { ROUTES } from "../../routes/routes";
 import {
   createPost,
@@ -29,10 +27,10 @@ import {
   updatePost,
 } from "../../services/api/community/communityApi";
 import { getAccessToken } from "../../services/session";
-import { useCurrentUser } from "../../providers/CurrentUserProvider";
 
 // Category 4 is the create API example; 1 and 2 are used by existing posts.
 const DEFAULT_CATEGORY_IDS = [4, 1, 2];
+const POST_PAGE_SIZE = 10;
 
 export default function CommunityScreen() {
   const { profile } = useCurrentUser();
@@ -45,15 +43,20 @@ function CommunityContent({ profile }) {
   const { postId } = useLocalSearchParams();
   const [token, setToken] = useState("");
   const [categoryId, setCategoryId] = useState(null);
+  const [categoriesById, setCategoriesById] = useState(
+    () => new Map(DEFAULT_CATEGORY_IDS.map(id => [id, { id, name: `카테고리 ${id}` }]))
+  );
   const [posts, setPosts] = useState([]);
-  const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
+  const [nextPage, setNextPage] = useState(null);
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const [communityMode, setCommunityMode] = useState("highlights");
+  const [searchQuery, setSearchQuery] = useState(null);
   const [screen, setScreen] = useState("feed");
   const [selected, setSelected] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [readKind, setReadKind] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -67,33 +70,74 @@ function CommunityContent({ profile }) {
   );
   const activeRequest = useRef(null);
   const mutation = useRef(false);
+  const loadingMore = readKind === "more";
+  const loading = readKind !== null && !loadingMore;
   const canManageSelected = Boolean(profile && selected && selected.authorId === profile.id);
 
-  const load = useCallback(async currentToken => {
+  const cancelRead = useCallback(() => {
     activeRequest.current?.abort();
-    const controller = new AbortController();
-    activeRequest.current = controller;
-    setLoading(true);
-    setError("");
-    try {
-      const accessToken = currentToken ?? (await getAccessToken());
-      if (controller.signal.aborted) return;
-      if (!accessToken) throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
-      setToken(accessToken);
-      const data = await listPosts(accessToken, controller.signal);
-      if (!controller.signal.aborted) setPosts(data);
-    } catch (e) {
-      if (!controller.signal.aborted) setError(e.message);
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
+    activeRequest.current = null;
   }, []);
-  useEffect(() => () => activeRequest.current?.abort(), []);
+
+  const load = useCallback(
+    async (page = 0) => {
+      const append = page > 0;
+      if (append && activeRequest.current) return;
+      cancelRead();
+      const controller = new AbortController();
+      activeRequest.current = controller;
+      setReadKind(append ? "more" : "posts");
+      setLoadMoreError("");
+      if (!append) {
+        setNextPage(null);
+        setError("");
+      }
+      try {
+        const accessToken = await getAccessToken();
+        if (controller.signal.aborted) return;
+        if (!accessToken)
+          throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
+        setToken(accessToken);
+        const data = await listPosts(accessToken, controller.signal, {
+          page,
+          size: POST_PAGE_SIZE,
+        });
+        if (controller.signal.aborted) return;
+        setPosts(current =>
+          append ? [...new Map([...current, ...data].map(post => [post.id, post])).values()] : data
+        );
+        setCategoriesById(current => {
+          const next = new Map(current);
+          for (const post of data) {
+            if (Number.isSafeInteger(post.categoryId) && post.categoryId >= 0)
+              next.set(post.categoryId, {
+                id: post.categoryId,
+                name: post.category || `카테고리 ${post.categoryId}`,
+              });
+          }
+          return next;
+        });
+        setNextPage(data.length === POST_PAGE_SIZE ? page + 1 : null);
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        const message = e?.message || "게시글 목록을 불러오지 못했습니다.";
+        if (append) setLoadMoreError(message);
+        else setError(message);
+      } finally {
+        if (!controller.signal.aborted) {
+          activeRequest.current = null;
+          setReadKind(null);
+        }
+      }
+    },
+    [cancelRead]
+  );
+  useEffect(() => cancelRead, [cancelRead]);
 
   const back = useCallback(() => {
     if (mutation.current) return;
-    activeRequest.current?.abort();
-    setLoading(false);
+    cancelRead();
+    setReadKind(null);
     setConfirmDelete(false);
     setMenuOpen(false);
     setError("");
@@ -103,8 +147,9 @@ function CommunityContent({ profile }) {
       return;
     }
     setScreen("feed");
+    setCommunityMode("feed");
     if (postId) router.setParams({ postId: undefined });
-  }, [editingId, postId, router, screen]);
+  }, [cancelRead, editingId, postId, router, screen]);
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -116,51 +161,48 @@ function CommunityContent({ profile }) {
     }, [screen, back])
   );
 
-  const openPost = useCallback(async id => {
-    if (mutation.current) return;
-    activeRequest.current?.abort();
-    const controller = new AbortController();
-    activeRequest.current = controller;
-    setScreen("detail");
-    setSelected(null);
-    setLoading(true);
-    setError("");
-    setNotice("");
-    setConfirmDelete(false);
-    setMenuOpen(false);
-    try {
-      const accessToken = await getAccessToken();
-      if (controller.signal.aborted) return;
-      if (!accessToken) throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
-      setToken(accessToken);
-      const post = await getPost(id, accessToken, controller.signal);
-      if (!controller.signal.aborted) setSelected(post);
-    } catch (e) {
-      if (!controller.signal.aborted) setError(e.message);
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, []);
+  const openPost = useCallback(
+    async id => {
+      if (mutation.current) return;
+      cancelRead();
+      const controller = new AbortController();
+      activeRequest.current = controller;
+      setScreen("detail");
+      setSelected(null);
+      setReadKind("detail");
+      setError("");
+      setNotice("");
+      setConfirmDelete(false);
+      setMenuOpen(false);
+      try {
+        const accessToken = await getAccessToken();
+        if (controller.signal.aborted) return;
+        if (!accessToken)
+          throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
+        setToken(accessToken);
+        const post = await getPost(id, accessToken, controller.signal);
+        if (!controller.signal.aborted) setSelected(post);
+      } catch (e) {
+        if (!controller.signal.aborted) setError(e.message);
+      } finally {
+        if (!controller.signal.aborted) {
+          activeRequest.current = null;
+          setReadKind(null);
+        }
+      }
+    },
+    [cancelRead]
+  );
 
   useFocusEffect(
     useCallback(() => {
       if (!profile?.id) return;
       if (typeof postId === "string" && /^[1-9]\d*$/.test(postId)) openPost(postId);
       else load();
-      return () => activeRequest.current?.abort();
-    }, [load, openPost, postId, profile?.id])
+      return cancelRead;
+    }, [cancelRead, load, openPost, postId, profile?.id])
   );
 
-  const categoriesById = new Map(
-    DEFAULT_CATEGORY_IDS.map(id => [id, { id, name: `카테고리 ${id}` }])
-  );
-  for (const post of posts) {
-    if (Number.isSafeInteger(post.categoryId) && post.categoryId >= 0)
-      categoriesById.set(post.categoryId, {
-        id: post.categoryId,
-        name: post.category || `카테고리 ${post.categoryId}`,
-      });
-  }
   const categories = [...categoriesById.values()];
   const selectedCategory = categoriesById.get(categoryId) ?? categories[0];
 
@@ -179,12 +221,13 @@ function CommunityContent({ profile }) {
         await updatePost(editingId, title.trim(), body.trim(), token);
       } else {
         await createPost(title.trim(), body.trim(), token, selectedCategory.id);
+        setSearchQuery(null);
       }
       setEditingId(null);
       setTitle("");
       setBody("");
       setScreen("feed");
-      setQuery("");
+      setCommunityMode("feed");
       setNotice(editingId ? "게시글을 수정했습니다." : "게시글을 등록했습니다.");
       // Clearing the deep link lets the focus effect reload the list.
       if (postId) router.setParams({ postId: undefined });
@@ -210,6 +253,7 @@ function CommunityContent({ profile }) {
       setMenuOpen(false);
       setNotice("게시글을 삭제했습니다.");
       if (postId) router.setParams({ postId: undefined });
+      else await load();
     } catch (e) {
       setError(e.message);
     } finally {
@@ -230,44 +274,13 @@ function CommunityContent({ profile }) {
       setError(e.message);
     }
   }
-  const filtered = posts.filter(post =>
-    `${post.title} ${post.body} ${post.name}`.toLowerCase().includes(query.trim().toLowerCase())
-  );
   return (
     <KeyboardAvoidingView
       style={boardLayout.root}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       enabled={Platform.OS === "ios" || screen !== "feed"}
     >
-      {screen === "feed" ? (
-        <>
-          <View style={boardLayout.header}>
-            <BoardSwitch community onChange={() => router.navigate(ROUTES.ERRANDS)} />
-            <BoardSearchButton
-              label={searching ? "게시글 검색 닫기" : "게시글 검색"}
-              active={searching}
-              onPress={() => {
-                setSearching(!searching);
-                setQuery("");
-              }}
-            />
-          </View>
-          {searching && (
-            <View style={boardLayout.searchBox}>
-              <Icon name="search-outline" size={19} />
-              <TextInput
-                autoFocus
-                accessibilityLabel="게시글 검색어"
-                placeholder="제목, 내용, 이름으로 검색"
-                placeholderTextColor="#9AA0AC"
-                value={query}
-                onChangeText={setQuery}
-                style={boardLayout.searchInput}
-              />
-            </View>
-          )}
-        </>
-      ) : screen === "detail" ? (
+      {screen === "detail" ? (
         <View style={detailStyles.header}>
           <Action
             label="게시글 목록으로 돌아가기"
@@ -294,7 +307,7 @@ function CommunityContent({ profile }) {
             </Action>
           </View>
         </View>
-      ) : (
+      ) : screen === "compose" ? (
         <View style={styles.detailHeader}>
           <Action
             label={
@@ -322,23 +335,13 @@ function CommunityContent({ profile }) {
             <View style={{ width: 44 }} />
           )}
         </View>
-      )}
-      {error ? (
+      ) : null}
+      {error && screen !== "feed" ? (
         <View style={{ padding: 20 }}>
           <Text accessibilityRole="alert" style={{ color: "#B43C3C" }}>
             {error}
           </Text>
-          {screen === "feed" && (
-            <Action label="다시 불러오기" disabled={loading || busy} onPress={() => load()}>
-              <Text style={styles.link}>다시 불러오기</Text>
-            </Action>
-          )}
         </View>
-      ) : null}
-      {notice && screen === "feed" ? (
-        <Text accessibilityLiveRegion="polite" style={{ paddingHorizontal: 22 }}>
-          {notice}
-        </Text>
       ) : null}
       {loading && screen !== "feed" && (
         <ActivityIndicator
@@ -348,71 +351,34 @@ function CommunityContent({ profile }) {
         />
       )}
       {screen === "feed" ? (
-        <>
-          <FlatList
-            data={filtered}
-            keyExtractor={item => item.id}
-            contentContainerStyle={styles.feed}
-            refreshing={loading && posts.length > 0}
-            onRefresh={() => load()}
-            keyboardShouldPersistTaps="handled"
-            ListHeaderComponent={
-              <View style={boardLayout.listHeading}>
-                <Text style={boardLayout.sectionTitle}>친구들의 이야기 {filtered.length}</Text>
-                <Action
-                  label="새로고침"
-                  disabled={loading || busy}
-                  onPress={() => load()}
-                  style={boardLayout.refreshButton}
-                >
-                  <Icon name="refresh-outline" />
-                </Action>
-              </View>
-            }
-            renderItem={({ item }) => <PostCard post={item} onOpen={openPost} />}
-            ListEmptyComponent={
-              loading && posts.length === 0 ? (
-                <ActivityIndicator
-                  accessibilityLabel="게시글 불러오는 중"
-                  color={BLUE}
-                  style={styles.empty}
-                />
-              ) : !loading && !error ? (
-                <View style={styles.empty}>
-                  <Text style={styles.meta}>
-                    {!token
-                      ? "로그인하면 게시글을 불러옵니다."
-                      : query
-                        ? "검색 결과가 없습니다."
-                        : "첫 번째 이야기를 들려주세요."}
-                  </Text>
-                  {!token && (
-                    <Action label="로그인하기" onPress={() => router.push(ROUTES.LOGIN)}>
-                      <Text style={styles.link}>로그인하기</Text>
-                    </Action>
-                  )}
-                </View>
-              ) : null
-            }
-          />
-          <Action
-            label="새 게시글 쓰기"
-            disabled={!token || loading || busy}
-            onPress={() => {
-              setEditingId(null);
-              setCategoryId(null);
-              setTitle("");
-              setBody("");
-              setError("");
-              setNotice("");
-              setScreen("compose");
-            }}
-            style={boardLayout.writeButton}
-          >
-            <Icon name="create-outline" color="#fff" size={21} />
-            <Text style={boardLayout.writeText}>글쓰기</Text>
-          </Action>
-        </>
+        <HomeFeed
+          posts={posts}
+          community={communityMode}
+          onCommunityChange={setCommunityMode}
+          searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
+          loading={loading}
+          error={error}
+          hasMore={nextPage !== null}
+          loadingMore={loadingMore}
+          loadMoreError={loadMoreError}
+          notice={notice}
+          onRefresh={() => load()}
+          onLoadMore={() => nextPage !== null && load(nextPage)}
+          onOpen={openPost}
+          authenticated={Boolean(token)}
+          onLogin={() => router.push(ROUTES.LOGIN)}
+          canCompose={Boolean(token) && !loading && !busy}
+          onCompose={() => {
+            setEditingId(null);
+            setCategoryId(null);
+            setTitle("");
+            setBody("");
+            setError("");
+            setNotice("");
+            setScreen("compose");
+          }}
+        />
       ) : screen === "compose" ? (
         <PostEditor
           title={title}
