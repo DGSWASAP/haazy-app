@@ -104,6 +104,7 @@ export default StyleSheet.create({
     marginBottom: 12,
     boxShadow: "1px 4px 6px rgba(0,0,0,0.14)",
   },
+  previewHintAnchor: { zIndex: 1 },
   previewLogo: { width: 56, height: 56 },
   previewImage: { width: 56, height: 56, borderRadius: 10 },
   previewText: { flex: 1, minWidth: 0, gap: 5 },

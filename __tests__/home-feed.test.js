@@ -5,6 +5,7 @@ const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 test("home switches community modes, searches, and opens existing detail routes", async () => {
+  jest.useFakeTimers();
   const push = jest.fn();
   const onOpen = jest.fn();
   const onCompose = jest.fn();
@@ -70,6 +71,7 @@ test("home switches community modes, searches, and opens existing detail routes"
       ScrollView: "ScrollView",
       TextInput: "TextInput",
       ActivityIndicator: "ActivityIndicator",
+      AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
       Platform: { OS: "ios" },
       useColorScheme: () => "light",
       StyleSheet: {
@@ -92,12 +94,15 @@ test("home switches community modes, searches, and opens existing detail routes"
           setValue(value) {
             this.value = value;
           }
+          interpolate() {
+            return this.value;
+          }
         },
         add: (offset, shift) => ({ offset, shift }),
         multiply: (offset, scale) => ({ offset, scale }),
         timing,
       },
-      Easing: { bezier: jest.fn() },
+      Easing: { bezier: jest.fn(), back: jest.fn(), in: jest.fn(), out: jest.fn() },
       FlatList: props =>
         React.createElement(
           "FlatList",
@@ -164,6 +169,26 @@ test("home switches community modes, searches, and opens existing detail routes"
     const home = root.findByProps({ accessibilityLabel: "홈" });
     expect(root.findAllByType("LiquidGlassView")).toHaveLength(1);
     expect(timing).not.toHaveBeenCalled();
+    const hints = () =>
+      root.findAllByProps({
+        accessibilityLabel: "초록색 점은 모집 중, 노란색 점은 거래 협의 중이에요.",
+      });
+    expect(hints()).toHaveLength(1);
+    const touchSurface = root.findAllByType("View").find(view => view.props.onTouchStartCapture);
+    await act(async () => jest.advanceTimersByTime(9999));
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(true);
+    await act(async () => jest.advanceTimersByTime(1));
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(false);
+    expect(timing.mock.calls.at(-1)[1]).toMatchObject({ toValue: 1, duration: 200 });
+    await act(async () => touchSurface.props.onTouchStartCapture());
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(true);
+    expect(timing.mock.calls.at(-1)[1]).toMatchObject({ toValue: 0.5, duration: 200 });
+    await act(async () => jest.advanceTimersByTime(10000));
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(true);
+    await act(async () => touchSurface.props.onTouchEndCapture({ nativeEvent: { touches: [] } }));
+    await act(async () => jest.advanceTimersByTime(10000));
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(false);
+    timing.mockClear();
     await act(async () => matching.props.onPress());
     expect(matching.props.accessibilityState.selected).toBe(true);
     expect(root.findAllByType("RandomMatchIcon").some(icon => icon.props.width === 27)).toBe(true);
@@ -249,5 +274,6 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(onLoadMore).toHaveBeenCalledTimes(2);
   } finally {
     if (tree) await act(async () => tree.unmount());
+    jest.useRealTimers();
   }
 });
