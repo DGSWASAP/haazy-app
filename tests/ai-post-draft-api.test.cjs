@@ -88,7 +88,7 @@ test("malformed AI output and documented service errors remain failures", async 
   }
 });
 
-test("native multipart keeps URI object, and AI timeout does not change other endpoints", async () => {
+test("native multipart uses an Expo File, and AI timeout does not change other endpoints", async () => {
   const bodies = [],
     waits = [],
     calls = [];
@@ -125,6 +125,7 @@ test("native multipart keeps URI object, and AI timeout does not change other en
   assert.equal(bodies[0].value.uri, "file:///photo.jpg");
   assert.equal(bodies[0].value.type, "image/jpeg");
   assert.equal(bodies[0].value.name, "photo.jpg");
+  assert.equal(typeof bodies[0].value.bytes, "function");
   assert.equal(calls[0].headers["Content-Type"], undefined);
   assert.deepEqual(waits, [65000, 10000]);
 });
