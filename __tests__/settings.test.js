@@ -140,8 +140,13 @@ test("withdrawal_opens_preview_without_submitting_or_claiming_deletion", () =>
     expect(push).toHaveBeenCalledWith("/features/mypage/withdrawal");
     expect(alerts).not.toHaveBeenCalled();
   }));
+test("notices open the member notice board", () =>
+  screen(async (root, alerts, openURL, { push }) => {
+    await act(async () => root.findByProps({ accessibilityLabel: "공지사항" }).props.onPress());
+    expect(push).toHaveBeenCalledWith("/features/mypage/notices");
+    expect(openURL).not.toHaveBeenCalled();
+  }));
 test.each([
-  ["공지사항", "notices"],
   ["서비스 이용약관", "terms"],
   ["개인정보 처리방침", "privacy"],
 ])("documents use server guide screen (%s)", (title, kind) =>

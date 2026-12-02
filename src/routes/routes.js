@@ -4,6 +4,7 @@ export const ROUTES = {
   EMAIL_VERIFICATION: "/features/auth/EmailVerification",
   SIGNUP: "/features/auth/Signup",
   GUIDES: "/features/guides",
+  NOTICES: "/features/mypage/notices",
   INQUIRIES: "/features/mypage/inquiries",
   REPORT: "/features/mypage/report",
   REPORTS: "/features/mypage/reports",

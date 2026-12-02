@@ -140,7 +140,7 @@ export default function MyConfig() {
   };
 
   const openGuide = kind => router.push({ pathname: ROUTES.GUIDES, params: { kind } });
-  const handleOpenNotice = () => openGuide("notices");
+  const handleOpenNotice = () => router.push(ROUTES.NOTICES);
   const handleOpenTerms = () => openGuide("terms");
   const handleOpenPrivacy = () => openGuide("privacy");
   const handleWithdraw = () => router.push(ROUTES.WITHDRAWAL);

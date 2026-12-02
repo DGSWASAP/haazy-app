@@ -1,0 +1,265 @@
+import { useCallback, useRef, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { PrimaryButton } from "../../../src/components/PrimaryButton";
+import {
+  OperationField,
+  OperationsPage,
+  operationStyles as styles,
+} from "../../../src/components/mypage/OperationsUI";
+import useAccountScope from "../../../src/hooks/useAccountScope";
+import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
+import { ROUTES } from "../../../src/routes/routes";
+import {
+  createNotice,
+  deleteNotice,
+  getNotice,
+  listNotices,
+  updateNotice,
+} from "../../../src/services/api/settings/noticesApi";
+
+export default function Notices() {
+  const { identityRevision, profile } = useCurrentUser();
+  return <NoticeBoard key={identityRevision} canManage={profile?.grade === "ADMIN"} />;
+}
+
+function NoticeBoard({ canManage }) {
+  const [selected, setSelected] = useState(null),
+    [page, setPage] = useState(0);
+  return (
+    <OperationsPage title="공지사항">
+      <NoticeContent
+        key={`${page}:${selected}`}
+        id={selected}
+        page={page}
+        onPage={setPage}
+        onSelect={setSelected}
+        canManage={canManage}
+      />
+    </OperationsPage>
+  );
+}
+
+function NoticeContent({ id, page, onPage, onSelect, canManage }) {
+  const capture = useAccountScope(),
+    router = useRouter();
+  const [data, setData] = useState(null),
+    [error, setError] = useState("");
+  const [editing, setEditing] = useState(false),
+    [confirmDelete, setConfirmDelete] = useState(false),
+    [busy, setBusy] = useState(false);
+  const reading = useRef(null),
+    writing = useRef(false);
+  const load = useCallback(() => {
+    reading.current?.abort();
+    const controller = new AbortController();
+    reading.current = controller;
+    setData(null);
+    setError("");
+    setConfirmDelete(false);
+    (async () => {
+      try {
+        const scope = await capture();
+        if (scope.signal.aborted || controller.signal.aborted) return;
+        const value = id
+          ? await getNotice(id, scope.token, controller.signal)
+          : await listNotices({ page }, scope.token, controller.signal);
+        if (!scope.signal.aborted && !controller.signal.aborted) setData(value);
+      } catch (error) {
+        if (!controller.signal.aborted) setError(error.message || "공지를 불러오지 못했습니다.");
+      }
+    })();
+  }, [capture, id, page]);
+  useFocusEffect(
+    useCallback(() => {
+      load();
+      return () => reading.current?.abort();
+    }, [load])
+  );
+  const remove = async () => {
+    if (!canManage || !id || !confirmDelete || writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    setError("");
+    let scope;
+    try {
+      scope = await capture();
+      await deleteNotice(id, scope.token, scope.signal);
+      if (!scope.signal.aborted) onSelect(null);
+    } catch (error) {
+      if (!scope?.signal.aborted)
+        setError(
+          error.message || "삭제 결과를 확인하지 못했습니다. 최신 공지를 다시 조회해주세요."
+        );
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  };
+  if (editing && canManage)
+    return (
+      <NoticeEditor
+        notice={id ? data : null}
+        onClose={() => {
+          setEditing(false);
+          load();
+        }}
+        onSaved={value => {
+          setEditing(false);
+          if (id) setData(value);
+          else onSelect(value.id);
+        }}
+      />
+    );
+  return (
+    <>
+      {id ? (
+        <PrimaryButton title="공지 목록" disabled={busy} onPress={() => onSelect(null)} />
+      ) : (
+        <>
+          {canManage ? <PrimaryButton title="공지 작성" onPress={() => setEditing(true)} /> : null}
+          <PrimaryButton
+            title="외부 공지 안내"
+            onPress={() => router.push({ pathname: ROUTES.GUIDES, params: { kind: "notices" } })}
+          />
+        </>
+      )}
+      {!data && !error ? <ActivityIndicator accessibilityLabel="공지 불러오는 중" /> : null}
+      {data && id ? (
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.label}>
+            {data.title}
+          </Text>
+          <Text style={styles.muted}>작성 {new Date(data.createdAt).toLocaleString("ko-KR")}</Text>
+          {data.updatedAt !== data.createdAt ? (
+            <Text style={styles.muted}>
+              수정 {new Date(data.updatedAt).toLocaleString("ko-KR")}
+            </Text>
+          ) : null}
+          <Text style={styles.text}>{data.content}</Text>
+          {canManage ? (
+            <>
+              <PrimaryButton
+                title="공지 수정"
+                disabled={busy || confirmDelete}
+                onPress={() => setEditing(true)}
+              />
+              {confirmDelete ? (
+                <>
+                  <Text>이 공지를 영구 삭제할까요? 삭제한 공지는 복구할 수 없습니다.</Text>
+                  <PrimaryButton title="공지 삭제 확인" loading={busy} onPress={remove} />
+                  <PrimaryButton
+                    title="삭제 취소"
+                    disabled={busy}
+                    onPress={() => setConfirmDelete(false)}
+                  />
+                </>
+              ) : (
+                <PrimaryButton title="공지 삭제" onPress={() => setConfirmDelete(true)} />
+              )}
+            </>
+          ) : null}
+        </View>
+      ) : data ? (
+        <>
+          {!data.content.length ? <Text>등록된 공지가 없습니다.</Text> : null}
+          {data.content.map(item => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityLabel={`공지 ${item.id} 상세`}
+              onPress={() => onSelect(item.id)}
+              style={styles.card}
+            >
+              <Text style={styles.label}>{item.title}</Text>
+              <Text style={styles.muted}>{new Date(item.createdAt).toLocaleString("ko-KR")}</Text>
+            </Pressable>
+          ))}
+          <View style={styles.row}>
+            <PrimaryButton
+              title="이전 페이지"
+              disabled={page === 0}
+              onPress={() => onPage(page - 1)}
+            />
+            <Text>{page + 1} 페이지</Text>
+            <PrimaryButton
+              title="다음 페이지"
+              disabled={!data.hasNext}
+              onPress={() => onPage(page + 1)}
+            />
+          </View>
+        </>
+      ) : null}
+      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+      <PrimaryButton title="공지 새로고침" disabled={busy} onPress={load} />
+    </>
+  );
+}
+
+function NoticeEditor({ notice, onClose, onSaved }) {
+  const capture = useAccountScope();
+  const [title, setTitle] = useState(notice?.title || ""),
+    [content, setContent] = useState(notice?.content || "");
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [uncertain, setUncertain] = useState(false);
+  const pending = useRef(false);
+  const save = async () => {
+    if (pending.current || uncertain || !title.trim() || !content.trim()) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    let scope;
+    try {
+      scope = await capture();
+      const draft = { title, content };
+      const value = notice
+        ? await updateNotice(notice.id, draft, scope.token, scope.signal)
+        : await createNotice(draft, scope.token, scope.signal);
+      if (!scope.signal.aborted) onSaved(value);
+    } catch (error) {
+      if (!scope?.signal.aborted) {
+        if (!notice && ![400, 401, 403, 404, 409, 422, 429].includes(error.status)) {
+          setUncertain(true);
+          setError(
+            "작성 결과를 확인하지 못했습니다. 중복 작성하지 않도록 공지 목록을 먼저 확인해주세요."
+          );
+        } else setError(error.message || "공지를 저장하지 못했습니다.");
+      }
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <OperationField
+        label="공지 제목"
+        value={title}
+        onChangeText={setTitle}
+        maxLength={100}
+        editable={!busy && !uncertain}
+      />
+      <OperationField
+        label="공지 본문"
+        value={content}
+        onChangeText={setContent}
+        maxLength={5000}
+        multiline
+        editable={!busy && !uncertain}
+      />
+      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+      <PrimaryButton
+        title="공지 저장"
+        loading={busy}
+        disabled={uncertain || !title.trim() || !content.trim()}
+        onPress={save}
+      />
+      <PrimaryButton
+        title={uncertain ? "공지 목록 확인" : "작성 취소"}
+        disabled={busy}
+        onPress={onClose}
+      />
+    </>
+  );
+}
