@@ -1,6 +1,8 @@
 import { LosslessNumber } from "lossless-json";
 import { request } from "../api";
 import { integerJson } from "../integerJson";
+import { positiveId as safetyId } from "../id";
+export { positiveId as safetyId } from "../id";
 
 export const REPORT_LABELS = { PENDING: "대기", RESOLVED: "해결", DISMISSED: "기각" };
 export const REPORT_TARGETS = {
@@ -13,18 +15,6 @@ export const REPORT_TARGETS = {
 };
 const member = "/api/users/me";
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
-export function safetyId(value) {
-  const id = String(value);
-  if (
-    !["string", "number"].includes(typeof value) ||
-    (typeof value === "number" && !Number.isSafeInteger(value)) ||
-    !/^[1-9]\d{0,18}$/.test(id) ||
-    (id.length === 19 && id > "9223372036854775807")
-  )
-    throw new Error("대상 정보를 확인해주세요.");
-  return id;
-}
 
 function report(value) {
   if (

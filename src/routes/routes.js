@@ -19,6 +19,7 @@ export const ROUTES = {
   PUBLIC_PROFILE: "/features/public-profile",
   PROFILE_EDIT: "/features/mypage/profile-edit",
   ADMIN_SUPPORT: "/features/mypage/admin-support",
+  ADMIN_REVIEWS: "/features/mypage/admin-reviews",
   ADMIN: "/features/mypage/admin",
   ERRAND_WRITE: "/features/(tabs)/errands-write",
   ERRAND_DETAIL: "/features/(tabs)/errand-detail",
