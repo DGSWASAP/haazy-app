@@ -1,4 +1,5 @@
-import { LosslessNumber, parse, stringify } from "lossless-json";
+import { LosslessNumber } from "lossless-json";
+import { integerJson } from "../integerJson";
 import { BASE_URL } from "../../../constants/api";
 import { request } from "../api";
 
@@ -7,19 +8,10 @@ export const CHAT_REFRESH_INTERVAL_MS = 10000;
 export const CHAT_LOOKUP_LIMIT = 100;
 const MAX_CHAT_ID = "9223372036854775807";
 
-export function parseChatJson(text) {
-  return parse(text, undefined, {
-    parseNumber(source) {
-      const number = Number(source);
-      return !Number.isSafeInteger(number) && /^\d+$/.test(source) ? source : number;
-    },
-  });
-}
-
-const chatJson = { parse: parseChatJson, stringify };
+export { parseIntegerJson as parseChatJson } from "../integerJson";
 
 function requestChat(path, token, options) {
-  return request(path, token, { ...options, json: chatJson });
+  return request(path, token, { ...options, json: integerJson });
 }
 
 function roomId(value) {

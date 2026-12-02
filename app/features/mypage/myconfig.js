@@ -239,7 +239,7 @@ export default function MyConfig() {
           <Shift
             icon={<Ionicons name="ban" size={23} color="#659BFA" />}
             title="차단한 사용자"
-            onPress={() => showUnavailable("차단한 사용자")}
+            onPress={() => router.push(ROUTES.BLOCKS)}
           />
           <Shift
             icon={<Ionicons name="eye-off" size={23} color={PALETTE.green} />}
@@ -316,6 +316,7 @@ export default function MyConfig() {
           <Shift title="서비스 이용약관" onPress={handleOpenTerms} />
           <Shift title="개인정보 처리방침" onPress={handleOpenPrivacy} />
           <Shift title="문의하기·내 문의" onPress={() => router.push(ROUTES.INQUIRIES)} />
+          <Shift title="내 신고" onPress={() => router.push(ROUTES.REPORTS)} />
         </View>
       </ScrollView>
 

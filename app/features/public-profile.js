@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import SessionGate from "../../src/components/SessionGate";
 import SubPageHeader from "../../src/components/mypage/SubPageHeader";
 import ProfileAvatar from "../../src/components/mypage/ProfileAvatar";
+import MemberActions from "../../src/components/community/MemberActions";
 import { styles } from "../../src/components/mypage/style";
 import { useCurrentUser } from "../../src/providers/CurrentUserProvider";
 import { ROUTES } from "../../src/routes/routes";
@@ -72,6 +73,7 @@ function ProfileContent({ userId }) {
         ) : null}
         {profile && (
           <>
+            <MemberActions userId={profile.id} />
             <View style={styles.profileCard}>
               <View style={styles.profileHeader}>
                 <ProfileAvatar avatarId={profile.avatarId} />

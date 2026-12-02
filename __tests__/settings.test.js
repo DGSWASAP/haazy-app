@@ -92,6 +92,14 @@ test("profile_and_device_settings_are_connected", () =>
     expect(push).toHaveBeenCalledWith("/features/mypage/profile-edit");
     await act(async () => root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress());
     expect(push).toHaveBeenCalledWith("/features/mypage/notifications");
+    for (const [label, path] of [
+      ["차단한 사용자", "blocks"],
+      ["내 신고", "reports"],
+      ["문의하기·내 문의", "inquiries"],
+    ]) {
+      await act(async () => root.findByProps({ accessibilityLabel: label }).props.onPress());
+      expect(push).toHaveBeenCalledWith(`/features/mypage/${path}`);
+    }
   }));
 
 test("web_settings_and_version_show_real_dialogs", () =>
@@ -106,17 +114,13 @@ test("web_settings_and_version_show_real_dialogs", () =>
     undefined,
     "web"
   ));
-test.each([
-  "haazyPAY 등록",
-  "방해금지 시간",
-  "연이 닿은 사람 모아보기",
-  "차단한 사용자",
-  "숨긴 사용자",
-])("unsupported_api_is_honest (%s)", title =>
-  screen(async (root, alerts) => {
-    await act(async () => root.findByProps({ accessibilityLabel: title }).props.onPress());
-    expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
-  })
+test.each(["haazyPAY 등록", "방해금지 시간", "연이 닿은 사람 모아보기", "숨긴 사용자"])(
+  "unsupported_api_is_honest (%s)",
+  title =>
+    screen(async (root, alerts) => {
+      await act(async () => root.findByProps({ accessibilityLabel: title }).props.onPress());
+      expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
+    })
 );
 test("cache_requires_confirmation_and_reports_failure", () =>
   screen(async (root, alerts, openURL, { clearLocalCache }) => {
