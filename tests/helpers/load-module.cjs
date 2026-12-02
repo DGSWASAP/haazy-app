@@ -76,6 +76,20 @@ module.exports = function createLoader(mocks = {}, globals = {}) {
 
     const requireFile = name => {
       if (Object.hasOwn(mocks, name)) return mocks[name];
+      if (name === "expo-file-system") {
+        return {
+          File: class {
+            constructor(uri) {
+              this.uri = uri;
+              this.name = uri.split("/").at(-1);
+              this.type = this.name.endsWith(".png") ? "image/png" : "image/jpeg";
+            }
+            async bytes() {
+              return Uint8Array.of(1);
+            }
+          },
+        };
+      }
       if (name === "expo-secure-store") {
         return {
           getItemAsync: async k => asyncStore.get(k) || null,

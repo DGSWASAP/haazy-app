@@ -58,6 +58,7 @@ function harness() {
     }).code;
     const requireFile = name => {
       if (name === "react-native") return { Platform: platform };
+      if (name === "expo-file-system") return {};
       if (name === "expo-secure-store")
         return {
           getItemAsync: async key => {

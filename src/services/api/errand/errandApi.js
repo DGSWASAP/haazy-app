@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import { validateDraftImage } from "../ai/postDraftApi";
 import { apiUrl, getValidAccessToken, request } from "../api";
+import { appendPhoto } from "../photoFormData";
 export async function listErrands(
   { keyword, categoryId, page = 0, size = 20 } = {},
   token,
@@ -348,16 +349,11 @@ export async function getErrandPhotoSource(path, signal) {
   };
 }
 export async function uploadErrandPhoto(errandId, image, { requestId } = {}, token) {
-  const type = validateErrandPhoto(image);
+  validateErrandPhoto(image);
   const id = pathId(errandId);
   const body = new FormData();
   body.append("requestId", requestKey(requestId));
-  body.append(
-    "image",
-    Platform.OS === "web"
-      ? image.file
-      : { uri: image.uri, type, name: type === "image/png" ? "photo.png" : "photo.jpg" }
-  );
+  appendPhoto(body, image);
   return normalizePhoto(
     await request(`/api/errands/${id}/photos`, token, {
       method: "POST",
