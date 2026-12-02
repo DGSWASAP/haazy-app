@@ -74,6 +74,10 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
       Alert: { alert: alerts },
     },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+    "../../../src/services/api/lostFound/lostFoundApi": {
+      listLostItems: api.listLostItems ?? (async () => []),
+    },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "expo-router": {
       useRouter: () => router,
@@ -181,9 +185,6 @@ test("late_search_page_is_ignored_and_duplicate_load_more_merges_once", async ()
   const h = await mount("app/features/(tabs)/errands.js", { listErrands });
   try {
     await act(async () =>
-      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색 열기" }).props.onPress()
-    );
-    await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("새 검색")
     );
     await act(async () =>
@@ -215,9 +216,6 @@ test("failed_replacement_search_requires_page_zero_retry_before_automatic_append
   const h = await mount("app/features/(tabs)/errands.js", { listErrands });
   try {
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
-    await act(async () =>
-      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색 열기" }).props.onPress()
-    );
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("새 검색")
     );
@@ -1104,4 +1102,97 @@ test("web photo object URLs are released when a displayed photo is removed", asy
     await h.dispose();
   }
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:displayed");
+});
+
+test("grid_filters_real_boards_with_colliding_ids_and_opens_the_matching_detail", async () => {
+  const lost = {
+    id: "15",
+    title: "검은 지갑",
+    type: "LOST",
+    status: "SEARCHING",
+    createdAt: "2026-12-02T00:00:00Z",
+  };
+  const h = await mount("app/features/(tabs)/errands.js", {
+    listErrands: async () => page([errand(15)]),
+    listLostItems: async () => [lost],
+  });
+  try {
+    const list = () => h.tree.root.findByType("FlatList");
+    expect(list().props.numColumns).toBe(2);
+    expect(list().props.data.map(item => item.board)).toEqual(["lost", "errand"]);
+    expect(list().props.data.map(list().props.keyExtractor)).toEqual(["lost-15", "errand-15"]);
+    await act(async () => card(h.tree, "검은 지갑").props.onPress());
+    expect(h.router.push).toHaveBeenLastCalledWith({
+      pathname: "/features/lost-found/detail",
+      params: { id: "15" },
+    });
+    await act(async () => card(h.tree, "심부름 15").props.onPress());
+    expect(h.router.push).toHaveBeenLastCalledWith({
+      pathname: "/features/(tabs)/errand-detail",
+      params: { id: "15" },
+    });
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "분실물" }).props.onPress()
+    );
+    expect(list().props.data.map(item => item.board)).toEqual(["lost"]);
+    expect(
+      h.tree.root.findByProps({ accessibilityLabel: "분실물" }).props.accessibilityState.selected
+    ).toBe(true);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "새 분실물 글쓰기" }).props.onPress()
+    );
+    expect(h.router.push).toHaveBeenLastCalledWith("/features/lost-found/write");
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름" }).props.onPress()
+    );
+    expect(list().props.data.map(item => item.board)).toEqual(["errand"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("lost_search_filters_titles_and_locations_and_clearing_restores_the_list", async () => {
+  const h = await mount("app/features/(tabs)/errands.js", {
+    listErrands: async () => page([]),
+    listLostItems: async () => [
+      { id: "1", title: "지갑", type: "LOST", location: "도서관", status: "SEARCHING" },
+      { id: "2", title: "이어폰", type: "FOUND", location: "본관", status: "KEEPING" },
+    ],
+  });
+  try {
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("도서관")
+    );
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onSubmitEditing()
+    );
+    expect(ids(h.tree)).toEqual(["1"]);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "검색어 지우기" }).props.onPress()
+    );
+    expect(ids(h.tree)).toEqual(["1", "2"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("switching_boards_ignores_the_previous_request_and_an_unavailable_lost_feed", async () => {
+  const old = deferred();
+  const listLostItems = jest.fn(() => old.promise);
+  const h = await mount("app/features/(tabs)/errands.js", {
+    listErrands: async () => page([errand(2)]),
+    listLostItems,
+  });
+  try {
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름" }).props.onPress()
+    );
+    expect(ids(h.tree)).toEqual(["2"]);
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+    await act(async () => old.resolve([{ id: "1", title: "늦은 분실물", type: "LOST" }]));
+    expect(ids(h.tree)).toEqual(["2"]);
+  } finally {
+    old.resolve([]);
+    await h.dispose();
+  }
 });

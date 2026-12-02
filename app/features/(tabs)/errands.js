@@ -1,4 +1,6 @@
-import BoardSwitch, { BoardSearchButton } from "../../../src/components/BoardSwitch";
+import ErrandGridCard from "../../../src/components/errand/ErrandGridCard";
+import BackIcon from "../../../src/components/BackIcon";
+import { LinearGradient } from "expo-linear-gradient";
 import { boardLayout } from "../../../src/constants/theme/boardLayout";
 import { SEMANTIC } from "../../../src/constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,10 +16,9 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { getErrandStatusLabel } from "../../../src/constants/errands";
 import { ROUTES } from "../../../src/routes/routes";
-import { ErrandPhoto } from "@components/errand/ErrandPhoto";
-import { getErrandPhotos, listErrands } from "../../../src/services/api/errand/errandApi";
+import { listErrands } from "../../../src/services/api/errand/errandApi";
+import { listLostItems } from "../../../src/services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../../src/services/session";
 
 const PAGE_SIZE = 20;
@@ -32,55 +33,10 @@ function unpackPage(response) {
   return { items, hasMore: pages > page + 1 };
 }
 
-function getTimeLabel(value) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
-  if (minutes < 1) return "방금 전";
-  if (minutes < 60) return `${minutes}분 전`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}시간 전`;
-  const days = Math.floor(hours / 24);
-  return days < 7 ? `${days}일 전` : date.toLocaleDateString("ko-KR");
-}
-
-function ErrandCard({ item, onPress }) {
-  const [photo] = getErrandPhotos(item);
-  const status = item.status;
-  const isClosed = status === "COMPLETED" || status === "CANCELLED";
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
-    >
-      {photo ? <ErrandPhoto photo={photo} style={styles.thumbnail} /> : null}
-      <View style={styles.cardBody}>
-        <View style={styles.metaRow}>
-          <Text style={styles.time}>{getTimeLabel(item.createdAt)}</Text>
-        </View>
-        <Text numberOfLines={2} style={styles.title}>
-          {item.title || "제목 없는 심부름"}
-        </Text>
-        <Text numberOfLines={1} style={styles.description}>
-          {item.content || ""}
-        </Text>
-        <View style={styles.priceRow}>
-          <Text style={styles.price}>{Number(item.price || 0).toLocaleString("ko-KR")}P</Text>
-          <Text style={[styles.status, isClosed && styles.closedStatus]}>
-            {getErrandStatusLabel(status)}
-          </Text>
-        </View>
-      </View>
-    </Pressable>
-  );
-}
-
 export default function Errands() {
   const router = useRouter();
   const [items, setItems] = useState([]);
-  const [searching, setSearching] = useState(false);
+  const [filter, setFilter] = useState("all");
   const [keyword, setKeyword] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -110,21 +66,40 @@ export default function Errands() {
       setNeedsLogin(false);
       try {
         const token = await getAccessToken();
-        const response = await listErrands(
-          { keyword: query.trim() || undefined, page: nextPage, size: PAGE_SIZE },
-          token,
-          controller.signal
-        );
+        if (controller.signal.aborted) return;
+        const [response, lostItems] = await Promise.all([
+          filter === "lost"
+            ? Promise.resolve({ content: [], totalPages: 0 })
+            : listErrands(
+                { keyword: query.trim() || undefined, page: nextPage, size: PAGE_SIZE },
+                token,
+                controller.signal
+              ),
+          append || filter === "errand"
+            ? Promise.resolve([])
+            : listLostItems(token, controller.signal),
+        ]);
         if (controller.signal.aborted) return;
         const result = unpackPage(response);
+        const nextItems = [
+          ...result.items.map(item => ({ ...item, board: "errand" })),
+          ...lostItems
+            .filter(item =>
+              `${item.title} ${item.content || ""} ${item.location || ""}`
+                .toLocaleLowerCase()
+                .includes(query.toLocaleLowerCase())
+            )
+            .map(item => ({ ...item, board: "lost" })),
+        ];
         setItems(current =>
-          append
-            ? [
-                ...new Map(
-                  [...current, ...result.items].map(item => [String(item.id), item])
-                ).values(),
-              ]
-            : result.items
+          [
+            ...new Map(
+              (append ? [...current, ...nextItems] : nextItems).map(item => [
+                `${item.board}-${item.id}`,
+                item,
+              ])
+            ).values(),
+          ].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
         );
         setHasMore(result.hasMore);
         setPage(nextPage);
@@ -142,11 +117,12 @@ export default function Errands() {
         }
       }
     },
-    [query]
+    [query, filter]
   );
 
   useFocusEffect(
     useCallback(() => {
+      setItems([]);
       loadItems(0, false);
       return () => {
         pending.current?.abort();
@@ -161,63 +137,67 @@ export default function Errands() {
   }
 
   const header = (
-    <View>
-      <View style={boardLayout.header}>
-        <BoardSwitch onChange={() => router.navigate(ROUTES.HOME)} />
-        <BoardSearchButton
-          label={searching ? "심부름 검색 닫기" : "심부름 검색 열기"}
-          active={searching}
-          onPress={() => {
-            setSearching(!searching);
-            if (searching) {
+    <LinearGradient colors={["#FFFFFF", "#F5F5F3"]} style={styles.header}>
+      <View style={styles.searchBox}>
+        <Ionicons name="search-outline" size={23} color="#66686B" />
+        <TextInput
+          accessibilityLabel="심부름 검색"
+          onChangeText={setKeyword}
+          onSubmitEditing={search}
+          placeholder="검색"
+          placeholderTextColor="#66686B"
+          returnKeyType="search"
+          style={styles.searchInput}
+          value={keyword}
+        />
+        {keyword.length > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="검색어 지우기"
+            onPress={() => {
               setKeyword("");
               setQuery("");
-            }
-          }}
-        />
+              if (!query) loadItems(0, false);
+            }}
+            style={styles.clearButton}
+          >
+            <Ionicons name="close-circle" size={19} color="#73777E" />
+          </Pressable>
+        )}
       </View>
-      {searching && (
-        <View style={boardLayout.searchBox}>
-          <Ionicons name="search-outline" size={19} color={SEMANTIC.textSecondary} />
-          <TextInput
-            autoFocus
-            accessibilityLabel="심부름 검색"
-            onChangeText={setKeyword}
-            onSubmitEditing={search}
-            placeholder="심부름 검색"
-            placeholderTextColor="#9AA0AC"
-            returnKeyType="search"
-            style={boardLayout.searchInput}
-            value={keyword}
-          />
-          {keyword.length > 0 && (
+      <View style={styles.toolbar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="뒤로 가기"
+          onPress={() => (router.canGoBack() ? router.back() : router.navigate(ROUTES.HOME))}
+          style={styles.backButton}
+        >
+          <BackIcon />
+        </Pressable>
+        <View accessibilityRole="tablist" style={styles.tabs}>
+          {[
+            { value: "all", label: "전체" },
+            { value: "errand", label: "심부름" },
+            { value: "lost", label: "분실물" },
+          ].map(({ value, label }) => (
             <Pressable
-              accessibilityLabel="검색어 지우기"
-              onPress={() => {
-                setKeyword("");
-                setQuery("");
-              }}
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: filter === value }}
+              accessibilityLabel={label}
+              onPress={() => setFilter(value)}
+              style={styles.tabTarget}
             >
-              <Ionicons name="close-circle" size={19} color="#AAB0BC" />
+              <View style={[styles.tab, filter === value && styles.selectedTab]}>
+                <Text style={[styles.tabText, filter === value && styles.selectedTabText]}>
+                  {label}
+                </Text>
+              </View>
             </Pressable>
-          )}
+          ))}
         </View>
-      )}
-    </View>
-  );
-
-  const listHeading = (
-    <View style={[boardLayout.listHeading, styles.listHeadingInset]}>
-      <Text style={boardLayout.sectionTitle}>최근 올라온 심부름</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="목록 새로고침"
-        onPress={() => loadItems(0, false)}
-        style={boardLayout.refreshButton}
-      >
-        <Ionicons name="refresh-outline" size={20} color={SEMANTIC.textSecondary} />
-      </Pressable>
-    </View>
+      </View>
+    </LinearGradient>
   );
 
   let listContent = null;
@@ -225,7 +205,7 @@ export default function Errands() {
     listContent = (
       <View style={styles.stateBox}>
         <ActivityIndicator color="#608EFF" />
-        <Text style={styles.stateText}>심부름을 불러오는 중이에요</Text>
+        <Text style={styles.stateText}>게시글을 불러오는 중이에요</Text>
       </View>
     );
   } else if (error && items.length === 0) {
@@ -247,24 +227,25 @@ export default function Errands() {
     listContent = (
       <View style={styles.stateBox}>
         <Text style={styles.stateTitle}>
-          {query ? "검색 결과가 없어요" : "아직 등록된 심부름이 없어요"}
+          {query ? "검색 결과가 없어요" : "아직 등록된 게시글이 없어요"}
         </Text>
         <Text style={styles.stateText}>
-          {query ? "다른 검색어로 찾아보세요." : "새로운 심부름 글이 올라오면 여기에 보여요."}
+          {query ? "다른 검색어로 찾아보세요." : "새로운 글이 올라오면 여기에 보여요."}
         </Text>
       </View>
     );
   }
 
   return (
-    <View style={boardLayout.root}>
+    <View style={[boardLayout.root, styles.root]}>
       {header}
       <FlatList
         contentContainerStyle={styles.listContent}
         data={listContent ? [] : items}
-        keyExtractor={(item, index) => String(item.id ?? `errand-${index}`)}
+        numColumns={2}
+        columnWrapperStyle={styles.gridRow}
+        keyExtractor={item => `${item.board}-${item.id}`}
         keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={listHeading}
         ListEmptyComponent={listContent}
         ListFooterComponent={
           loadingMore ? (
@@ -290,56 +271,100 @@ export default function Errands() {
           />
         }
         renderItem={({ item }) => (
-          <ErrandCard
+          <ErrandGridCard
             item={item}
             onPress={() =>
-              router.push({ pathname: ROUTES.ERRAND_DETAIL, params: { id: String(item.id) } })
+              router.push({
+                pathname: item.board === "lost" ? ROUTES.LOST_FOUND_DETAIL : ROUTES.ERRAND_DETAIL,
+                params: { id: String(item.id) },
+              })
             }
           />
         )}
         showsVerticalScrollIndicator={false}
       />
+      <LinearGradient
+        pointerEvents="none"
+        colors={["rgba(245,245,243,0)", "#F5F5F3"]}
+        style={styles.bottomFade}
+      />
       <Pressable
-        accessibilityLabel="새 심부름 글쓰기"
+        accessibilityLabel={filter === "lost" ? "새 분실물 글쓰기" : "새 심부름 글쓰기"}
         accessibilityRole="button"
-        onPress={() => router.push(ROUTES.ERRAND_WRITE)}
-        style={({ pressed }) => [boardLayout.writeButton, pressed && styles.writePressed]}
+        onPress={() =>
+          router.push(filter === "lost" ? ROUTES.LOST_FOUND_WRITE : ROUTES.ERRAND_WRITE)
+        }
+        style={({ pressed }) => [styles.writeButton, pressed && styles.writePressed]}
       >
-        <Ionicons name="create-outline" color="#fff" size={21} />
-        <Text style={boardLayout.writeText}>글쓰기</Text>
+        <Ionicons name="add" color="#fff" size={27} />
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  listContent: { paddingBottom: 112, flexGrow: 1 },
-  listHeadingInset: { marginHorizontal: 22 },
-  card: {
-    minHeight: 108,
-    marginHorizontal: 22,
-    paddingVertical: 15,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#E8E9EC",
-    flexDirection: "row",
-    gap: 12,
-  },
-  cardPressed: { opacity: 0.82 },
-  thumbnail: { width: 92, height: 92, borderRadius: 10, backgroundColor: "#EEF1F6" },
-  cardBody: { flex: 1, justifyContent: "center", minWidth: 0 },
-  metaRow: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
-  time: { color: "#888D96", fontSize: 11 },
-  title: { color: "#272C36", fontSize: 15, lineHeight: 21, fontWeight: "700", marginBottom: 3 },
-  description: { color: "#777D87", fontSize: 12, lineHeight: 18 },
-  priceRow: {
-    marginTop: 9,
+  root: { backgroundColor: "#F5F5F3" },
+  header: { paddingTop: 12, paddingBottom: 6 },
+  searchBox: {
+    minHeight: 46,
+    marginHorizontal: 36,
+    paddingHorizontal: 18,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 8,
+    borderRadius: 26,
+    backgroundColor: "#FFFFFF",
+    boxShadow: "inset 0 3px 10px rgba(0, 0, 0, 0.03)",
   },
-  price: { color: "#20242C", fontSize: 15, fontWeight: "800" },
-  status: { color: "#4D8A65", fontSize: 11, fontWeight: "600" },
-  closedStatus: { color: "#888D96" },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 18,
+    paddingVertical: 10,
+    color: SEMANTIC.textPrimary,
+  },
+  clearButton: { minWidth: 32, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  toolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 8,
+    paddingHorizontal: 20,
+    gap: 16,
+  },
+  backButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 22,
+  },
+  tabs: { flexDirection: "row", gap: 12, alignItems: "center" },
+  tabTarget: { minHeight: 44, justifyContent: "center" },
+  tab: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: "#FFFFFF",
+    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.18)",
+  },
+  selectedTab: { backgroundColor: "#4675BE", boxShadow: "inset 0 2px 4px rgba(0, 0, 0, 0.08)" },
+  tabText: { fontSize: 14, color: "#242629" },
+  selectedTabText: { color: "#FFFFFF" },
+  listContent: { paddingHorizontal: 24, paddingTop: 4, paddingBottom: 96, flexGrow: 1 },
+  gridRow: { justifyContent: "space-between", marginBottom: 18 },
+  bottomFade: { position: "absolute", bottom: 0, left: 0, right: 0, height: 72 },
+  writeButton: {
+    position: "absolute",
+    right: 24,
+    bottom: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: SEMANTIC.secondary,
+    alignItems: "center",
+    justifyContent: "center",
+    boxShadow: "0 3px 10px rgba(0, 0, 0, 0.18)",
+  },
   stateBox: {
     flexGrow: 1,
     minHeight: 280,
