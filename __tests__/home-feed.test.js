@@ -7,6 +7,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 test("home switches community modes, searches, and opens existing detail routes", async () => {
   jest.useFakeTimers();
   const push = jest.fn();
+  const navigate = jest.fn();
   const onOpen = jest.fn();
   const onCompose = jest.fn();
   const onLoadMore = jest.fn();
@@ -113,7 +114,7 @@ test("home switches community modes, searches, and opens existing detail routes"
         ),
     },
     "expo-router": {
-      useRouter: () => ({ push }),
+      useRouter: () => ({ push, navigate }),
       useFocusEffect: callback => React.useEffect(callback, [callback]),
     },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
@@ -231,6 +232,16 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(root.findAllByProps({ accessibilityLabel: "완료된 심부름, 2,000P, 완료" })).toHaveLength(
       0
     );
+    for (const [label, board] of [
+      ["모집중인 심부름 전체보기", "errand"],
+      ["현재 찾는 분실물 전체보기", "lost"],
+    ]) {
+      await act(async () => root.findByProps({ accessibilityLabel: label }).props.onPress());
+      expect(navigate).toHaveBeenLastCalledWith({
+        pathname: "/features/(tabs)/lost-found",
+        params: { board },
+      });
+    }
     await act(async () =>
       root.findByProps({ accessibilityLabel: "책 가져다주세요, 1,000P, 모집중" }).props.onPress()
     );
@@ -262,6 +273,10 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(root.findByType("FlatList").props.contentContainerStyle).toContainEqual({
       paddingTop: 140,
     });
+    await act(async () =>
+      root.findByProps({ accessibilityLabel: "홈 검색어" }).props.onChangeText("진행중인")
+    );
+    expect(root.findAllByProps({ children: "검색된 심부름이 없어요." })).toHaveLength(0);
     await act(async () =>
       root.findByProps({ accessibilityLabel: "홈 검색어" }).props.onChangeText("없는 글")
     );

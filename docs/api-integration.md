@@ -95,6 +95,8 @@ AI API 설명은 `postType/context`를 multipart로 보낸다고 하지만 OpenA
 
 기능 탭은 `/features/(tabs)/lost-found`(심부름·분실물 통합 목록), `/features/(tabs)/register`(등록 유형 선택), `/features/(tabs)/chat`, `/features/(tabs)/home/Home`, `/features/(tabs)/mypage` 순서다. 심부름 상세는 ID로 열고, 채팅방은 `/chat`, 분실물 상세/작성은 `/features/lost-found/detail`, `/features/lost-found/write`다. 보호 화면은 본인 정보 복원·오류·재시도를 구분한다.
 
+이전 심부름 목록 주소 `/features/errands`는 통합 목록의 심부름 필터로 연결된다.
+
 Google 로그인 버튼은 Android/iOS의 Google Sign-In SDK와 Web의 Google Identity Services를 사용한다. `googleLogin`에 공급자의 ID 토큰을 전달하고 기존 세션 저장과 프로필 확인을 거쳐 홈으로 이동한다. 설정과 실기기 확인 절차는 [Google 로그인 설정](google-login.md)에 정리했다. 서버 Google 로그인은 이미 연결된 `googleSubject`를 기준으로 처리한다. 이메일 가입만으로 자동 연결되지 않으며, 앱은 미연결 오류를 미가입 이메일로 안내하지 않는다. 네이티브 재시도에서는 SDK의 이전 선택 계정을 해제한 뒤 계정을 다시 선택한다. Google 연결은 설정의 `Google 계정 연결` 화면에서 현재 비밀번호와 같은 이메일의 Google 인증으로 진행한다. [연결 흐름과 검증](features/google-account-link.md)을 참고한다. Naver 관련 경로는 최신 명세에서 제거되어 앱 어댑터도 제공하지 않는다.
 
 ## 검증의 범위
