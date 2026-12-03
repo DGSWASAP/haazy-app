@@ -120,22 +120,28 @@ test("message reporting preserves the exact target ID and photo deletion require
     initialMessages: [
       { id: "9007199254740993", from: "other", text: "신고할 메시지", kind: "TEXT" },
       { id: "42", from: "user", kind: "PHOTO", photo: { deletedAt: null } },
+      { id: "43", from: "user", kind: "PHOTO", photo: { deletedAt: "2026-12-03" } },
     ],
   });
   try {
+    expect(
+      h.tree.root.findByProps({ testID: "message-9007199254740993" }).props.accessibilityLabel
+    ).toBe("상대방: 신고할 메시지");
+    expect(h.tree.root.findByProps({ testID: "message-42" }).props.accessibilityLabel).toBe(
+      "나: 사진"
+    );
+    expect(h.tree.root.findByProps({ testID: "message-43" }).props.accessibilityLabel).toBe(
+      "나: 삭제된 사진"
+    );
     await act(async () =>
-      h.tree.root
-        .findByProps({ accessibilityLabel: "메시지 9007199254740993 메뉴" })
-        .props.onPress()
+      h.tree.root.findByProps({ testID: "message-9007199254740993" }).props.onPress()
     );
     await act(async () => h.tree.root.findByProps({ title: "메시지 신고" }).props.onPress());
     expect(h.router.push).toHaveBeenCalledWith({
       pathname: "/features/mypage/report",
       params: { targetType: "CHAT_MESSAGE", targetId: "9007199254740993" },
     });
-    await act(async () =>
-      h.tree.root.findByProps({ accessibilityLabel: "메시지 42 메뉴" }).props.onPress()
-    );
+    await act(async () => h.tree.root.findByProps({ testID: "message-42" }).props.onPress());
     await act(async () => h.tree.root.findByProps({ title: "사진 삭제" }).props.onPress());
     expect(remove).not.toHaveBeenCalled();
     await act(async () => h.tree.root.findByProps({ title: "사진 삭제 확인" }).props.onPress());

@@ -292,6 +292,12 @@ export default function ChatScreen({
     const connectsToOlder = sameSender(olderMessage);
     const showAvatar = !isMine && !connectsToNewer;
     const imageUrl = item.imageUrl || item.attachment?.uri;
+    const description =
+      item.kind === "PHOTO"
+        ? item.photo?.deletedAt
+          ? "삭제된 사진"
+          : "사진"
+        : item.text || "사진";
     const showReadReceipt = item.id === latestReadMessage?.id;
     const connectedCornerStyle = isMine
       ? {
@@ -318,7 +324,8 @@ export default function ChatScreen({
           ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`메시지 ${item.id} 메뉴`}
+            testID={`message-${item.id}`}
+            accessibilityLabel={`${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`}
             disabled={isMine && (item.kind !== "PHOTO" || !!item.photo?.deletedAt)}
             onPress={() => {
               setSelectedId(item.id);
