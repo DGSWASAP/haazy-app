@@ -62,8 +62,8 @@ async function mount(
             props.data.length
               ? props.data.map((item, index) =>
                   React.createElement(
-                    React.Fragment,
-                    { key: item.id },
+                    props.CellRendererComponent || React.Fragment,
+                    props.CellRendererComponent ? { key: item.id, item } : { key: item.id },
                     props.renderItem({ item, index })
                   )
                 )
@@ -168,12 +168,42 @@ async function mount(
 }
 
 async function showMessages(harness, ...ids) {
-  const list = harness.tree.root.findByType("FlatList").props;
-  const viewableItems = list.data
+  const list = harness.tree.root.findByType("FlatList");
+  const cells = list.findAllByType(list.props.CellRendererComponent);
+  const viewableItems = list.props.data
     .filter(item => ids.includes(item.id))
     .map(item => ({ item, isViewable: true }));
-  await act(async () => list.onViewableItemsChanged({ viewableItems }));
+  await act(async () => {
+    cells.forEach((cell, index) =>
+      cell.findAllByType("View")[0].props.onLayout({
+        nativeEvent: { layout: { y: 65 + 42 * index, height: 42 } },
+      })
+    );
+    list.props.onViewableItemsChanged({ viewableItems });
+  });
 }
+
+test("an incoming row behind the composer does not advance visibility until it scrolls clear", async () => {
+  const report = jest.fn();
+  const message = { id: "42", text: "읽을 메시지", from: "partner" };
+  const h = await mount(
+    "src/screens/chat/ChatScreen.js",
+    {},
+    { initialMessages: [message], onViewableItemsChanged: report }
+  );
+  try {
+    const list = h.tree.root.findByType("FlatList");
+    await act(async () => list.props.onScroll({ nativeEvent: { contentOffset: { y: 42 } } }));
+    await showMessages(h, "42");
+    expect(report).not.toHaveBeenCalled();
+    await act(async () => list.props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }));
+    expect(report).toHaveBeenCalledWith({
+      viewableItems: [{ item: message, isViewable: true }],
+    });
+  } finally {
+    await h.dispose();
+  }
+});
 
 test("chat_list_search_and_show_all_keep_server_data_and_open_selected_room", async () => {
   const rooms = [room(15), { ...room(16), name: "분실물 문의", lastMessage: "파란 우산" }];
