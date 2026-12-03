@@ -99,12 +99,15 @@ function NoticeContent({ id, page, onPage, onSelect, canManage }) {
   if (editing && canManage)
     return (
       <NoticeEditor
-        notice={id ? data : null}
+        noticeId={id}
+        initialNotice={id ? data : null}
         onClose={() => {
           setEditing(false);
           load();
         }}
         onSaved={value => {
+          reading.current?.abort();
+          setError("");
           setEditing(false);
           if (id) setData(value);
           else onSelect(value.id);
@@ -167,7 +170,7 @@ function NoticeContent({ id, page, onPage, onSelect, canManage }) {
             <Pressable
               key={item.id}
               accessibilityRole="button"
-              accessibilityLabel={`공지 ${item.id} 상세`}
+              testID={`notice-${item.id}`}
               onPress={() => onSelect(item.id)}
               style={styles.card}
             >
@@ -196,10 +199,13 @@ function NoticeContent({ id, page, onPage, onSelect, canManage }) {
   );
 }
 
-function NoticeEditor({ notice, onClose, onSaved }) {
+const UNKNOWN_CREATION =
+  "작성 결과를 확인하지 못했습니다. 중복 작성하지 않도록 공지 목록을 먼저 확인해주세요.";
+
+function NoticeEditor({ noticeId, initialNotice, onClose, onSaved }) {
   const capture = useAccountScope();
-  const [title, setTitle] = useState(notice?.title || ""),
-    [content, setContent] = useState(notice?.content || "");
+  const [title, setTitle] = useState(initialNotice?.title || ""),
+    [content, setContent] = useState(initialNotice?.content || "");
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [uncertain, setUncertain] = useState(false);
@@ -213,18 +219,23 @@ function NoticeEditor({ notice, onClose, onSaved }) {
     try {
       scope = await capture();
       const draft = { title, content };
-      const value = notice
-        ? await updateNotice(notice.id, draft, scope.token, scope.signal)
+      if (!noticeId) setUncertain(true);
+      const value = noticeId
+        ? await updateNotice(noticeId, draft, scope.token, scope.signal)
         : await createNotice(draft, scope.token, scope.signal);
       if (!scope.signal.aborted) onSaved(value);
+      else if (!noticeId) setError(UNKNOWN_CREATION);
     } catch (error) {
-      if (!scope?.signal.aborted) {
-        if (!notice && ![400, 401, 403, 404, 409, 422, 429].includes(error.status)) {
-          setUncertain(true);
-          setError(
-            "작성 결과를 확인하지 못했습니다. 중복 작성하지 않도록 공지 목록을 먼저 확인해주세요."
-          );
-        } else setError(error.message || "공지를 저장하지 못했습니다.");
+      if (
+        !noticeId &&
+        scope &&
+        (scope.signal.aborted || ![400, 401, 403, 404, 409, 422, 429].includes(error.status))
+      ) {
+        setUncertain(true);
+        setError(UNKNOWN_CREATION);
+      } else if (!scope?.signal.aborted) {
+        setUncertain(false);
+        setError(error.message || "공지를 저장하지 못했습니다.");
       }
     } finally {
       pending.current = false;

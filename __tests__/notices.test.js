@@ -10,14 +10,18 @@ const notice = {
   updatedAt: "2026-12-02T00:00:00Z",
 };
 
-async function mount(grade = "BRONZE") {
+async function mount(grade = "BRONZE", request) {
+  let focused = true;
+  let records = [notice, { ...notice, id: "8", title: "다른 공지" }];
   const router = { push: jest.fn() };
   const api = {
-    listNotices: jest.fn().mockResolvedValue({ content: [notice], hasNext: false }),
+    listNotices: jest.fn().mockImplementation(async () => ({ content: records, hasNext: false })),
     getNotice: jest.fn().mockResolvedValue(notice),
     createNotice: jest.fn().mockResolvedValue(notice),
     updateNotice: jest.fn().mockResolvedValue({ ...notice, content: "변경 본문" }),
-    deleteNotice: jest.fn().mockResolvedValue(null),
+    deleteNotice: jest.fn().mockImplementation(async id => {
+      records = records.filter(item => item.id !== id);
+    }),
   };
   const provider = { useCurrentUser: () => ({ profile: { id: 8, grade }, identityRevision: 1 }) };
   const load = createLoader({
@@ -27,7 +31,10 @@ async function mount(grade = "BRONZE") {
       Pressable: "Pressable",
       ActivityIndicator: "ActivityIndicator",
     },
-    "expo-router": { useRouter: () => router, useFocusEffect: cb => React.useEffect(cb, [cb]) },
+    "expo-router": {
+      useRouter: () => router,
+      useFocusEffect: cb => React.useEffect(() => (focused ? cb() : undefined), [cb, focused]),
+    },
     "../../../src/components/PrimaryButton": { PrimaryButton: "Button" },
     "../../../src/components/mypage/OperationsUI": {
       OperationsPage: "Page",
@@ -39,21 +46,27 @@ async function mount(grade = "BRONZE") {
     "../services/session": {
       getSession: async () => ({ accessToken: "owner", identityRevision: 1 }),
     },
-    "../../../src/services/api/settings/noticesApi": api,
+    ...(request
+      ? { "../api": { request } }
+      : { "../../../src/services/api/settings/noticesApi": api }),
   });
+  const Screen = load("app/features/mypage/notices.js").default;
   let tree;
   await act(async () => {
-    tree = create(React.createElement(load("app/features/mypage/notices.js").default));
+    tree = create(React.createElement(Screen));
   });
   return {
     tree,
     api,
     router,
+    async focus(value) {
+      focused = value;
+      await act(async () => tree.update(React.createElement(Screen)));
+    },
     press: title => act(async () => tree.root.findByProps({ title }).props.onPress()),
     field: (label, value) =>
       act(async () => tree.root.findByProps({ label }).props.onChangeText(value)),
-    open: () =>
-      act(async () => tree.root.findByProps({ accessibilityLabel: "공지 7 상세" }).props.onPress()),
+    open: () => act(async () => tree.root.findByProps({ testID: "notice-7" }).props.onPress()),
     close: () => act(async () => tree.unmount()),
   };
 }
@@ -67,7 +80,7 @@ test("members can open notice details and return to the list; admin actions are 
     expect(h.tree.root.findAllByProps({ title: "공지 수정" })).toHaveLength(0);
     expect(h.tree.root.findAllByProps({ title: "공지 삭제" })).toHaveLength(0);
     await h.press("공지 목록");
-    expect(h.tree.root.findByProps({ accessibilityLabel: "공지 7 상세" })).toBeDefined();
+    expect(h.tree.root.findByProps({ testID: "notice-7" })).toBeDefined();
     await h.press("외부 공지 안내");
     expect(h.router.push).toHaveBeenCalledWith({
       pathname: "/features/guides",
@@ -77,6 +90,149 @@ test("members can open notice details and return to the list; admin actions are 
     await h.close();
   }
 });
+
+test("notice page changes and a failed next-page retry render only the requested server page", async () => {
+  let failed = false;
+  const h = await mount("BRONZE", async (path, token, options) => {
+    const page = options.query.page;
+    if (page === 1 && !failed) {
+      failed = true;
+      throw new Error("다음 페이지 연결 실패");
+    }
+    return {
+      content: [
+        {
+          ...notice,
+          id: page === 0 ? "7" : "8",
+          title: page === 0 ? "첫 페이지 공지" : "둘째 페이지 공지",
+        },
+      ],
+      page,
+      size: 20,
+      totalPages: 2,
+      totalElements: 21,
+      hasNext: page === 0,
+    };
+  });
+  try {
+    expect(JSON.stringify(h.tree.toJSON())).toContain("첫 페이지 공지");
+    await h.press("다음 페이지");
+    expect(JSON.stringify(h.tree.toJSON())).toContain("다음 페이지 연결 실패");
+    expect(JSON.stringify(h.tree.toJSON())).not.toContain("등록된 공지가 없습니다");
+    await h.press("공지 새로고침");
+    expect(JSON.stringify(h.tree.toJSON())).toContain("둘째 페이지 공지");
+    expect(JSON.stringify(h.tree.toJSON())).not.toContain("첫 페이지 공지");
+    await h.press("이전 페이지");
+    expect(JSON.stringify(h.tree.toJSON())).toContain("첫 페이지 공지");
+    expect(JSON.stringify(h.tree.toJSON())).not.toContain("둘째 페이지 공지");
+  } finally {
+    await h.close();
+  }
+});
+
+test.each(["pending", "failed"])(
+  "an edit remains an update after focus reload is %s",
+  async state => {
+    let record = { ...notice },
+      reads = 0,
+      posts = 0,
+      finishRead;
+    const request = async (path, token, options) => {
+      if (path === "/api/notices")
+        return {
+          content: [record],
+          page: 0,
+          size: 20,
+          totalPages: 1,
+          totalElements: 1,
+          hasNext: false,
+        };
+      if (path === "/api/notices/7") {
+        if (++reads === 1) return record;
+        if (state === "failed") throw new Error("조회 실패");
+        const snapshot = { ...record };
+        return new Promise(resolve => {
+          finishRead = () => resolve(snapshot);
+        });
+      }
+      if (options.method === "POST") {
+        posts++;
+        return { ...record, ...options.body, id: "9" };
+      }
+      if (path === "/api/admin/notices/7" && options.method === "PUT") {
+        record = { ...record, ...options.body };
+        return record;
+      }
+      throw new Error(`unexpected ${path}`);
+    };
+    const h = await mount("ADMIN", request);
+    try {
+      await h.open();
+      await h.press("공지 수정");
+      await h.field("공지 본문", "다시 돌아와 수정한 본문");
+      await h.focus(false);
+      await h.focus(true);
+      await h.press("공지 저장");
+      if (finishRead) await act(async () => finishRead());
+      expect(posts).toBe(0);
+      expect(record.content).toBe("다시 돌아와 수정한 본문");
+      expect(JSON.stringify(h.tree.toJSON())).toContain("다시 돌아와 수정한 본문");
+      expect(JSON.stringify(h.tree.toJSON())).not.toContain("조회 실패");
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+test.each(["resolve", "reject"])(
+  "a creation accepted before blur cannot be reposted after a late %s",
+  async outcome => {
+    let posts = 0,
+      finish,
+      record;
+    const h = await mount("ADMIN", async (path, token, options) => {
+      if (options.method === "POST") {
+        posts++;
+        record = { ...notice, ...options.body };
+        if (posts > 1) return record;
+        return new Promise((resolve, reject) => {
+          finish = () =>
+            outcome === "resolve" ? resolve(record) : reject(new Error("aborted response"));
+        });
+      }
+      return {
+        content: record ? [record] : [],
+        page: 0,
+        size: 20,
+        totalPages: record ? 1 : 0,
+        totalElements: record ? 1 : 0,
+        hasNext: false,
+      };
+    });
+    let saving;
+    try {
+      await h.press("공지 작성");
+      await h.field("공지 제목", "접수된 공지");
+      await h.field("공지 본문", "중복되면 안 되는 본문");
+      await act(async () => {
+        saving = h.tree.root.findByProps({ title: "공지 저장" }).props.onPress();
+      });
+      await h.focus(false);
+      await act(async () => {
+        finish();
+        await saving;
+      });
+      await h.focus(true);
+      await h.press("공지 저장");
+      expect(posts).toBe(1);
+      expect(h.tree.root.findByProps({ title: "공지 저장" }).props.disabled).toBe(true);
+      await h.press("공지 목록 확인");
+      expect(JSON.stringify(h.tree.toJSON())).toContain("접수된 공지");
+    } finally {
+      await h.close();
+    }
+  }
+);
 
 test("admin notice drafts survive rejection; saving and confirmed deletion follow server acknowledgements", async () => {
   const h = await mount("ADMIN");
@@ -110,7 +266,8 @@ test("admin notice drafts survive rejection; saving and confirmed deletion follo
     expect(JSON.stringify(h.tree.toJSON())).toContain("삭제 실패");
     expect(h.tree.root.findByProps({ title: "공지 삭제 확인" })).toBeDefined();
     await h.press("공지 삭제 확인");
-    expect(h.tree.root.findByProps({ accessibilityLabel: "공지 7 상세" })).toBeDefined();
+    expect(h.tree.root.findAllByProps({ testID: "notice-7" })).toHaveLength(0);
+    expect(h.tree.root.findByProps({ testID: "notice-8" })).toBeDefined();
   } finally {
     await h.close();
   }
