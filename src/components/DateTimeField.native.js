@@ -1,8 +1,28 @@
-import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  TurboModuleRegistry,
+  UIManager,
+  View,
+} from "react-native";
 import { PostFormField, postForm } from "./PostForm";
+
+// The picker loads all four Android modules when it is imported.
+const hasNativePicker =
+  Platform.OS === "android"
+    ? ["RNCDatePicker", "RNCTimePicker", "RNCMaterialDatePicker", "RNCMaterialTimePicker"].every(
+        name => TurboModuleRegistry.get(name) != null
+      )
+    : UIManager.hasViewManagerConfig("RNDateTimePicker");
+const { default: DateTimePicker, DateTimePickerAndroid } = hasNativePicker
+  ? require("@react-native-community/datetimepicker")
+  : {};
 
 const pad = number => String(number).padStart(2, "0");
 
@@ -19,7 +39,7 @@ export default function DateTimeField({ label, mode, value, onChange, palette, d
   useFocusEffect(
     useCallback(
       () => () => {
-        if (Platform.OS === "android") DateTimePickerAndroid.dismiss(mode);
+        if (Platform.OS === "android") DateTimePickerAndroid?.dismiss(mode);
         else setSelection(null);
       },
       [mode]
@@ -46,18 +66,37 @@ export default function DateTimeField({ label, mode, value, onChange, palette, d
 
   return (
     <PostFormField label={label} palette={palette}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${caption} 선택`}
-        accessibilityValue={value ? { text: date ? value : value.slice(0, 5) } : undefined}
-        disabled={disabled}
-        onPress={open}
-        style={[postForm.input, { backgroundColor: palette.surfaceElevated }]}
-      >
-        <Text style={{ color: value ? palette.textPrimary : palette.textSecondary, fontSize: 18 }}>
-          {value ? (date ? value : value.slice(0, 5)) : `${caption} 선택`}
-        </Text>
-      </Pressable>
+      {hasNativePicker ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${caption} 선택`}
+          accessibilityValue={value ? { text: date ? value : value.slice(0, 5) } : undefined}
+          disabled={disabled}
+          onPress={open}
+          style={[postForm.input, { backgroundColor: palette.surfaceElevated }]}
+        >
+          <Text
+            style={{ color: value ? palette.textPrimary : palette.textSecondary, fontSize: 18 }}
+          >
+            {value ? (date ? value : value.slice(0, 5)) : `${caption} 선택`}
+          </Text>
+        </Pressable>
+      ) : (
+        <TextInput
+          accessibilityLabel={caption}
+          autoCorrect={false}
+          editable={!disabled}
+          maxLength={date ? 10 : 5}
+          onChangeText={onChange}
+          placeholder={date ? "YYYY-MM-DD" : "HH:mm"}
+          placeholderTextColor={palette.textSecondary}
+          style={[
+            postForm.input,
+            { backgroundColor: palette.surfaceElevated, color: palette.textPrimary },
+          ]}
+          value={date ? value : value.slice(0, 5)}
+        />
+      )}
       {!date && value ? (
         <Pressable accessibilityRole="button" onPress={() => onChange("")} disabled={disabled}>
           <Text style={{ color: palette.textSecondary, padding: 12 }}>시간 지우기</Text>

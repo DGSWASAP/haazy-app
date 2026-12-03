@@ -53,6 +53,7 @@ async function mount(
     },
   };
   const alerts = jest.fn();
+  const loadLocation = jest.fn();
   const load = createLoader(
     {
       "expo-image-picker": {
@@ -60,7 +61,10 @@ async function mount(
         getPendingResultAsync: native.recover ?? (async () => null),
       },
       ...(native.storage ? { "@react-native-async-storage/async-storage": native.storage } : {}),
-      "expo-modules-core": { uuid: { v4: () => "11111111-1111-4111-8111-111111111111" } },
+      "expo-modules-core": {
+        uuid: { v4: () => "11111111-1111-4111-8111-111111111111" },
+        requireOptionalNativeModule: () => (native.locationUnavailable ? null : {}),
+      },
       "../services/session": { subscribeSession: () => () => {} },
       "react-native": {
         ...Object.fromEntries(
@@ -91,6 +95,8 @@ async function mount(
           ),
         StyleSheet: { create: styles => styles },
         Platform: { OS: native.platform ?? "ios", select: values => values.ios || values.default },
+        TurboModuleRegistry: { get: () => (native.pickerAvailable === false ? null : {}) },
+        UIManager: { hasViewManagerConfig: () => native.pickerAvailable !== false },
         useColorScheme: () => scheme,
         useWindowDimensions: () => ({ width: 390, height: 844 }),
         Dimensions: { get: () => ({ width: 390, height: 844 }) },
@@ -99,7 +105,11 @@ async function mount(
       "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "expo-linear-gradient": { LinearGradient: "LinearGradient" },
-      ...(native.location ? { "expo-location": native.location } : {}),
+      get "expo-location"() {
+        loadLocation();
+        if (native.locationUnavailable) throw new Error("Cannot find native module 'ExpoLocation'");
+        return native.location ?? {};
+      },
       ...(native.picker
         ? {
             "@react-native-community/datetimepicker": native.picker,
@@ -153,6 +163,7 @@ async function mount(
     tree,
     router,
     alerts,
+    loadLocation,
     async params(value) {
       params = value;
       await act(async () => tree.update(React.createElement(Screen)));
@@ -199,13 +210,15 @@ test("lost_board_tab_includes_lost_and_found_items_and_routes_with_only_the_item
 });
 
 const createCases = [
-  ["LOST", "ios"],
-  ["FOUND", "android"],
-  ["LOST", "web"],
+  ["LOST", "ios", true],
+  ["FOUND", "android", true],
+  ["LOST", "ios", false],
+  ["FOUND", "android", false],
+  ["LOST", "web", false],
 ];
 test.each(createCases)(
-  "lost_editor_saves_required_fields_once_and_returns_after_confirmation (%s, %s)",
-  async (type, platform) => {
+  "lost_editor_saves_required_fields_once_and_returns_after_confirmation (%s, %s, native picker: %s)",
+  async (type, platform, pickerAvailable) => {
     const response = pending(),
       createLostItem = jest.fn(() => response.promise);
     const open = jest.fn();
@@ -223,7 +236,7 @@ test.each(createCases)(
       {},
       "light",
       undefined,
-      { platform, picker }
+      { platform, picker, pickerAvailable, locationUnavailable: platform !== "web" && !pickerAvailable }
     );
     try {
       await act(async () => {
@@ -238,6 +251,15 @@ test.each(createCases)(
           field(h, "날짜").props.onChange({ target: { value: "2026-11-07" } });
           field(h, "시간").props.onChange({ target: { value: "15:30" } });
         });
+      } else if (!pickerAvailable) {
+        await act(async () => button(h, "현재 위치 선택").props.onPress());
+        expect(texts(h)).toContain("현재 위치를 확인하지 못했어요. 장소를 직접 입력해주세요.");
+        expect(h.loadLocation).not.toHaveBeenCalled();
+        await act(async () => {
+          field(h, "날짜").props.onChangeText("2026-11-07");
+          field(h, "시간").props.onChangeText("15:30");
+        });
+        expect(open).not.toHaveBeenCalled();
       } else {
         const selection = new Date(2026, 10, 7, 15, 30);
         for (const label of ["날짜", "시간"]) {
@@ -843,6 +865,7 @@ test.each([
         Text: "Text",
         Pressable: "Pressable",
         Platform: { OS: "android" },
+        TurboModuleRegistry: { get: () => ({}) },
         StyleSheet: { create: styles => styles },
       },
     });

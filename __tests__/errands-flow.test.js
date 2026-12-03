@@ -84,6 +84,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+    "expo-modules-core": { requireOptionalNativeModule: () => ({}) },
     "../../../src/services/api/lostFound/lostFoundApi": {
       listLostItems: api.listLostItems ?? (async () => []),
     },
