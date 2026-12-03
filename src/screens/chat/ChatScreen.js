@@ -4,12 +4,12 @@ import BackIcon from "../../components/BackIcon";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../../components/LiquidGlassBackdrop";
 import { uuid } from "expo-modules-core";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  BackHandler,
   FlatList,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -22,8 +22,8 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { ROUTES } from "../../routes/routes";
 import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 import useChatPhoto from "../../hooks/useChatPhoto";
+import ChatMessageMenu from "../../components/chat/ChatMessageMenu";
 import ChatPhoto from "../../components/chat/ChatPhoto";
-import { PrimaryButton } from "../../components/PrimaryButton";
 
 const BLUE = "#4BA5FF";
 const OTHER_BUBBLE = "rgba(231, 231, 231, 0.70)";
@@ -33,6 +33,53 @@ const COMPOSER_MIN_HEIGHT = 48;
 const COMPOSER_PADDING = { paddingTop: 7, paddingBottom: 10 };
 const INITIAL_COMPOSER_HEIGHT =
   COMPOSER_MIN_HEIGHT + COMPOSER_PADDING.paddingTop + COMPOSER_PADDING.paddingBottom;
+const MESSAGE_MENU_ACTION = { name: "showMenu", label: "메시지 메뉴 열기" };
+
+function messageActions(message, onDeletePhoto) {
+  return {
+    text: message.kind === "PHOTO" ? "" : message.text || "",
+    canReport: message.from !== "user",
+    canDelete: Boolean(
+      onDeletePhoto &&
+      message.from === "user" &&
+      message.kind === "PHOTO" &&
+      !message.photo?.deletedAt
+    ),
+  };
+}
+
+function MessageBubble({ id, label, style, onOpen, children }) {
+  const bubble = useRef(null);
+  const open = () => onOpen?.(bubble.current);
+  return (
+    <Pressable
+      ref={bubble}
+      testID={`message-${id}`}
+      accessibilityRole={onOpen ? "button" : "text"}
+      accessibilityLabel={label}
+      accessibilityActions={onOpen ? [MESSAGE_MENU_ACTION] : undefined}
+      onAccessibilityAction={event => {
+        if (event.nativeEvent.actionName === MESSAGE_MENU_ACTION.name) open();
+      }}
+      onAccessibilityTap={onOpen ? open : undefined}
+      onKeyDown={
+        Platform.OS === "web" && onOpen
+          ? event => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                open();
+              }
+            }
+          : undefined
+      }
+      delayLongPress={1100}
+      onLongPress={onOpen ? open : undefined}
+      style={style}
+    >
+      {children}
+    </Pressable>
+  );
+}
 
 // A running dev client may predate these native modules. Do not crash the whole
 // chat screen; a rebuilt client transparently switches these fallbacks to native.
@@ -150,33 +197,53 @@ export default function ChatScreen({
   const [composerHeight, setComposerHeight] = useState(INITIAL_COMPOSER_HEIGHT);
   const rowLayouts = useRef(new Map());
   const visibility = useRef({ offset: 0, covered: INITIAL_COMPOSER_HEIGHT, items: [] });
+  const reportViewableItems = useRef(onViewableItemsChanged);
+  useLayoutEffect(() => {
+    reportViewableItems.current = onViewableItemsChanged;
+  }, [onViewableItemsChanged]);
   const flatListRef = useRef(null);
   const sendPending = useRef(false);
   const attempt = useRef(null);
   const [submitting, setSubmitting] = useState(false);
   const [sendError, setSendError] = useState("");
-  const [selectedId, setSelectedId] = useState(null),
-    [confirmDelete, setConfirmDelete] = useState(false),
-    [deleteError, setDeleteError] = useState(""),
-    [deleting, setDeleting] = useState(false);
-  const deletePending = useRef(false);
-  const selected = messages.find(message => message.id === selectedId);
-  if (selectedId && !selected) setSelectedId(null);
-  useFocusEffect(useCallback(() => () => setSelectedId(null), []));
+  const frame = useRef(null);
+  const openingMenu = useRef(null);
+  const [menu, setMenu] = useState(null);
+  const selected = menu && messages.find(message => message.id === menu.id);
+  const selectedActions = selected && messageActions(selected, onDeletePhoto);
+  const closeMenu = useCallback(() => {
+    openingMenu.current = null;
+    setMenu(null);
+  }, []);
+  useFocusEffect(useCallback(() => closeMenu, [closeMenu]));
+  useEffect(() => {
+    if (!menu || Platform.OS !== "android") return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeMenu();
+      return true;
+    });
+    return () => back.remove();
+  }, [closeMenu, menu]);
   const sending = isSending || submitting;
   const newestFirst = [...messages].reverse();
   const latestReadMessage = newestFirst.find(message => message.from === "user" && message.isRead);
 
   const reportVisibleMessages = useCallback(() => {
-    if (!onViewableItemsChanged) return;
     const { offset, covered, items } = visibility.current;
     // The inverted list's leading edge scrolls behind the composer.
     const viewableItems = items.filter(({ item }) => {
       const row = rowLayouts.current.get(item.id);
       return row && row.y + row.height / 2 > offset + covered;
     });
-    if (viewableItems.length) onViewableItemsChanged({ viewableItems });
-  }, [onViewableItemsChanged]);
+    if (viewableItems.length) reportViewableItems.current?.({ viewableItems });
+  }, []);
+  const handleViewableItemsChanged = useCallback(
+    ({ viewableItems }) => {
+      visibility.current.items = viewableItems;
+      reportVisibleMessages();
+    },
+    [reportVisibleMessages]
+  );
 
   const MessageCell = useCallback(
     function MessageCell({ item, onLayout, onFocusCapture, style, children }) {
@@ -236,28 +303,27 @@ export default function ChatScreen({
     }
   }
 
-  async function removePhoto() {
-    if (
-      deletePending.current ||
-      !confirmDelete ||
-      !onDeletePhoto ||
-      !selected ||
-      selected.from !== "user"
-    )
-      return;
-    deletePending.current = true;
-    setDeleting(true);
-    setDeleteError("");
-    try {
-      if ((await onDeletePhoto(selected.id)) !== true)
-        throw new Error("사진 삭제 결과를 확인하지 못했습니다. 다시 시도해주세요.");
-      setSelectedId(null);
-    } catch (error) {
-      setDeleteError(error.message || "사진 삭제에 실패했습니다.");
-    } finally {
-      deletePending.current = false;
-      setDeleting(false);
-    }
+  function showMessageMenu(id, bubble) {
+    const request = {};
+    openingMenu.current = request;
+    frame.current?.measureInWindow((x, y, frameWidth, frameHeight) => {
+      bubble?.measureInWindow((left, top, width, height) => {
+        if (openingMenu.current !== request) return;
+        openingMenu.current = null;
+        if (!width || !height || frameWidth <= 24 || frameHeight <= 24) return;
+        setMenu({
+          id,
+          anchor: {
+            left: left - x,
+            top: top - y,
+            right: left - x + width,
+            bottom: top - y + height,
+            frameWidth,
+            frameHeight,
+          },
+        });
+      });
+    });
   }
 
   function renderAvatar(size) {
@@ -280,6 +346,8 @@ export default function ChatScreen({
 
   function renderMessage({ item, index }) {
     const isMine = item.from === "user";
+    const { text, canReport, canDelete } = messageActions(item, onDeletePhoto);
+    const hasActions = Boolean(text || canReport || canDelete);
     // inverted list에서는 앞 항목이 시간상 더 최신(화면상 아래) 메시지입니다.
     const newerMessage = newestFirst[index - 1];
     const olderMessage = newestFirst[index + 1];
@@ -322,16 +390,10 @@ export default function ChatScreen({
           {!isMine && !connectsToOlder ? (
             <Text style={styles.readReceipt}>{item.senderNickname || "발신자 정보 없음"}</Text>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            testID={`message-${item.id}`}
-            accessibilityLabel={`${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`}
-            disabled={isMine && (item.kind !== "PHOTO" || !!item.photo?.deletedAt)}
-            onPress={() => {
-              setSelectedId(item.id);
-              setConfirmDelete(false);
-              setDeleteError("");
-            }}
+          <MessageBubble
+            id={item.id}
+            label={`${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`}
+            onOpen={hasActions ? bubble => showMessageMenu(item.id, bubble) : undefined}
             style={[
               styles.bubble,
               isMine ? styles.mineBubble : styles.otherBubble,
@@ -348,7 +410,7 @@ export default function ChatScreen({
                 {item.text}
               </Text>
             )}
-          </Pressable>
+          </MessageBubble>
           {showReadReceipt && <Text style={styles.readReceipt}>읽음</Text>}
         </View>
       </View>
@@ -362,17 +424,32 @@ export default function ChatScreen({
       keyboardVerticalOffset={insets.top}
     >
       <StatusBar style="dark" />
-      <SafeAreaView edges={["bottom"]} style={styles.safeArea}>
+      <SafeAreaView
+        ref={frame}
+        collapsable={false}
+        edges={["bottom"]}
+        style={styles.safeArea}
+        onLayout={closeMenu}
+        onKeyDown={
+          Platform.OS === "web" && menu
+            ? event => {
+                if (event.key === "Escape") closeMenu();
+              }
+            : undefined
+        }
+      >
         <MessageListSurface ref={blurTarget} style={styles.blurTarget}>
           <FlatList
             ref={flatListRef}
             data={newestFirst}
             CellRendererComponent={onViewableItemsChanged ? MessageCell : undefined}
-            onViewableItemsChanged={({ viewableItems }) => {
-              visibility.current.items = viewableItems;
-              reportVisibleMessages();
-            }}
+            onViewableItemsChanged={handleViewableItemsChanged}
             onScroll={({ nativeEvent }) => {
+              if (
+                visibility.current.offset !== nativeEvent.contentOffset.y &&
+                (menu || openingMenu.current)
+              )
+                closeMenu();
               visibility.current.offset = nativeEvent.contentOffset.y;
               reportVisibleMessages();
             }}
@@ -551,63 +628,28 @@ export default function ChatScreen({
             </Pressable>
           </View>
         </View>
-        <Modal
-          visible={Boolean(selected)}
-          transparent
-          animationType="fade"
-          onRequestClose={() => {
-            if (!deletePending.current) setSelectedId(null);
-          }}
-        >
-          <View style={styles.dialogOverlay}>
-            <View style={styles.dialog} accessibilityViewIsModal>
-              <Text accessibilityRole="header" style={styles.dialogTitle}>
-                메시지 메뉴
-              </Text>
-              {selected?.from !== "user" && selected ? (
-                <PrimaryButton
-                  title="메시지 신고"
-                  disabled={deleting}
-                  onPress={() => {
-                    setSelectedId(null);
+        {selectedActions &&
+        (selectedActions.text || selectedActions.canReport || selectedActions.canDelete) ? (
+          <ChatMessageMenu
+            key={selected.id}
+            anchor={menu.anchor}
+            alignRight={selected.from === "user"}
+            text={selectedActions.text}
+            onClose={() => setMenu(current => (current === menu ? null : current))}
+            onReport={
+              selectedActions.canReport
+                ? () => {
+                    closeMenu();
                     router.push({
                       pathname: ROUTES.REPORT,
                       params: { targetType: "CHAT_MESSAGE", targetId: selected.id },
                     });
-                  }}
-                />
-              ) : null}
-              {selected?.from === "user" &&
-              selected.kind === "PHOTO" &&
-              !selected.photo?.deletedAt &&
-              onDeletePhoto ? (
-                confirmDelete ? (
-                  <>
-                    <Text>이 사진을 삭제할까요? 대화에 삭제된 사진으로 표시됩니다.</Text>
-                    <PrimaryButton
-                      title="사진 삭제 확인"
-                      loading={deleting}
-                      onPress={removePhoto}
-                    />
-                    <PrimaryButton
-                      title="삭제 취소"
-                      disabled={deleting}
-                      onPress={() => setConfirmDelete(false)}
-                    />
-                  </>
-                ) : (
-                  <PrimaryButton title="사진 삭제" onPress={() => setConfirmDelete(true)} />
-                )
-              ) : null}
-              {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
-              <PrimaryButton
-                title="메시지 메뉴 닫기"
-                disabled={deleting}
-                onPress={() => setSelectedId(null)}
-              />
-            </View>
-          </View>
-        </Modal>
+                  }
+                : undefined
+            }
+            onDelete={selectedActions.canDelete ? () => onDeletePhoto(selected.id) : undefined}
+          />
+        ) : null}
       </SafeAreaView>
     </KeyboardAvoidingView>
   );
@@ -622,22 +664,6 @@ const styles = StyleSheet.create({
     color: SEMANTIC.textPrimary,
     fontSize: 13,
   },
-  dialogOverlay: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-    backgroundColor: SEMANTIC.overlay,
-  },
-  dialog: {
-    padding: 24,
-    gap: 16,
-    width: "100%",
-    maxWidth: 420,
-    borderRadius: 20,
-    backgroundColor: SEMANTIC.surfaceElevated,
-  },
-  dialogTitle: { fontSize: 18, fontWeight: "700", color: SEMANTIC.textPrimary },
   root: { flex: 1, backgroundColor: SEMANTIC.background },
   safeArea: { flex: 1 },
   topBlur: { position: "absolute", top: 0, left: 0, right: 0, height: 196, zIndex: 10 },
