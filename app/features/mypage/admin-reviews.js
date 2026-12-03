@@ -75,7 +75,7 @@ function ReviewQueue() {
             <Pressable
               key={item.actionId}
               accessibilityRole="button"
-              accessibilityLabel={`검토 사건 ${item.actionId}`}
+              testID={`review-${item.actionId}`}
               onPress={() => setSelected(item)}
               style={styles.card}
             >

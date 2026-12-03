@@ -2,6 +2,17 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
 
+test("the workflow read preserves the exact review action ID used by the queue", async () => {
+  const raw =
+    '{"errandId":15,"workflowStatus":"UNDER_REVIEW","currentAction":{"id":9007199254740993},"permissions":{"canResolveReview":true}}';
+  const api = createLoader({
+    "../api": { request: async (path, token, options) => (options.json || JSON).parse(raw) },
+  })("src/services/api/errand/errandApi.js");
+  const value = await api.getErrandWorkflow("15", "admin");
+  assert.equal(String(value.currentAction.id), "9007199254740993");
+  assert.equal(value.permissions.canResolveReview, true);
+});
+
 test("admin review resolution validates the reason and refuses a different action result", async () => {
   const calls = [];
   let reply = {
