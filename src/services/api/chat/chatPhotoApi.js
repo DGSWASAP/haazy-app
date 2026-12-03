@@ -3,7 +3,7 @@ import { positiveId } from "../id";
 import { integerJson } from "../integerJson";
 import { appendPhoto } from "../photoFormData";
 import { validateDraftImage } from "../ai/postDraftApi";
-import { toMessage } from "./chatApi";
+import { normalizeChatRequestId, toMessage } from "./chatApi";
 
 export function validateChatPhoto(image) {
   validateDraftImage(image);
@@ -20,13 +20,10 @@ export function validateChatPhoto(image) {
 export async function sendChatPhoto({ conversationId, image, requestId, signal }) {
   const id = positiveId(conversationId);
   validateChatPhoto(image);
-  if (
-    typeof requestId !== "string" ||
-    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)
-  )
-    throw new Error("사진 요청 ID를 확인해주세요.");
+  const key = normalizeChatRequestId(requestId);
+  if (!key) throw new Error("사진 요청 ID를 확인해주세요.");
   const body = new FormData();
-  body.append("requestId", requestId);
+  body.append("requestId", key);
   appendPhoto(body, image);
   const response = await request(`/api/chat/rooms/${id}/photos`, undefined, {
     method: "POST",
@@ -36,7 +33,7 @@ export async function sendChatPhoto({ conversationId, image, requestId, signal }
     json: integerJson,
   });
   const message = toMessage(response, id);
-  if (message.kind !== "PHOTO" || message.photo.deletedAt || response.requestId !== requestId)
+  if (message.kind !== "PHOTO" || message.photo.deletedAt || response.requestId !== key)
     throw new Error("사진 전송 결과를 확인하지 못했습니다. 같은 사진으로 다시 시도해주세요.");
   return message;
 }

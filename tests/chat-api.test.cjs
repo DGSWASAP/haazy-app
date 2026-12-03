@@ -131,6 +131,29 @@ test("text_send_uses_the_documented_path_and_client_supplied_retry_id", async ()
   assert.equal(h.calls.length, 2);
 });
 
+test("pasted chat text and UUIDs match the backend receipt and keep the same retry body", async () => {
+  const h = harness();
+  const requestId = "83ced5c2-1136-4638-9e07-fc72d3efc89f";
+  const content = "첫 줄\n둘째 줄\t끝";
+  const args = {
+    conversationId: "15",
+    content: " \t첫 줄\r\n둘째\u0000 줄\t끝\v",
+    requestId: requestId.toUpperCase(),
+  };
+  h.reply({ ...message, content, requestId });
+  assert.equal((await h.api.createChatMessage(args)).text, content);
+  assert.equal((await h.api.createChatMessage(args)).id, "42");
+  assert.deepEqual(
+    h.calls.map(call => JSON.parse(call.options.body)),
+    [
+      { content, requestId },
+      { content, requestId },
+    ]
+  );
+  h.reply({ ...message, content: "다른 본문", requestId });
+  await assert.rejects(h.api.createChatMessage(args), /응답을 확인하지 못했습니다/);
+});
+
 test("photo lookup uses the documented IDs and rejects an unrelated message", async () => {
   const h = harness();
   const photo = { ...message, kind: "PHOTO", revision: 1, photo: { deletedAt: "2026-11-07" } };

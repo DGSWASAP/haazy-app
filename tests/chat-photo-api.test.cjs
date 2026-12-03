@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
-const requestId = "00000000-0000-4000-8000-000000000001";
+const requestId = "00000000-0000-4000-8000-00000000000a";
 const image = {
   uri: "file:///photo.jpg",
   mimeType: "image/jpeg",
@@ -51,7 +51,7 @@ test("chat photos use multipart files, preserve retry UUIDs and reject wrong rec
     },
     { FormData: Form }
   )("src/services/api/chat/chatPhotoApi.js");
-  const args = { conversationId: "15", image, requestId };
+  const args = { conversationId: "15", image, requestId: requestId.toUpperCase() };
   assert.equal((await api.sendChatPhoto(args)).id, message.id);
   await api.sendChatPhoto(args);
   assert.equal(calls[0][0], "/api/chat/rooms/15/photos");

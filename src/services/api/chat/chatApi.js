@@ -3,12 +3,18 @@ import { integerJson } from "../integerJson";
 import { positiveId } from "../id";
 import { BASE_URL } from "../../../constants/api";
 import { request } from "../api";
+import { stripServerWhitespace } from "../wireText";
 
 export const CHAT_MESSAGE_LIMIT = 1000;
 export const CHAT_REFRESH_INTERVAL_MS = 10000;
 export const CHAT_LOOKUP_LIMIT = 100;
+const CHAT_REQUEST_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export { parseIntegerJson as parseChatJson } from "../integerJson";
+
+export function normalizeChatRequestId(value) {
+  return typeof value === "string" && CHAT_REQUEST_ID.test(value) ? value.toLowerCase() : null;
+}
 
 function requestChat(path, token, options) {
   return request(path, token, { ...options, json: integerJson });
@@ -273,20 +279,22 @@ export async function lookupChatMessages(conversationId, messageIds, signal) {
 
 export async function createChatMessage({ conversationId, content, requestId, signal }) {
   const id = roomId(conversationId);
-  if (typeof content !== "string" || !content.trim() || content.length > CHAT_MESSAGE_LIMIT)
+  const text = stripServerWhitespace(
+    typeof content === "string"
+      ? content.replace(/\p{Cc}/gu, char => ("\n\t".includes(char) ? char : ""))
+      : ""
+  );
+  if (!text || text.length > CHAT_MESSAGE_LIMIT)
     throw new Error("메시지를 1~1000자로 입력해주세요.");
-  if (
-    typeof requestId !== "string" ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
-  )
-    throw new Error("메시지 요청 ID를 확인해주세요.");
+  const key = normalizeChatRequestId(requestId);
+  if (!key) throw new Error("메시지 요청 ID를 확인해주세요.");
   const response = await requestChat(`/api/chat/rooms/${id}/messages`, undefined, {
     method: "POST",
-    body: { content, requestId },
+    body: { content: text, requestId: key },
     signal,
   });
   const message = toMessage(response, id);
-  if (message.text !== content || response.requestId !== requestId)
+  if (message.text !== text || response.requestId !== key)
     throw new Error("전송한 메시지의 응답을 확인하지 못했습니다.");
   return message;
 }
