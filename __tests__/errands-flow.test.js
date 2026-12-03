@@ -26,7 +26,16 @@ const page = (content, number = 0, totalPages = 1) => ({ content, number, totalP
 
 async function mount(file, api, initialParams = {}, platform = "ios", globals = {}) {
   let params = initialParams;
-  const router = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), canGoBack: () => true };
+  const router = {
+    push: jest.fn(),
+    navigate: jest.fn(),
+    back: jest.fn(),
+    canGoBack: () => true,
+    setParams: updates => {
+      params = { ...params, ...updates };
+      tree.update(React.createElement(Screen));
+    },
+  };
   const alerts = jest.fn();
   const launchImageLibraryAsync = jest.fn();
   const { getErrandRole, getErrandPhotos, validateErrandPhoto, MAX_ERRAND_PHOTOS } = createLoader()(
@@ -74,10 +83,18 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
       Alert: { alert: alerts },
     },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+    "expo-modules-core": { requireOptionalNativeModule: () => ({}) },
+    "../../../src/services/api/lostFound/lostFoundApi": {
+      listLostItems: api.listLostItems ?? (async () => []),
+    },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "expo-router": {
       useRouter: () => router,
-      useLocalSearchParams: () => params,
+      useLocalSearchParams: () => ({
+        ...params,
+        q: typeof params.q === "string" ? decodeURIComponent(params.q) : params.q,
+      }),
       useFocusEffect: callback => React.useEffect(callback, [callback]),
     },
     "expo-image-picker": { launchImageLibraryAsync },
@@ -85,6 +102,11 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     "@services/session": { getAccessToken: async () => "token" },
     "@services/requestId": { createRequestId: api.createRequestId ?? (() => "request-1") },
     "../../../src/services/api/errand/errandApi": errandApi,
+    "../../services/api/errand/errandApi": errandApi,
+    "../../services/session": { getAccessToken: async () => "token" },
+    "../../services/api/lostFound/lostFoundApi": {
+      listLostItems: api.listLostItems ?? (async () => []),
+    },
     "@services/api/errand/errandApi": errandApi,
     "@services/api/mypageApi": {
       getMyErrandsHistory: async (...args) => (await api.listMyErrandsHistory(...args)).content,
@@ -99,7 +121,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
       useCurrentUser: () => ({ profile: { id: 1, nickname: "내 닉네임" } }),
     },
   };
-  const load = createLoader(mocks, globals);
+  const load = createLoader(mocks, { window: { alert: alerts }, ...globals });
   const Screen = load(file).default;
   let tree;
   await act(async () => {
@@ -178,11 +200,8 @@ test("late_search_page_is_ignored_and_duplicate_load_more_merges_once", async ()
   const listErrands = jest.fn(({ keyword, page: number }) =>
     !keyword ? old.promise : number === 1 ? more.promise : Promise.resolve(page([errand(2)], 0, 2))
   );
-  const h = await mount("app/features/(tabs)/errands.js", { listErrands });
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands });
   try {
-    await act(async () =>
-      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색 열기" }).props.onPress()
-    );
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("새 검색")
     );
@@ -212,12 +231,9 @@ test("failed_replacement_search_requires_page_zero_retry_before_automatic_append
     if (keyword && failed) throw new Error("offline");
     return page([errand(keyword ? 10 + number : 1 + number)], number, 3);
   });
-  const h = await mount("app/features/(tabs)/errands.js", { listErrands });
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands });
   try {
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
-    await act(async () =>
-      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색 열기" }).props.onPress()
-    );
     await act(async () =>
       h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("새 검색")
     );
@@ -244,7 +260,7 @@ test("failed_replacement_search_requires_page_zero_retry_before_automatic_append
 test.each(["FUTURE_STATUS", "__proto__", "constructor"])(
   "unknown_errand_status_is_not_reported_as_recruiting (%s)",
   async status => {
-    const h = await mount("app/features/(tabs)/errands.js", {
+    const h = await mount("app/features/(tabs)/lost-found.js", {
       listErrands: async () => page([errand(15, { status })]),
     });
     try {
@@ -257,7 +273,7 @@ test.each(["FUTURE_STATUS", "__proto__", "constructor"])(
 );
 
 test("missing_server_time_is_not_reported_as_a_new_errand", async () => {
-  const h = await mount("app/features/(tabs)/errands.js", {
+  const h = await mount("app/features/(tabs)/lost-found.js", {
     listErrands: async () => page([errand(15, { createdAt: undefined })]),
   });
   try {
@@ -267,7 +283,7 @@ test("missing_server_time_is_not_reported_as_a_new_errand", async () => {
   }
 });
 
-test("errand_photo_picker_previews_one_image_and_keeps_it_when_selection_is_canceled", async () => {
+test("errand photo picker keeps previews when photo selection is canceled", async () => {
   const h = await mount("app/features/(tabs)/errands-write.js", {});
   const uri = "file:///photo.jpg";
   h.launchImageLibraryAsync
@@ -283,16 +299,14 @@ test("errand_photo_picker_previews_one_image_and_keeps_it_when_selection_is_canc
     await press("AI 초안 사진 선택");
     expect(h.launchImageLibraryAsync).toHaveBeenCalledWith({
       mediaTypes: ["images"],
-      allowsMultipleSelection: false,
+      allowsMultipleSelection: true,
+      selectionLimit: 10,
     });
     expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
-    expect(texts(h.tree)).toContain("JPEG·PNG, 최대 5MiB. 초안은 자동 게시되지 않습니다.");
+    expect(texts(h.tree)).toContain("초안 생성");
 
     await press("AI 초안 사진 변경");
     expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
-
-    await press("AI 초안 취소");
-    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
   } finally {
     await h.dispose();
   }
@@ -384,7 +398,7 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
   );
   try {
     const fields = h.tree.root.findAllByType("TextInput");
-    expect(fields.map(field => field.props.value)).toEqual(["심부름 15", "본관 앞", "20"]);
+    expect(fields.map(field => field.props.value)).toEqual(["심부름 15", "본관 앞", "", "20"]);
     await act(async () => fields[1].props.onChangeText("  "));
     await act(async () => card(h.tree, "수정 완료").props.onPress());
     expect(h.alerts).toHaveBeenCalledWith("자세한 설명을 입력해 주세요.");
@@ -405,16 +419,20 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
   }
 });
 
-test("create_uses_JWT_author_and_prevents_duplicate_submission", async () => {
+test.each(["ios", "web"])("creates_once_and_returns_after_confirmation (%s)", async platform => {
   const saved = deferred();
   const createErrand = jest.fn(() => saved.promise);
-  const h = await mount("app/features/(tabs)/errands-write.js", { createErrand });
+  const h = await mount("app/features/(tabs)/errands-write.js", { createErrand }, {}, platform);
   try {
+    expect(h.tree.root.findByProps({ accessibilityRole: "header" }).props.children).toBe(
+      "내 심부름 올리기"
+    );
     const fields = h.tree.root.findAllByType("TextInput");
     await act(async () => {
       fields[0].props.onChangeText("제목");
       fields[1].props.onChangeText("설명");
-      fields[2].props.onChangeText("20");
+      fields[2].props.onChangeText("본관 앞");
+      fields[3].props.onChangeText("20");
     });
     const submit = card(h.tree, "작성 완료");
     let first;
@@ -422,13 +440,29 @@ test("create_uses_JWT_author_and_prevents_duplicate_submission", async () => {
       first = submit.props.onPress();
       submit.props.onPress();
     });
+    expect(h.tree.root.findByProps({ accessibilityLabel: "뒤로 가기" }).props.disabled).toBe(true);
     expect(createErrand).toHaveBeenCalledTimes(1);
     expect(createErrand.mock.calls[0][0]).not.toHaveProperty("requesterId");
+    expect(createErrand.mock.calls[0][0].location).toBe("본관 앞");
     await act(async () => {
       saved.resolve(15);
       await first;
     });
-    expect(h.alerts.mock.calls.at(-1)[0]).toBe("작성 완료");
+    if (platform === "web") {
+      expect(h.alerts).toHaveBeenCalledWith("작성 완료\n게시물이 등록되었습니다.");
+    } else {
+      expect(h.router.back).not.toHaveBeenCalled();
+      const [title, , [confirm]] = h.alerts.mock.calls.at(-1);
+      expect(title).toBe("작성 완료");
+      await act(async () => confirm.onPress());
+    }
+    expect(h.router.back).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findAllByType("TextInput").map(input => input.props.value)).toEqual([
+      "",
+      "",
+      "",
+      "",
+    ]);
   } finally {
     saved.resolve(15);
     await h.dispose();
@@ -1104,4 +1138,154 @@ test("web photo object URLs are released when a displayed photo is removed", asy
     await h.dispose();
   }
   expect(revokeObjectURL).toHaveBeenCalledWith("blob:displayed");
+});
+
+test("grid_filters_real_boards_with_colliding_ids_and_opens_the_matching_detail", async () => {
+  const lost = {
+    id: "15",
+    title: "검은 지갑",
+    type: "LOST",
+    status: "SEARCHING",
+    createdAt: "2026-12-02T00:00:00Z",
+  };
+  const h = await mount("app/features/(tabs)/lost-found.js", {
+    listErrands: async () => page([errand(15)]),
+    listLostItems: async () => [lost],
+  });
+  try {
+    const list = () => h.tree.root.findByType("FlatList");
+    expect(list().props.numColumns).toBe(2);
+    expect(list().props.data.map(item => item.board)).toEqual(["lost", "errand"]);
+    expect(list().props.data.map(list().props.keyExtractor)).toEqual(["lost-15", "errand-15"]);
+    await act(async () => card(h.tree, "검은 지갑").props.onPress());
+    expect(h.router.push).toHaveBeenLastCalledWith({
+      pathname: "/features/lost-found/detail",
+      params: { id: "15" },
+    });
+    await act(async () => card(h.tree, "심부름 15").props.onPress());
+    expect(h.router.push).toHaveBeenLastCalledWith({
+      pathname: "/features/(tabs)/errand-detail",
+      params: { id: "15" },
+    });
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "분실물" }).props.onPress()
+    );
+    expect(list().props.data.map(item => item.board)).toEqual(["lost"]);
+    expect(
+      h.tree.root.findByProps({ accessibilityLabel: "분실물" }).props.accessibilityState.selected
+    ).toBe(true);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름" }).props.onPress()
+    );
+    expect(list().props.data.map(item => item.board)).toEqual(["errand"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("lost_search_filters_titles_and_locations_and_clearing_restores_the_list", async () => {
+  const h = await mount("app/features/(tabs)/lost-found.js", {
+    listErrands: async () => page([]),
+    listLostItems: async () => [
+      { id: "1", title: "지갑", type: "LOST", location: "도서관", status: "SEARCHING" },
+      { id: "2", title: "이어폰", type: "FOUND", location: "본관", status: "KEEPING" },
+    ],
+  });
+  try {
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onChangeText("도서관")
+    );
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.onSubmitEditing()
+    );
+    expect(ids(h.tree)).toEqual(["1"]);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "검색어 지우기" }).props.onPress()
+    );
+    expect(ids(h.tree)).toEqual(["1", "2"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("switching_boards_ignores_the_previous_request_and_an_unavailable_lost_feed", async () => {
+  const old = deferred();
+  const listLostItems = jest.fn(() => old.promise);
+  const h = await mount("app/features/(tabs)/lost-found.js", {
+    listErrands: async () => page([errand(2)]),
+    listLostItems,
+  });
+  try {
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름" }).props.onPress()
+    );
+    expect(ids(h.tree)).toEqual(["2"]);
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+    await act(async () => old.resolve([{ id: "1", title: "늦은 분실물", type: "LOST" }]));
+    expect(ids(h.tree)).toEqual(["2"]);
+  } finally {
+    old.resolve([]);
+    await h.dispose();
+  }
+});
+
+test("a lost-feed error leaves errands visible and their next page available", async () => {
+  const listLostItems = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("분실물 응답 실패"))
+    .mockResolvedValue([{ id: "9", title: "지갑", type: "LOST" }]);
+  const listErrands = jest.fn(async ({ page: number }) => page([errand(number + 1)], number, 2));
+  const h = await mount("app/features/(tabs)/lost-found.js", {
+    listErrands,
+    listLostItems,
+  });
+  try {
+    expect(ids(h.tree)).toEqual(["1"]);
+    const retryLabel = "일부 게시글을 불러오지 못했습니다. 다시 시도";
+    expect(texts(h.tree)).toContain(retryLabel);
+    await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
+    expect(ids(h.tree)).toEqual(["1", "2"]);
+    expect(texts(h.tree)).toContain(retryLabel);
+    await act(async () => card(h.tree, retryLabel).props.onPress());
+    expect(ids(h.tree)).toEqual(["1", "2", "9"]);
+    expect(listErrands).toHaveBeenCalledTimes(2);
+    expect(texts(h.tree)).not.toContain(retryLabel);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("opening the errands section replaces the previous board and search", async () => {
+  const listErrands = jest.fn(async () => page([errand(2)]));
+  const h = await mount(
+    "app/features/(tabs)/lost-found.js",
+    { listErrands, listLostItems: async () => [{ id: "1", title: "지갑", type: "LOST" }] },
+    { board: "lost", q: "지갑" }
+  );
+  try {
+    expect(ids(h.tree)).toEqual(["1"]);
+    expect(listErrands).not.toHaveBeenCalled();
+    await h.params({ board: "errand" });
+    expect(ids(h.tree)).toEqual(["2"]);
+    expect(listErrands.mock.calls.at(-1)[0].keyword).toBeUndefined();
+    expect(h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.value).toBe("");
+    const search = h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" });
+    await act(async () => search.props.onChangeText("%20"));
+    await act(async () => search.props.onSubmitEditing());
+    expect(listErrands.mock.calls.at(-1)[0].keyword).toBe("%20");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("registration_tab_opens_each_existing_registration_form", async () => {
+  const h = await mount("app/features/(tabs)/register.js", {});
+  try {
+    await act(async () => card(h.tree, "심부름 등록").props.onPress());
+    expect(h.router.push).toHaveBeenLastCalledWith("/features/(tabs)/errands-write");
+    await act(async () => card(h.tree, "분실물·습득물 등록").props.onPress());
+    expect(h.router.push).toHaveBeenLastCalledWith("/features/lost-found/write");
+  } finally {
+    await h.dispose();
+  }
 });

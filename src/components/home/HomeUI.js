@@ -4,6 +4,7 @@ import { IMAGES } from "../../constants/images";
 import { SEMANTIC } from "../../constants/theme/color";
 import { GlassSelectionGlyph, GlassSelectionIndicator, useReducedMotion } from "../GlassSelection";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../LiquidGlassBackdrop";
+import ErrandStatusHint from "./ErrandStatusHint";
 import styles, { TOGGLE_TAB_WIDTH } from "./styles";
 
 export function HomeToggle({ options, value, onChange, glass = false }) {
@@ -119,15 +120,30 @@ export function PreviewState({ loading, error, empty, onRetry }) {
   return empty ? <Text style={styles.state}>{empty}</Text> : null;
 }
 
-export function PreviewCard({ title, subtitle, status, matched = false, onPress }) {
-  return (
+export function PreviewCard({
+  title,
+  subtitle,
+  status,
+  matched = false,
+  statusHint,
+  thumbnail,
+  onPress,
+}) {
+  const card = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${title}, ${subtitle}${status ? `, ${status}` : ""}`}
       onPress={onPress}
       style={({ pressed }) => [styles.previewCard, pressed && styles.pressed]}
     >
-      <Image source={IMAGES.LOGO} resizeMode="contain" style={styles.previewLogo} />
+      {thumbnail ?? (
+        <Image
+          source={IMAGES.LOGO}
+          resizeMode="contain"
+          style={styles.previewLogo}
+          accessible={false}
+        />
+      )}
       <View style={styles.previewText}>
         <Text style={styles.body} numberOfLines={2}>
           {title}
@@ -142,5 +158,13 @@ export function PreviewCard({ title, subtitle, status, matched = false, onPress 
         </View>
       )}
     </Pressable>
+  );
+  return statusHint === undefined ? (
+    card
+  ) : (
+    <View style={styles.previewHintAnchor}>
+      {card}
+      <ErrandStatusHint visible={statusHint} />
+    </View>
   );
 }

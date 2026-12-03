@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { ApiError, request } from "../api";
+import { appendPhoto } from "../photoFormData";
 
 export function validateDraftImage(image) {
   const type = image?.file?.type || image?.mimeType;
@@ -19,7 +20,7 @@ export function validateDraftImage(image) {
 }
 
 export async function generatePostDraft(image, postType, context, token, signal) {
-  const { type } = validateDraftImage(image);
+  validateDraftImage(image);
   if (
     !["COMMUNITY", "LOST", "FOUND", "ERRAND"].includes(postType) ||
     typeof context !== "string" ||
@@ -27,16 +28,7 @@ export async function generatePostDraft(image, postType, context, token, signal)
   )
     throw new Error("게시글 유형과 추가 설명(최대 1,000자)을 확인해주세요.");
   const body = new FormData();
-  body.append(
-    "image",
-    Platform.OS === "web"
-      ? image.file
-      : {
-          uri: image.uri,
-          type,
-          name: type === "image/png" ? "photo.png" : "photo.jpg",
-        }
-  );
+  appendPhoto(body, image);
   const draft = await request("/api/ai/post-drafts", token, {
     method: "POST",
     body,

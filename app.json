@@ -32,6 +32,16 @@
     },
     "plugins": [
       "expo-router",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "게시글에 장소를 선택할 때 현재 위치를 확인합니다.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false
+        }
+      ],
       [
         "expo-image-picker",
         {
