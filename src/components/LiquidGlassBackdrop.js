@@ -12,12 +12,12 @@ if (Platform.OS === "ios") {
 
 export const hasNativeLiquidGlass = Boolean(NativeGlass);
 
-export default function LiquidGlassBackdrop({ style }) {
+export default function LiquidGlassBackdrop({ style, effect = "regular" }) {
   return NativeGlass ? (
     <NativeGlass
       pointerEvents="none"
       accessible={false}
-      effect="regular"
+      effect={effect}
       colorScheme="light"
       style={[StyleSheet.absoluteFill, style]}
     />
