@@ -2,7 +2,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { launchImageLibraryAsync } from "expo-image-picker";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { PrimaryButton } from "./PrimaryButton";
 import { SEMANTIC } from "../constants/theme/color";
 import {
@@ -13,6 +22,13 @@ import {
 import { getSession, subscribeSession, withCurrentSession } from "../services/session";
 
 const MAX_PHOTOS = 10;
+
+function releasePhotos(photos) {
+  if (Platform.OS !== "web") return;
+  for (const { uri } of photos) {
+    if (uri?.startsWith("blob:")) URL.revokeObjectURL(uri);
+  }
+}
 
 export default function PhotoPostDraft({
   postType,
@@ -47,6 +63,7 @@ export default function PhotoPostDraft({
   }, []);
   useFocusEffect(useCallback(() => () => cancel(), [cancel]));
   useLayoutEffect(() => cancel, [title, content, postType, disabled, cancel]);
+  useEffect(() => () => releasePhotos(photos), [photos]);
   useEffect(
     () =>
       subscribeSession((token, event) => {
@@ -64,6 +81,7 @@ export default function PhotoPostDraft({
     if (selecting.current || pending.current || disabled) return;
     selecting.current = true;
     const current = revision.current;
+    let picked = [];
     setError("");
     try {
       // Web에서 파일 선택 창은 사용자 클릭 안에서 직접 열어야 한다.
@@ -72,15 +90,18 @@ export default function PhotoPostDraft({
         allowsMultipleSelection: true,
         selectionLimit: MAX_PHOTOS,
       });
-      if (current !== revision.current || result.canceled || !result.assets?.length) return;
-      if (result.assets.length > MAX_PHOTOS)
+      picked = result.assets ?? [];
+      if (current !== revision.current || result.canceled || !picked.length) return;
+      if (picked.length > MAX_PHOTOS)
         throw new Error(`사진은 최대 ${MAX_PHOTOS}장까지 선택할 수 있어요.`);
-      result.assets.forEach(validateDraftImage);
-      setPhotos(result.assets);
+      picked.forEach(validateDraftImage);
+      setPhotos(picked);
+      picked = [];
       setSelectedIndex(0);
     } catch (error) {
       if (current === revision.current) setError(draftErrorMessage(error));
     } finally {
+      releasePhotos(picked);
       if (current === revision.current) selecting.current = false;
     }
   }
@@ -203,15 +224,18 @@ export default function PhotoPostDraft({
         ))}
       </ScrollView>
       <PrimaryButton
-        title="초안 생성"
-        loading={busy}
-        disabled={disabled || !image}
-        onPress={() => {
-          if (!selecting.current && !pending.current) {
-            setError("");
-            setConfirming(true);
-          }
-        }}
+        title={busy ? "초안 생성 취소" : "초안 생성"}
+        disabled={!busy && (disabled || !image)}
+        onPress={
+          busy
+            ? cancel
+            : () => {
+                if (!selecting.current && !pending.current) {
+                  setError("");
+                  setConfirming(true);
+                }
+              }
+        }
       />
       {confirming || draft ? (
         <Modal
