@@ -1,6 +1,6 @@
 # 계정·소통 API 연결 (#74)
 
-2026-12-02 구현 및 로컬 검증 완료. 이슈: https://github.com/DGSWASAP/haazy-app/issues/74
+2026-12-03 리뷰 수정 및 로컬·Device Hub 검증 갱신. 이슈: https://github.com/DGSWASAP/haazy-app/issues/74
 
 ## 사용자 확인 범위
 
@@ -27,7 +27,7 @@
 - [x] 포함한 27개 API의 최신 계약과 연결 위치 점검 및 자체 코드 리뷰. 계정 전환 시 버리는 바이너리 응답 자원을 정리하며, 일반 요청·토큰 갱신 후 재요청을 모두 회귀 검사한다.
 - [x] 로컬 API 대역을 사용하는 실제 브라우저 흐름 확인. 문의·신고 목록/상세 전환 오류 수정과 회귀 검사 추가.
 - [x] Expo 의존성 검사와 Android/iOS/Web export.
-- PR: [#75](https://github.com/DGSWASAP/haazy-app/pull/75), `develop` 대상 초안 및 팀원 리뷰 요청. 최신 원격 CI 결과는 PR에서 확인한다. 팀원 승인 없이 머지하지 않는다.
+- PR: [#75](https://github.com/DGSWASAP/haazy-app/pull/75), `develop` 대상 및 팀원 리뷰 요청 유지. 최신 원격 CI 결과는 PR에서 확인한다. 팀원 승인 없이 머지하지 않는다.
 
 Expo 58의 버전별 `ImagePicker`·`FileSystem` 공식 문서를 확인했다. 기본 전역 fetch가 Expo fetch이므로 네이티브 multipart에는 `File`을 넣는다. 기존 AI 초안 사진 요청도 같은 파일 직렬화 함수를 사용하도록 수정했으며 게시글 유형·요청 계약·화면 동선은 유지한다. 사진 선택 결과의 `fileSize`, `width`, `height`, 웹 `file`을 보존하고 MIME을 추정하지 않는다. Android 활동 복구는 원래 계정·대화와 대조하고 사용자가 미리보기 후 전송한다.
 
@@ -42,7 +42,7 @@ Expo 58의 버전별 `ImagePicker`·`FileSystem` 공식 문서를 확인했다. 
 | 탈퇴           | `GET·POST /api/users/me/withdrawal`                                                                                                                           | `settings/withdrawalApi.js` / 회원 탈퇴                      | `withdrawal-api.test.cjs`, `withdrawal.test.js`                                                                                                            |
 | 대화 열기·목록 | `POST /api/chat/rooms/direct`, `POST /api/chat/rooms/inquiries/errands/{id}`, `POST /api/chat/rooms/inquiries/lost-items/{id}`, `GET /api/chat/rooms/my/page` | `chat/chatApi.js` / 공개 프로필·게시글 상세·채팅 목록        | `chat-opening-api.test.cjs`, `chat-opening.test.js`, `chat-management.test.js`                                                                             |
 | 채팅 사진      | `POST /api/chat/rooms/{id}/photos`, `GET·DELETE /api/chat/rooms/{id}/messages/{messageId}/photo`                                                              | `chat/chatPhotoApi.js` / 채팅방                              | `chat-photo-api.test.cjs`, `chat-photo-picker.test.js`, `chat-photo-view.test.js`, `chat-media-screen.test.js`, `chat-receive.test.js`, `request.test.cjs` |
-| 공지 게시판    | `GET /api/notices`, `GET /api/notices/{id}`, `POST /api/admin/notices`, `PUT·DELETE /api/admin/notices/{id}`                                                  | `settings/noticesApi.js` / 설정 → 공지사항                   | `notices-api.test.cjs`, `notices.test.js`                                                                                                                  |
+| 공지 게시판    | `GET /api/notices`, `GET /api/notices/{id}`, `POST /api/admin/notices`, `PUT·DELETE /api/admin/notices/{id}`                                                  | `settings/noticesApi.js` / 홈·설정 → 공지사항                   | `notices-api.test.cjs`, `notices.test.js`, `poster-event.test.js`                                                                                                                  |
 | 관리자 판정    | `GET /auth/admin/errand-reviews`, `POST /auth/admin/errand-reviews/{actionId}/resolve`                                                                        | `admin/reviewsApi.js` / 설정 → 심부름 정산 검토              | `admin-reviews-api.test.cjs`, `admin-reviews.test.js`                                                                                                      |
 
 합계 27개 operation이다. 기존 workflow·당사자 의견 조회, 공개 프로필, 텍스트 메시지 송수신, 읽음·실시간 갱신, 관리자 문의·신고 처리 등은 기존 어댑터를 재사용했다. 내 게시글은 기존 목록 API의 전체 페이지를 확인해 누락을 수정했다.
@@ -57,12 +57,23 @@ Expo 58의 버전별 `ImagePicker`·`FileSystem` 공식 문서를 확인했다. 
 
 ## 검증 증거와 한계
 
-- 최종 결과: lint 경고·오류 없음, Jest 46개 suite의 404개 테스트와 API 174개 테스트 통과. Expo SDK 의존성 호환성과 Android/iOS/Web export 성공.
+- 최종 결과: lint 경고·오류 없음, Jest 46개 suite의 433개 테스트와 API 177개 테스트 통과. Expo SDK 온라인 의존성 호환성과 Android/iOS/Web export 성공.
 - 필수 검사: `npm run lint -- --no-cache`, `npm test -- --runInBand`, `npm run test:api`, 온라인 `npx expo install --check`, `npx expo export --platform all --max-workers 2`.
 - 브라우저: 로컬 API 대역으로 문의 목록·기존 답변·접수·상세 전환, 메시지 신고·신고 상세·목록 복귀, 인증된 사진 조회·본인 사진 삭제, 참가자 정보·차단·해제, 공개 프로필의 1:1 대화 열기·문자 전송, 문서 미설정 안내, 탈퇴 동의 전후 버튼 활성화, 관리자 검토 의견·최종 확인·완료 결과를 확인했다. 모바일 390px 폭의 탈퇴 화면도 확인했다. 마지막 브라우저 검사에서 console 오류·경고는 없었다.
 - 공지 브라우저: 로컬 대역으로 목록→상세→목록, 관리자 작성→본문 수정→삭제 확인→목록 반영을 확인했고 console 오류·경고가 없었다. 일반 회원의 관리 버튼 비노출과 불확실한 작성 후 중복 방지는 자동 테스트로 검사했다.
-- 사진 파일 선택 브라우저 자동화는 제어 도구가 응답하지 않아 완료하지 못했다. 업로드·UUID 재시도·글 초안 유지·삭제 후 오래된 이벤트 무시는 API/컴포넌트 테스트로 확인했다. Android 활동 복구·실제 OS 사진 선택·네이티브 multipart 전송은 실기기 통합 검증이 남는다.
+- Device Hub: iPhone 17 Pro / iOS 26.3.1의 Expo 58 개발 클라이언트를 로컬 Metro와 API 대역에 연결했다. 세션 복원·홈·대화 목록 진입, 인증된 JPEG 표시와 글 입력, OS 사진 선택기 열림, 공지 목록·상세·삭제 확인·선택한 공지만 삭제, 관리자 사건 `9007199254740993`의 상세·당사자 의견·포인트 반환 선택 표시를 확인했다.
+- Device Hub의 시스템 사진 선택기는 내부 AX가 노출되지 않고 좌표 제어도 `noWindowsAvailable`로 실패했다. 관리자 사유 입력도 자동 입력이 전달되지 않아 최종 판정을 실행하지 않았다. 이후 제어가 `cgWindowNotFound`로 끊겨 마지막 접근성·홈 진입 수정은 네이티브에서 재확인하지 못했다. 사진 업로드·단독 전송 완료, Android 활동 복구·실제 기기 푸시는 미검증이다. 관련 전송·재시도·글 초안 유지·계정 전환·삭제 후 오래된 응답 무시는 API/컴포넌트 테스트로 확인했다.
 - 바이너리 응답 자원 정리 조건을 임시 반전한 mutation 검사에서 일반 요청·토큰 갱신 후 요청의 두 회귀 테스트가 모두 실패했고, 원복 후 통과했다.
+- 공지 저장 후 오래된 조회 오류를 지우는 코드를 임시 제거한 mutation 검사에서 실패한 재조회 뒤 저장 성공 테스트가 실패했고, 원복 후 통과했다.
+
+## 리뷰에서 수정한 문제
+
+- 최신 `develop`의 새 채팅 입력창·읽음 보호·분실물 카드와 API 연결을 병합하고 충돌을 해결했다.
+- 공지 재진입 조회가 지연되거나 실패해도 기존 수정은 PUT을 유지한다. 저장 후 오래된 GET이 결과를 덮거나 실패 안내를 남기지 않도록 취소·오류 상태를 정리했다.
+- 공지 생성 요청 후 화면을 벗어나 응답이 취소되어도 결과 불확실 상태를 유지해 중복 POST를 막는다.
+- 관리자 workflow JSON에도 손실 없는 정수 파서를 적용해 큰 사건 ID를 보존한다.
+- 홈 공지의 준비 중 문구를 기존 게시판 진입으로 연결했다. 채팅은 발신자·본문·사진 상태를 읽고, 새 목록의 공지·문의·신고·검토 카드는 ID 대신 실제 내용을 읽도록 테스트 식별자를 분리했다.
+- 실제 API 어댑터를 거친 환급 판정과 탈퇴 409 후 새 잔액·새 확인 토큰 동의, 문의 계정 전환과 늦은 사진 응답 정리, 공지 페이지 실패 복구·선택 삭제를 회귀 검사했다. 최종 BMAD 반론·경계 조건·검증 누락 렌즈 결과는 모두 `[]`다.
 
 ## 계약·제한
 
@@ -75,7 +86,7 @@ Expo 58의 버전별 `ImagePicker`·`FileSystem` 공식 문서를 확인했다. 
 
 ## 작업 공간
 
-- 기준: `origin/develop`의 `22fa2b5`.
+- 기준: `origin/develop`의 `03e6f85`를 병합했다.
 - 브랜치: `feature/#74-account-communication-api`.
 - 워크트리: `/Users/gmlvkf282/.codex/worktrees/account-api-integration/haazyrn`.
-- 기존 `feature/#72-errands-grid-ui`의 작업 및 미커밋 변경은 보존한다. 워크트리의 `node_modules`는 기존 설치 패키지를 링크해 사용하며 의존성을 추가하지 않았다.
+- 기존 `feature/#72-errands-grid-ui`의 작업 및 미커밋 변경은 보존한다. 워크트리에는 잠금 파일 기준 `npm ci`로 의존성을 독립 설치했으며 패키지 계약은 변경하지 않았다.
