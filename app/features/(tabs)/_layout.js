@@ -21,6 +21,8 @@ export default function MainTabs() {
         />
         <Tabs.Screen name="errands-write" />
         <Tabs.Screen name="errand-detail" />
+        <Tabs.Screen name="lost-found/write" />
+        <Tabs.Screen name="lost-found/detail" />
         <Tabs.Screen name="chat" options={{ title: "채팅" }} />
         <Tabs.Screen name="home/Home" options={{ title: "홈" }} />
         <Tabs.Screen name="mypage" options={{ title: "마이페이지" }} />

@@ -126,6 +126,24 @@ test("tab_long_press_uses_sdk58_emitter", () =>
     expect(navigate).not.toHaveBeenCalled();
   }));
 
+test.each(["lost-found/write", "lost-found/detail"])(
+  "keeps %s out of the bottom menu and hides the menu while it is open",
+  name =>
+    withBar(
+      async (tabs, emit, navigate, root, { select }) => {
+        expect(tabs.map(tab => tab.props.accessibilityLabel)).toEqual(["register"]);
+        await select(1);
+        expect(root.findAllByType("Pressable")).toHaveLength(0);
+      },
+      {
+        routes: [
+          { key: "register-key", name: "register" },
+          { key: "lost-item-key", name },
+        ],
+      }
+    )
+);
+
 test("home_tab_bar_floats_over_content_without_an_opaque_container", () =>
   withBar((tabs, emit, navigate, root) => {
     const container = root.findAllByType("View")[0];

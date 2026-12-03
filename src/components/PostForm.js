@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, StyleSheet, Text, View } from "react-native";
 import { SEMANTIC } from "../constants/theme/color";
 
 export function PostFormField({ label, palette, children }) {
@@ -8,6 +8,17 @@ export function PostFormField({ label, palette, children }) {
       {children}
     </View>
   );
+}
+
+export function showPostCreatedAlert(onConfirm) {
+  const title = "작성 완료";
+  const message = "게시물이 등록되었습니다.";
+  if (Platform.OS === "web") {
+    window.alert(`${title}\n${message}`);
+    onConfirm();
+    return;
+  }
+  Alert.alert(title, message, [{ text: "확인", onPress: onConfirm }]);
 }
 
 export const postForm = StyleSheet.create({

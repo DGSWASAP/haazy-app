@@ -15,7 +15,11 @@ import {
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import PhotoPostDraft from "../../../src/components/PhotoPostDraft";
 import PostLocationField from "../../../src/components/PostLocationField";
-import { PostFormField as FormField, postForm as form } from "../../../src/components/PostForm";
+import {
+  PostFormField as FormField,
+  postForm as form,
+  showPostCreatedAlert,
+} from "../../../src/components/PostForm";
 import { ROUTES } from "../../../src/routes/routes";
 import {
   createErrand,
@@ -114,10 +118,7 @@ function ErrandForm({ id, userId }) {
         if (!view.signal.aborted) back();
       } else {
         await createErrand(body, token);
-        if (!view.signal.aborted)
-          Alert.alert("작성 완료", "게시물이 등록되었습니다.", [
-            { text: "확인", onPress: () => !view.signal.aborted && back() },
-          ]);
+        if (!view.signal.aborted) showPostCreatedAlert(() => !view.signal.aborted && back());
       }
     } catch (error) {
       if (view.signal.aborted) return;

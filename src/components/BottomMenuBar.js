@@ -30,6 +30,12 @@ const TAB_CONFIG = {
 const INDICATOR_HEIGHT = 62;
 const INDICATOR_HORIZONTAL_PADDING = 12;
 const ICON_CONTAINER_HEIGHT = 54;
+const FULL_SCREEN_ROUTES = [
+  "errands-write",
+  "errand-detail",
+  "lost-found/write",
+  "lost-found/detail",
+];
 
 export default function BottomMenuBar({ state, descriptors, emitter, navigateToTab }) {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -57,15 +63,13 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
   if (
     keyboardVisible ||
     tabBarStyle?.display === "none" ||
-    currentRoute === "errand-detail" ||
-    currentRoute === "errands-write"
+    FULL_SCREEN_ROUTES.includes(currentRoute)
   )
     return null;
 
   const visibleRoutes = state.routes.filter(
     route =>
-      !["errands-write", "errand-detail"].includes(route.name) &&
-      descriptors[route.key].options.href !== null
+      !FULL_SCREEN_ROUTES.includes(route.name) && descriptors[route.key].options.href !== null
   );
   const selectedIndex = visibleRoutes.findIndex(route => route.key === selectedRoute?.key);
   const itemWidth = visibleRoutes.length ? rowWidth / visibleRoutes.length : 0;
