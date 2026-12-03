@@ -456,6 +456,12 @@ test.each(["ios", "web"])("creates_once_and_returns_after_confirmation (%s)", as
       await act(async () => confirm.onPress());
     }
     expect(h.router.back).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findAllByType("TextInput").map(input => input.props.value)).toEqual([
+      "",
+      "",
+      "",
+      "",
+    ]);
   } finally {
     saved.resolve(15);
     await h.dispose();

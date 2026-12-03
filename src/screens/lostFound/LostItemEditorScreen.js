@@ -52,6 +52,7 @@ export default function LostItemEditorScreen() {
     [locked, setLocked] = useState(true);
   const [completed, setCompleted] = useState(false);
   const [draftRevision, setDraftRevision] = useState(0);
+  const [locating, setLocating] = useState(false);
   const viewKey = `${profile.id}:${id ?? "new"}`;
   const initialized = useRef(null),
     currentView = useRef(null);
@@ -129,7 +130,7 @@ export default function LostItemEditorScreen() {
 
   const change = (key, value) => setDraft(previous => ({ ...previous, [key]: value }));
   const save = async () => {
-    if (submitting.current || loading || locked) return;
+    if (submitting.current || loading || locked || locating) return;
     if (!categories.some(category => category.id === draft.categoryId)) {
       setError("분류를 선택해주세요.");
       return;
@@ -177,6 +178,7 @@ export default function LostItemEditorScreen() {
     }
   };
   const disabled = loading || saving || locked;
+  const saveDisabled = disabled || locating || !categories.length;
   const inputStyle = [
     postForm.input,
     { color: palette.textPrimary, backgroundColor: palette.surfaceElevated },
@@ -287,6 +289,8 @@ export default function LostItemEditorScreen() {
           palette={palette}
           value={draft.location}
           onChange={value => change("location", value)}
+          locating={locating}
+          setLocating={setLocating}
           disabled={disabled}
         />
         <DateTimeField
@@ -327,9 +331,9 @@ export default function LostItemEditorScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="게시글 저장"
-          accessibilityState={{ busy: saving, disabled: disabled || !categories.length }}
-          disabled={disabled || !categories.length}
-          onPress={disabled || !categories.length ? undefined : save}
+          accessibilityState={{ busy: saving, disabled: saveDisabled }}
+          disabled={saveDisabled}
+          onPress={saveDisabled ? undefined : save}
           style={({ pressed }) => [
             postForm.submitButton,
             (pressed || disabled) && postForm.pressed,
