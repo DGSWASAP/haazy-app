@@ -1,6 +1,7 @@
 import { SEMANTIC } from "../../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../components/BackIcon";
+import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../../components/LiquidGlassBackdrop";
 import { uuid } from "expo-modules-core";
 import { StatusBar } from "expo-status-bar";
 import { useRef, useState } from "react";
@@ -24,6 +25,9 @@ import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 const BLUE = "#4BA5FF";
 const OTHER_BUBBLE = "rgba(231, 231, 231, 0.70)";
 const MESSAGE_VIEWABILITY = { viewAreaCoveragePercentThreshold: 50 };
+const COMPOSER_RADIUS = 50;
+const COMPOSER_MIN_HEIGHT = 48;
+const COMPOSER_PADDING = { paddingTop: 7, paddingBottom: 10 };
 
 // A running dev client may predate these native modules. Do not crash the whole
 // chat screen; a rebuilt client transparently switches these fallbacks to native.
@@ -136,6 +140,9 @@ export default function ChatScreen({
     Platform.OS === "android" && NativeBlurTargetView ? NativeBlurTargetView : View;
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState(null);
+  const [composerHeight, setComposerHeight] = useState(
+    COMPOSER_MIN_HEIGHT + COMPOSER_PADDING.paddingTop + COMPOSER_PADDING.paddingBottom
+  );
   const flatListRef = useRef(null);
   const sendPending = useRef(false);
   const attempt = useRef(null);
@@ -293,7 +300,7 @@ export default function ChatScreen({
             inverted
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.messageList}
+            contentContainerStyle={[styles.messageList, { paddingTop: composerHeight }]}
             ListEmptyComponent={
               isLoading ? <Text style={styles.loadingText}>메시지를 불러오는 중...</Text> : null
             }
@@ -350,12 +357,16 @@ export default function ChatScreen({
           </Pressable>
         )}
 
-        {!onSendMessage ? (
-          <Text style={{ padding: 12, textAlign: "center", color: "#64748B" }}>
-            {sendUnavailableReason}
-          </Text>
-        ) : null}
-        <View style={styles.composerWrap}>
+        <View
+          pointerEvents="box-none"
+          style={[styles.composerWrap, { bottom: insets.bottom }]}
+          onLayout={event => setComposerHeight(event.nativeEvent.layout.height)}
+        >
+          {!onSendMessage ? (
+            <Text style={{ padding: 12, textAlign: "center", color: "#64748B" }}>
+              {sendUnavailableReason}
+            </Text>
+          ) : null}
           {!!sendError && (
             <View style={styles.sendFeedback}>
               <Text accessibilityRole="alert" style={[styles.errorText, styles.sendError]}>
@@ -373,15 +384,10 @@ export default function ChatScreen({
               </Pressable>
             </View>
           )}
-          <View style={styles.composer}>
-            <GlassBlur
-              intensity={72}
-              tint="light"
-              blurMethod="dimezisBlurView"
-              blurTarget={blurTarget}
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-            />
+          <View style={[styles.composer, !hasNativeLiquidGlass && styles.composerFallback]}>
+            {hasNativeLiquidGlass && (
+              <LiquidGlassBackdrop effect="clear" style={styles.composerGlass} />
+            )}
             <View pointerEvents="none" style={styles.composerRim} />
             {attachment && (
               <View style={styles.attachmentPreview}>
@@ -519,27 +525,38 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   messageImage: { width: 190, height: 190, marginBottom: 7, borderRadius: 14, resizeMode: "cover" },
-  composerWrap: { paddingHorizontal: 11, paddingTop: 7, paddingBottom: 10 },
+  composerWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    paddingHorizontal: 11,
+    ...COMPOSER_PADDING,
+  },
   composer: {
-    minHeight: 48,
+    minHeight: COMPOSER_MIN_HEIGHT,
     maxHeight: 120,
-    overflow: "hidden",
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 50,
-    backgroundColor: "rgba(230,230,230,0.50)",
+    borderRadius: COMPOSER_RADIUS,
+  },
+  composerGlass: { borderRadius: COMPOSER_RADIUS, opacity: 0.15 },
+  composerFallback: {
+    overflow: "hidden",
     elevation: 3,
-    shadowColor: "#76808A",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
+    ...(Platform.OS === "ios"
+      ? { boxShadow: "0 3px 16px rgba(118, 128, 138, 0.1)" }
+      : {
+          shadowColor: "#76808A",
+          shadowOffset: { width: 0, height: 3 },
+          shadowOpacity: 0.1,
+          shadowRadius: 8,
+        }),
   },
   composerRim: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 50,
+    ...StyleSheet.absoluteFill,
+    borderRadius: COMPOSER_RADIUS,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.72)",
-    backgroundColor: "rgba(255,255,255,0.10)",
+    borderColor: "rgba(118, 128, 138, 0.36)",
   },
   attachmentPreview: { zIndex: 1, width: 38, height: 38, marginLeft: 8 },
   attachmentImage: { width: 38, height: 38, borderRadius: 9 },
