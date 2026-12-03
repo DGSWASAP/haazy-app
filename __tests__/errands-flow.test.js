@@ -108,7 +108,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
       useCurrentUser: () => ({ profile: { id: 1, nickname: "내 닉네임" } }),
     },
   };
-  const load = createLoader(mocks, globals);
+  const load = createLoader(mocks, { window: { alert: alerts }, ...globals });
   const Screen = load(file).default;
   let tree;
   await act(async () => {
@@ -408,10 +408,10 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
   }
 });
 
-test("create_uses_JWT_author_and_prevents_duplicate_submission", async () => {
+test.each(["ios", "web"])("creates_once_and_returns_after_confirmation (%s)", async platform => {
   const saved = deferred();
   const createErrand = jest.fn(() => saved.promise);
-  const h = await mount("app/features/(tabs)/errands-write.js", { createErrand });
+  const h = await mount("app/features/(tabs)/errands-write.js", { createErrand }, {}, platform);
   try {
     const fields = h.tree.root.findAllByType("TextInput");
     await act(async () => {
@@ -433,7 +433,15 @@ test("create_uses_JWT_author_and_prevents_duplicate_submission", async () => {
       saved.resolve(15);
       await first;
     });
-    expect(h.alerts.mock.calls.at(-1)[0]).toBe("작성 완료");
+    if (platform === "web") {
+      expect(h.alerts).toHaveBeenCalledWith("작성 완료\n게시물이 등록되었습니다.");
+    } else {
+      expect(h.router.back).not.toHaveBeenCalled();
+      const [title, , [confirm]] = h.alerts.mock.calls.at(-1);
+      expect(title).toBe("작성 완료");
+      await act(async () => confirm.onPress());
+    }
+    expect(h.router.back).toHaveBeenCalledTimes(1);
   } finally {
     saved.resolve(15);
     await h.dispose();

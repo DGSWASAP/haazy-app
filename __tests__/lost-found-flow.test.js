@@ -46,7 +46,7 @@ async function mount(
     replace: jest.fn(),
     navigate: jest.fn(),
     back: jest.fn(),
-    canGoBack: () => true,
+    canGoBack: jest.fn(() => true),
   };
   const alerts = jest.fn();
   const load = createLoader(
@@ -120,6 +120,7 @@ async function mount(
       "../../services/session": { getAccessToken: async () => "token-a" },
     },
     {
+      window: { alert: alerts },
       FileReader: class {
         readAsDataURL() {
           this.result = "data:image/jpeg;base64,dGVzdA==";
@@ -176,12 +177,24 @@ test("lost_board_tab_includes_lost_and_found_items_and_routes_with_only_the_item
   }
 });
 
-test.each(["LOST", "FOUND"])(
-  "lost_editor_uses_real_category_and_saves_required_fields_once (%s)",
-  async type => {
+const createCases = [
+  ["LOST", "ios"],
+  ["FOUND", "android"],
+  ["LOST", "web"],
+];
+test.each(createCases)(
+  "lost_editor_saves_required_fields_once_and_returns_after_confirmation (%s, %s)",
+  async (type, platform) => {
     const response = pending(),
       createLostItem = jest.fn(() => response.promise);
-    const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", { createLostItem });
+    const h = await mount(
+      "app/features/(tabs)/lost-found/write.js",
+      { createLostItem },
+      {},
+      "light",
+      undefined,
+      { platform }
+    );
     try {
       await act(async () => {
         if (type === "FOUND") button(h, "습득물").props.onPress();
@@ -214,21 +227,70 @@ test.each(["LOST", "FOUND"])(
         },
         "token-a",
       ]);
-      expect(h.router.replace).not.toHaveBeenCalled();
+      expect(button(h, "뒤로 가기").props.disabled).toBe(true);
+      expect(h.router.back).not.toHaveBeenCalled();
       await act(async () => {
         response.resolve(lostItem(20, { type, categoryId: 12 }));
         await saving;
       });
-      expect(h.router.replace).toHaveBeenCalledWith({
-        pathname: "/features/lost-found/detail",
-        params: { id: "20" },
-      });
+      if (platform !== "web") {
+        expect(h.router.back).not.toHaveBeenCalled();
+        const [title, message, [confirm]] = h.alerts.mock.calls.at(-1);
+        expect([title, message, confirm.text]).toEqual([
+          "작성 완료",
+          "게시물이 등록되었습니다.",
+          "확인",
+        ]);
+        await act(async () => confirm.onPress());
+      } else {
+        expect(h.alerts).toHaveBeenCalledWith("작성 완료\n게시물이 등록되었습니다.");
+      }
+      expect(h.router.back).toHaveBeenCalledTimes(1);
+      expect(h.router.replace).not.toHaveBeenCalled();
+      await h.focus(false);
+      await h.focus(true);
+      expect(field(h, "제목").props.value).toBe("");
     } finally {
       response.resolve(lostItem(20));
       await h.dispose();
     }
   }
 );
+
+test("lost editor goes back to its source or to the list when opened directly", async () => {
+  const h = await mount("app/features/(tabs)/lost-found/write.js", {});
+  try {
+    await act(async () => button(h, "뒤로 가기").props.onPress());
+    expect(h.router.back).toHaveBeenCalledTimes(1);
+    h.router.canGoBack.mockReturnValue(false);
+    await act(async () => button(h, "뒤로 가기").props.onPress());
+    expect(h.router.replace).toHaveBeenCalledWith("/features/(tabs)/lost-found");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("saving an edit goes back to the existing detail and reloads the saved item on reopening", async () => {
+  let item = lostItem(15);
+  const updateLostItem = jest.fn(async () => (item = lostItem(15, { title: "서버의 제목" })));
+  const h = await mount(
+    "app/features/(tabs)/lost-found/write.js",
+    { getLostItem: async () => item, updateLostItem },
+    { id: "15" }
+  );
+  try {
+    await act(async () => field(h, "제목").props.onChangeText("바꾼 제목"));
+    await act(async () => button(h, "게시글 저장").props.onPress());
+    expect(h.router.back).toHaveBeenCalledTimes(1);
+    expect(h.router.replace).not.toHaveBeenCalled();
+    expect(h.alerts).not.toHaveBeenCalled();
+    await h.focus(false);
+    await h.focus(true);
+    expect(field(h, "제목").props.value).toBe("서버의 제목");
+  } finally {
+    await h.dispose();
+  }
+});
 
 test("failed_lost_save_preserves_draft_and_does_not_navigate", async () => {
   const h = await mount(

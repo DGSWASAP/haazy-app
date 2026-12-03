@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import DateTimeField from "../../components/DateTimeField";
 import PostLocationField from "../../components/PostLocationField";
-import { PostFormField, postForm } from "../../components/PostForm";
+import { PostFormField, postForm, showPostCreatedAlert } from "../../components/PostForm";
 import PhotoPostDraft from "../../components/PhotoPostDraft";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
 import { PrimaryButton } from "../../components/PrimaryButton";
@@ -51,6 +51,7 @@ export default function LostItemEditorScreen() {
   const [error, setError] = useState(""),
     [locked, setLocked] = useState(true);
   const [completed, setCompleted] = useState(false);
+  const [draftRevision, setDraftRevision] = useState(0);
   const viewKey = `${profile.id}:${id ?? "new"}`;
   const initialized = useRef(null),
     currentView = useRef(null);
@@ -121,6 +122,11 @@ export default function LostItemEditorScreen() {
     }, [load, viewKey])
   );
 
+  function back() {
+    if (router.canGoBack()) router.back();
+    else router.replace(ROUTES.LOST_FOUND);
+  }
+
   const change = (key, value) => setDraft(previous => ({ ...previous, [key]: value }));
   const save = async () => {
     if (submitting.current || loading || locked) return;
@@ -148,7 +154,16 @@ export default function LostItemEditorScreen() {
       if (revision !== generation.current) return;
       if (saved.authorId !== profile.id)
         throw new Error("저장 결과의 작성자 정보를 확인하지 못했습니다.");
-      router.replace({ pathname: ROUTES.LOST_FOUND_DETAIL, params: { id: saved.id } });
+      if (id) {
+        initialized.current = null;
+        back();
+      } else {
+        setDraft(emptyDraft());
+        setDraftRevision(previous => previous + 1);
+        showPostCreatedAlert(() => {
+          if (revision === generation.current) back();
+        });
+      }
     } catch (error) {
       if (revision === generation.current)
         setError(
@@ -174,9 +189,14 @@ export default function LostItemEditorScreen() {
       <SubPageHeader
         palette={palette}
         title={id ? "게시글 수정" : "분실물·습득물 등록"}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOST_FOUND))}
+        backDisabled={saving}
+        onBack={back}
       />
-      <ScrollView contentContainerStyle={postForm.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        key={draftRevision}
+        contentContainerStyle={postForm.content}
+        keyboardShouldPersistTaps="handled"
+      >
         {loading ? <ActivityIndicator /> : null}
         {error && locked ? (
           <Text accessibilityRole="alert" style={styles.error}>
