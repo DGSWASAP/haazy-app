@@ -91,7 +91,7 @@ export default function ErrandDetail() {
 
   function back() {
     if (router.canGoBack()) router.back();
-    else router.replace(ROUTES.ERRANDS);
+    else router.replace(ROUTES.LOST_FOUND);
   }
 
   async function remove() {
@@ -218,15 +218,13 @@ export default function ErrandDetail() {
               </View>
 
               <View style={styles.locationHeader}>
-                <Text style={styles.locationTitle}>심부름 위치</Text>
-                <Text style={styles.locationUnavailable}>위치 정보 제공 준비 중</Text>
-              </View>
-              <View style={styles.mapPlaceholder}>
-                <View style={styles.mapGrid} />
-                <View style={styles.mapPin}>
-                  <Ionicons name="location" size={28} color="#6596F4" />
+                <Ionicons name="location-outline" size={20} color="#426EC1" />
+                <View style={styles.locationInfo}>
+                  <Text style={styles.locationTitle}>심부름 위치</Text>
+                  <Text style={styles.locationText}>
+                    {item.location || "등록된 장소가 없어요."}
+                  </Text>
                 </View>
-                <Text style={styles.mapCaption}>위치 정보 제공 준비 중</Text>
               </View>
               {role ? (
                 <View style={styles.workflowActions}>
@@ -379,32 +377,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   locationTitle: { color: "#25272A", fontSize: 14, fontWeight: "700" },
-  locationUnavailable: { color: "#93979E", fontSize: 12 },
-  mapPlaceholder: {
-    minHeight: 112,
-    borderRadius: 24,
-    backgroundColor: "#E9ECEE",
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  mapGrid: {
-    ...StyleSheet.absoluteFillObject,
-    opacity: 0.45,
-    backgroundColor: "#E9ECEE",
-    borderColor: "#D6DADD",
-    borderWidth: 1,
-  },
-  mapPin: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-    elevation: 2,
-  },
-  mapCaption: { color: "#8A9098", fontSize: 12, marginTop: 5 },
+  locationInfo: { flex: 1, gap: 4 },
+  locationText: { color: "#555B65", fontSize: 14 },
   centerState: { flex: 1, minHeight: 260, justifyContent: "center", alignItems: "center", gap: 10 },
   stateTitle: { color: "#292D33", fontSize: 17, fontWeight: "700" },
   stateText: { color: "#858B94", fontSize: 14, textAlign: "center" },

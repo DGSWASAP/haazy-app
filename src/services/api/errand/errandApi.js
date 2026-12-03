@@ -1,6 +1,11 @@
 import { Platform } from "react-native";
 import { validateDraftImage } from "../ai/postDraftApi";
 import { apiUrl, getValidAccessToken, request } from "../api";
+import { appendPhoto } from "../photoFormData";
+
+const LOCATION_MARKER = "\u2063";
+const LOCATION_HEADER = /^\u2063장소: ([^\r\n]{1,255})\n\n/;
+
 export async function listErrands(
   { keyword, categoryId, page = 0, size = 20 } = {},
   token,
@@ -34,7 +39,16 @@ export function normalizeErrand(item) {
     item.price < 0
   )
     throw new Error("심부름 정보가 올바르지 않습니다.");
-  return { ...item, id: String(item.id) };
+  const normalized = { ...item, id: String(item.id) };
+  if (typeof item.content !== "string") return normalized;
+  const match = LOCATION_HEADER.exec(item.content);
+  if (match) {
+    normalized.location = match[1];
+    normalized.content = item.content.slice(match[0].length);
+  } else if (item.content.startsWith(LOCATION_MARKER.repeat(2))) {
+    normalized.content = item.content.slice(1);
+  }
+  return normalized;
 }
 export function getErrandRole(item, currentUserId) {
   if (!Number.isSafeInteger(currentUserId) || currentUserId <= 0) return null;
@@ -63,7 +77,7 @@ function readPage(response, requestedPage) {
     number: response.number ?? requestedPage,
   };
 }
-function fields({ categoryId, title, content, price }) {
+function fields({ categoryId, title, content, price, location }) {
   if (!Number.isSafeInteger(categoryId) || categoryId < 0)
     throw new Error("유효한 카테고리를 선택해주세요.");
   if (typeof title !== "string" || !title.trim() || title.trim().length > 100)
@@ -72,7 +86,22 @@ function fields({ categoryId, title, content, price }) {
     throw new Error("보상은 0 이상의 유효한 정수로 입력해주세요.");
   if (content !== undefined && typeof content !== "string")
     throw new Error("상세 내용은 글자로 입력해주세요.");
-  return { categoryId, title: title.trim(), content, price };
+  if (
+    location !== undefined &&
+    (typeof location !== "string" || location.length > 255 || /[\r\n]/.test(location))
+  )
+    throw new Error("장소는 한 줄에 255자 이하로 입력해주세요.");
+  // shortcut: 장소는 기존 본문에 구분자를 붙여 저장하며, 서버에 장소 필드가 추가되면 전환한다.
+  const place = location?.trim();
+  let bodyContent = content;
+  if (place) bodyContent = `${LOCATION_MARKER}장소: ${place}\n\n${content ?? ""}`;
+  else if (content?.startsWith(LOCATION_MARKER)) bodyContent = LOCATION_MARKER + content;
+  return {
+    categoryId,
+    title: title.trim(),
+    price,
+    content: bodyContent,
+  };
 }
 export function createErrand(body, token) {
   return request("/api/errands", token, { method: "POST", body: fields(body) });
@@ -348,16 +377,11 @@ export async function getErrandPhotoSource(path, signal) {
   };
 }
 export async function uploadErrandPhoto(errandId, image, { requestId } = {}, token) {
-  const type = validateErrandPhoto(image);
+  validateErrandPhoto(image);
   const id = pathId(errandId);
   const body = new FormData();
   body.append("requestId", requestKey(requestId));
-  body.append(
-    "image",
-    Platform.OS === "web"
-      ? image.file
-      : { uri: image.uri, type, name: type === "image/png" ? "photo.png" : "photo.jpg" }
-  );
+  appendPhoto(body, image);
   return normalizePhoto(
     await request(`/api/errands/${id}/photos`, token, {
       method: "POST",

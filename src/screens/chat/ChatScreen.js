@@ -1,9 +1,10 @@
 import { SEMANTIC } from "../../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../components/BackIcon";
+import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../../components/LiquidGlassBackdrop";
 import { uuid } from "expo-modules-core";
 import { StatusBar } from "expo-status-bar";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   FlatList,
@@ -24,6 +25,11 @@ import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 const BLUE = "#4BA5FF";
 const OTHER_BUBBLE = "rgba(231, 231, 231, 0.70)";
 const MESSAGE_VIEWABILITY = { viewAreaCoveragePercentThreshold: 50 };
+const COMPOSER_RADIUS = 50;
+const COMPOSER_MIN_HEIGHT = 48;
+const COMPOSER_PADDING = { paddingTop: 7, paddingBottom: 10 };
+const INITIAL_COMPOSER_HEIGHT =
+  COMPOSER_MIN_HEIGHT + COMPOSER_PADDING.paddingTop + COMPOSER_PADDING.paddingBottom;
 
 // A running dev client may predate these native modules. Do not crash the whole
 // chat screen; a rebuilt client transparently switches these fallbacks to native.
@@ -136,6 +142,9 @@ export default function ChatScreen({
     Platform.OS === "android" && NativeBlurTargetView ? NativeBlurTargetView : View;
   const [input, setInput] = useState("");
   const [attachment, setAttachment] = useState(null);
+  const [composerHeight, setComposerHeight] = useState(INITIAL_COMPOSER_HEIGHT);
+  const rowLayouts = useRef(new Map());
+  const visibility = useRef({ offset: 0, covered: INITIAL_COMPOSER_HEIGHT, items: [] });
   const flatListRef = useRef(null);
   const sendPending = useRef(false);
   const attempt = useRef(null);
@@ -144,6 +153,43 @@ export default function ChatScreen({
   const sending = isSending || submitting;
   const newestFirst = [...messages].reverse();
   const latestReadMessage = newestFirst.find(message => message.from === "user" && message.isRead);
+
+  const reportVisibleMessages = useCallback(() => {
+    if (!onViewableItemsChanged) return;
+    const { offset, covered, items } = visibility.current;
+    // The inverted list's leading edge scrolls behind the composer.
+    const viewableItems = items.filter(({ item }) => {
+      const row = rowLayouts.current.get(item.id);
+      return row && row.y + row.height / 2 > offset + covered;
+    });
+    if (viewableItems.length) onViewableItemsChanged({ viewableItems });
+  }, [onViewableItemsChanged]);
+
+  const MessageCell = useCallback(
+    function MessageCell({ item, onLayout, onFocusCapture, style, children }) {
+      const id = item.id;
+      useEffect(
+        () => () => {
+          rowLayouts.current.delete(id);
+        },
+        [id]
+      );
+      return (
+        <View
+          style={style}
+          onFocusCapture={onFocusCapture}
+          onLayout={event => {
+            rowLayouts.current.set(id, event.nativeEvent.layout);
+            onLayout?.(event);
+            reportVisibleMessages();
+          }}
+        >
+          {children}
+        </View>
+      );
+    },
+    [reportVisibleMessages]
+  );
 
   async function pickPhoto() {
     if (!onSendMessage || !canSendPhoto || sending) return;
@@ -286,14 +332,23 @@ export default function ChatScreen({
           <FlatList
             ref={flatListRef}
             data={newestFirst}
-            onViewableItemsChanged={onViewableItemsChanged}
+            CellRendererComponent={onViewableItemsChanged ? MessageCell : undefined}
+            onViewableItemsChanged={({ viewableItems }) => {
+              visibility.current.items = viewableItems;
+              reportVisibleMessages();
+            }}
+            onScroll={({ nativeEvent }) => {
+              visibility.current.offset = nativeEvent.contentOffset.y;
+              reportVisibleMessages();
+            }}
+            scrollEventThrottle={32}
             viewabilityConfig={MESSAGE_VIEWABILITY}
             keyExtractor={item => item.id.toString()}
             renderItem={renderMessage}
             inverted
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.messageList}
+            contentContainerStyle={[styles.messageList, { paddingTop: composerHeight }]}
             ListEmptyComponent={
               isLoading ? <Text style={styles.loadingText}>메시지를 불러오는 중...</Text> : null
             }
@@ -350,12 +405,21 @@ export default function ChatScreen({
           </Pressable>
         )}
 
-        {!onSendMessage ? (
-          <Text style={{ padding: 12, textAlign: "center", color: "#64748B" }}>
-            {sendUnavailableReason}
-          </Text>
-        ) : null}
-        <View style={styles.composerWrap}>
+        <View
+          pointerEvents="box-none"
+          style={[styles.composerWrap, { bottom: insets.bottom }]}
+          onLayout={event => {
+            const height = event.nativeEvent.layout.height;
+            visibility.current.covered = height;
+            setComposerHeight(height);
+            reportVisibleMessages();
+          }}
+        >
+          {!onSendMessage ? (
+            <Text style={{ padding: 12, textAlign: "center", color: "#64748B" }}>
+              {sendUnavailableReason}
+            </Text>
+          ) : null}
           {!!sendError && (
             <View style={styles.sendFeedback}>
               <Text accessibilityRole="alert" style={[styles.errorText, styles.sendError]}>
@@ -373,15 +437,10 @@ export default function ChatScreen({
               </Pressable>
             </View>
           )}
-          <View style={styles.composer}>
-            <GlassBlur
-              intensity={72}
-              tint="light"
-              blurMethod="dimezisBlurView"
-              blurTarget={blurTarget}
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-            />
+          <View style={[styles.composer, !hasNativeLiquidGlass && styles.composerFallback]}>
+            {hasNativeLiquidGlass && (
+              <LiquidGlassBackdrop effect="clear" style={styles.composerGlass} />
+            )}
             <View pointerEvents="none" style={styles.composerRim} />
             {attachment && (
               <View style={styles.attachmentPreview}>
@@ -399,14 +458,14 @@ export default function ChatScreen({
             <TextInput
               editable={Boolean(onSendMessage) && !sending}
               accessibilityLabel="메시지 입력"
-              style={styles.input}
+              style={[styles.input, styles.composerForeground]}
               value={input}
               onChangeText={value => {
                 setInput(value);
                 setSendError("");
               }}
               placeholder={attachment ? "사진에 메시지 추가" : "메시지를 입력하세요"}
-              placeholderTextColor="#8F8F8F"
+              placeholderTextColor="#696969"
               multiline
               maxLength={CHAT_MESSAGE_LIMIT}
               textAlignVertical="center"
@@ -419,7 +478,12 @@ export default function ChatScreen({
               onPress={pickPhoto}
               style={styles.iconButton}
             >
-              <Ionicons name="add-circle-outline" size={28} color="#929292" />
+              <Ionicons
+                name="add-circle-outline"
+                size={28}
+                color="#66686B"
+                style={styles.composerForeground}
+              />
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -433,6 +497,7 @@ export default function ChatScreen({
                 name={sending ? "time-outline" : "send-outline"}
                 size={29}
                 color={(input.trim() || attachment) && !sending ? "#0088FF" : "#A9A9A9"}
+                style={styles.composerForeground}
               />
             </Pressable>
           </View>
@@ -519,27 +584,38 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   messageImage: { width: 190, height: 190, marginBottom: 7, borderRadius: 14, resizeMode: "cover" },
-  composerWrap: { paddingHorizontal: 11, paddingTop: 7, paddingBottom: 10 },
+  composerWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    paddingHorizontal: 11,
+    ...COMPOSER_PADDING,
+  },
   composer: {
-    minHeight: 48,
+    minHeight: COMPOSER_MIN_HEIGHT,
     maxHeight: 120,
-    overflow: "hidden",
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 50,
-    backgroundColor: "rgba(230,230,230,0.50)",
+    borderRadius: COMPOSER_RADIUS,
+  },
+  composerGlass: { borderRadius: COMPOSER_RADIUS, opacity: 0.15 },
+  composerFallback: {
+    overflow: "hidden",
     elevation: 3,
-    shadowColor: "#76808A",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
+    ...(Platform.OS === "ios"
+      ? { boxShadow: "0 3px 16px rgba(118, 128, 138, 0.1)" }
+      : {
+          shadowColor: "#76808A",
+          shadowOffset: { width: 0, height: 3 },
+          shadowOpacity: 0.1,
+          shadowRadius: 8,
+        }),
   },
   composerRim: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 50,
+    ...StyleSheet.absoluteFill,
+    borderRadius: COMPOSER_RADIUS,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.72)",
-    backgroundColor: "rgba(255,255,255,0.10)",
+    borderColor: "rgba(118, 128, 138, 0.36)",
   },
   attachmentPreview: { zIndex: 1, width: 38, height: 38, marginLeft: 8 },
   attachmentImage: { width: 38, height: 38, borderRadius: 9 },
@@ -561,6 +637,11 @@ const styles = StyleSheet.create({
     paddingLeft: 22,
     paddingRight: 3,
     paddingVertical: 10,
+  },
+  composerForeground: {
+    textShadowColor: "#FFFFFF",
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 3,
   },
   iconButton: { zIndex: 1, width: 39, height: 48, alignItems: "center", justifyContent: "center" },
   sendButton: {

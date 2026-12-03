@@ -28,7 +28,8 @@ async function mount(
   api = {},
   props = {},
   params = { conversationId: "15" },
-  platform = "ios"
+  platform = "ios",
+  glassSupported = false
 ) {
   const makeUuid = jest.fn(() => "83ced5c2-1136-4638-9e07-fc72d3efc89f");
   let focused = true,
@@ -61,14 +62,17 @@ async function mount(
             props.data.length
               ? props.data.map((item, index) =>
                   React.createElement(
-                    React.Fragment,
-                    { key: item.id },
+                    props.CellRendererComponent || React.Fragment,
+                    props.CellRendererComponent ? { key: item.id, item } : { key: item.id },
                     props.renderItem({ item, index })
                   )
                 )
               : props.ListEmptyComponent
           ),
-        StyleSheet: { create: styles => styles },
+        StyleSheet: {
+          create: styles => styles,
+          absoluteFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+        },
         Platform: { OS: platform, select: values => values[platform] || values.default },
         AppState: {
           currentState: "active",
@@ -81,7 +85,7 @@ async function mount(
       },
       "react-native-safe-area-context": {
         SafeAreaView: "SafeAreaView",
-        useSafeAreaInsets: () => ({ top: 24, bottom: 0 }),
+        useSafeAreaInsets: () => ({ top: 24, bottom: 34 }),
       },
       "expo-modules-core": { uuid: { v4: makeUuid } },
       "../../providers/CurrentUserProvider": {
@@ -107,9 +111,9 @@ async function mount(
         lookupChatMessages: async () => [],
         ...api,
       },
-      "../../components/LiquidGlass": {
-        default: ({ children }) => React.createElement("Glass", null, children),
-        __esModule: true,
+      "@callstack/liquid-glass": {
+        LiquidGlassView: "LiquidGlassView",
+        isLiquidGlassSupported: glassSupported,
       },
       "../../services/api/chat/chatRealtime": {
         watchChatRooms(options) {
@@ -164,12 +168,42 @@ async function mount(
 }
 
 async function showMessages(harness, ...ids) {
-  const list = harness.tree.root.findByType("FlatList").props;
-  const viewableItems = list.data
+  const list = harness.tree.root.findByType("FlatList");
+  const cells = list.findAllByType(list.props.CellRendererComponent);
+  const viewableItems = list.props.data
     .filter(item => ids.includes(item.id))
     .map(item => ({ item, isViewable: true }));
-  await act(async () => list.onViewableItemsChanged({ viewableItems }));
+  await act(async () => {
+    cells.forEach((cell, index) =>
+      cell.findAllByType("View")[0].props.onLayout({
+        nativeEvent: { layout: { y: 65 + 42 * index, height: 42 } },
+      })
+    );
+    list.props.onViewableItemsChanged({ viewableItems });
+  });
 }
+
+test("an incoming row behind the composer does not advance visibility until it scrolls clear", async () => {
+  const report = jest.fn();
+  const message = { id: "42", text: "읽을 메시지", from: "partner" };
+  const h = await mount(
+    "src/screens/chat/ChatScreen.js",
+    {},
+    { initialMessages: [message], onViewableItemsChanged: report }
+  );
+  try {
+    const list = h.tree.root.findByType("FlatList");
+    await act(async () => list.props.onScroll({ nativeEvent: { contentOffset: { y: 42 } } }));
+    await showMessages(h, "42");
+    expect(report).not.toHaveBeenCalled();
+    await act(async () => list.props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }));
+    expect(report).toHaveBeenCalledWith({
+      viewableItems: [{ item: message, isViewable: true }],
+    });
+  } finally {
+    await h.dispose();
+  }
+});
 
 test("chat_list_search_and_show_all_keep_server_data_and_open_selected_room", async () => {
   const rooms = [room(15), { ...room(16), name: "분실물 문의", lastMessage: "파란 우산" }];
@@ -560,26 +594,66 @@ test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_
   }
 });
 
-test.each(["ios", "android"])(
-  "keyboard avoidance contains the list and composer on %s",
-  async platform => {
+test.each([
+  ["ios", true, "padding"],
+  ["ios", false, "padding"],
+  ["android", true, "height"],
+  ["web", true, undefined],
+])(
+  "keyboard avoidance contains the composer and its correct backdrop on %s (glass support: %s)",
+  async (platform, glassSupported, behavior) => {
     const h = await mount(
       "src/screens/chat/ChatScreen.js",
       {},
       { errorMessage: "연결 오류" },
       {},
-      platform
+      platform,
+      glassSupported
     );
     try {
       const container = h.tree.root.findByType("KeyboardAvoidingView");
       expect(container.props.style.flex).toBe(1);
-      expect(container.props.behavior).toBe(platform === "ios" ? "padding" : "height");
+      expect(container.props.behavior).toBe(behavior);
       expect(container.props.keyboardVerticalOffset).toBe(24);
       const header = container.findByProps({ accessibilityLabel: "뒤로 가기" }).parent;
       expect(header.props.style).toMatchObject({ height: 72, paddingTop: 13 });
-      expect(container.findByType("FlatList").props.contentContainerStyle.paddingBottom).toBe(72);
+      const list = container.findByType("FlatList");
+      const listPadding = () => Object.assign({}, ...list.props.contentContainerStyle);
+      expect(list.props.inverted).toBe(true);
+      expect(listPadding()).toMatchObject({ paddingBottom: 72, paddingTop: 65 });
       expect(container.findByProps({ accessibilityRole: "alert" }).parent.props.style.top).toBe(74);
-      expect(container.findByProps({ accessibilityLabel: "메시지 입력" })).toBeDefined();
+      const composer = container.findByProps({ accessibilityLabel: "메시지 입력" }).parent;
+      const overlay = composer.parent;
+      expect(overlay.props.pointerEvents).toBe("box-none");
+      expect(Object.assign({}, ...overlay.props.style)).toMatchObject({
+        position: "absolute",
+        bottom: 34,
+      });
+      await act(async () => overlay.props.onLayout({ nativeEvent: { layout: { height: 105 } } }));
+      expect(listPadding().paddingTop).toBe(105);
+      const composerStyle = Object.assign({}, ...composer.props.style.filter(Boolean));
+      const nativeGlass = platform === "ios" && glassSupported;
+      expect(composerStyle.backgroundColor).toBeUndefined();
+      expect(composer.findAllByProps({ intensity: 72 })).toHaveLength(0);
+      const [rim] = composer
+        .findAllByType("View")
+        .filter(node => node.props.pointerEvents === "none");
+      expect(rim.props.style).toMatchObject({ position: "absolute", borderWidth: 1 });
+      expect(rim.props.style.backgroundColor).toBeUndefined();
+      if (nativeGlass) {
+        expect(composer.findByType("LiquidGlassView").props).toMatchObject({
+          effect: "clear",
+          pointerEvents: "none",
+          accessible: false,
+          style: expect.arrayContaining([expect.objectContaining({ opacity: 0.15 })]),
+        });
+      } else {
+        expect(composer.findAllByType("LiquidGlassView")).toHaveLength(0);
+      }
+      if (platform === "ios") {
+        expect(composerStyle.shadowOpacity).toBeUndefined();
+        if (!nativeGlass) expect(composerStyle.boxShadow).toEqual(expect.any(String));
+      }
     } finally {
       await h.dispose();
     }

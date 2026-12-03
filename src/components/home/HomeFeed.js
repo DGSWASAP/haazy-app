@@ -8,12 +8,17 @@ import { getLostStatusLabel } from "../../constants/lostFound";
 import { SEMANTIC } from "../../constants/theme/color";
 import useHomePreviews from "../../hooks/useHomePreviews";
 import { ROUTES } from "../../routes/routes";
+import { IMAGES } from "../../constants/images";
+import { getErrandPhotos } from "../../services/api/errand/errandApi";
+import { ErrandPhoto } from "../errand/ErrandPhoto";
+import LostPhoto from "../lostFound/LostPhoto";
 import ComingSoonScreen from "../ComingSoonScreen";
 import PostCard from "../community/PostCard";
 import ErrandCarousel from "./ErrandCarousel";
 import HomeHighlights from "./HomeHighlights";
 import { HomeToggle, PreviewCard, PreviewState, SectionHeading } from "./HomeUI";
 import styles, { HOME_HEADER_HEIGHT } from "./styles";
+import useErrandStatusHint from "./useErrandStatusHint";
 
 const HOME_MODES = [
   { value: "home", label: "홈", icon: "home-outline" },
@@ -62,9 +67,10 @@ export default function HomeFeed({
         "COMPLETION_PENDING",
         "CANCELLATION_PENDING",
         "UNDER_REVIEW",
-      ].includes(item.status) && matches(item.title, item.content)
+      ].includes(item.status) && matches(item.title, item.content, item.location)
   );
   const errands = activeErrands.filter(item => item.status === "MATCHING");
+  const statusHint = useErrandStatusHint(mode === "home" && !searching && activeErrands.length > 0);
   const lost = previews.lost.items.filter(
     item =>
       item.type === "LOST" &&
@@ -84,7 +90,7 @@ export default function HomeFeed({
         <PreviewState
           {...previews.errands}
           empty={
-            errands.length === 0
+            activeErrands.length === 0
               ? keyword
                 ? "검색된 심부름이 없어요."
                 : "새로운 심부름을 기다리고 있어요."
@@ -92,20 +98,42 @@ export default function HomeFeed({
           }
           onRetry={previews.refresh}
         />
-        <SectionHeading title="모집중인 심부름" onAll={() => router.navigate(ROUTES.ERRANDS)} />
-        {activeErrands.slice(0, 3).map(item => (
-          <PreviewCard
-            key={item.id}
-            title={item.title}
-            subtitle={`${item.price.toLocaleString("ko-KR")}P`}
-            status={getErrandStatusLabel(item.status)}
-            matched={item.status !== "MATCHING"}
-            onPress={() => openErrand(item.id)}
-          />
-        ))}
+        <SectionHeading
+          title="모집중인 심부름"
+          onAll={() =>
+            router.navigate({ pathname: ROUTES.LOST_FOUND, params: { board: "errand" } })
+          }
+        />
+        {activeErrands.slice(0, 3).map((item, index) => {
+          const [photo] = getErrandPhotos(item);
+          return (
+            <PreviewCard
+              key={item.id}
+              title={item.title}
+              subtitle={`${item.price.toLocaleString("ko-KR")}P`}
+              status={getErrandStatusLabel(item.status)}
+              matched={item.status !== "MATCHING"}
+              statusHint={index === 0 ? statusHint.visible : undefined}
+              thumbnail={
+                photo && (
+                  <ErrandPhoto
+                    photo={photo}
+                    fallbackSource={IMAGES.LOGO}
+                    style={styles.previewImage}
+                    accessibilityLabel=""
+                  />
+                )
+              }
+              onPress={() => openErrand(item.id)}
+            />
+          );
+        })}
       </View>
       <View style={styles.section}>
-        <SectionHeading title="현재 찾는 분실물" onAll={() => router.navigate(ROUTES.LOST_FOUND)} />
+        <SectionHeading
+          title="현재 찾는 분실물"
+          onAll={() => router.navigate({ pathname: ROUTES.LOST_FOUND, params: { board: "lost" } })}
+        />
         <PreviewState
           {...previews.lost}
           empty={
@@ -117,16 +145,29 @@ export default function HomeFeed({
           }
           onRetry={previews.refresh}
         />
-        {lost.slice(0, 3).map(item => (
-          <PreviewCard
-            key={item.id}
-            title={item.title}
-            subtitle={[item.location, getLostStatusLabel(item)].filter(Boolean).join(" · ")}
-            onPress={() =>
-              router.push({ pathname: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id } })
-            }
-          />
-        ))}
+        {lost.slice(0, 3).map(item => {
+          const photo = item.photos?.[0];
+          return (
+            <PreviewCard
+              key={item.id}
+              title={item.title}
+              subtitle={[item.location, getLostStatusLabel(item)].filter(Boolean).join(" · ")}
+              thumbnail={
+                photo && (
+                  <LostPhoto
+                    key={photo.id}
+                    itemId={item.id}
+                    photo={photo}
+                    thumbnailStyle={styles.previewImage}
+                  />
+                )
+              }
+              onPress={() =>
+                router.push({ pathname: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id } })
+              }
+            />
+          );
+        })}
       </View>
       <View style={styles.community}>
         <View style={styles.communityHeading}>
@@ -162,7 +203,7 @@ export default function HomeFeed({
   );
 
   return (
-    <View style={styles.root}>
+    <View style={styles.root} {...statusHint.touchHandlers}>
       <View
         pointerEvents="box-none"
         style={styles.headerOverlay}
@@ -279,6 +320,8 @@ export default function HomeFeed({
           refreshing={Boolean(loading || previews.errands.loading || previews.lost.loading)}
           progressViewOffset={headerHeight}
           onRefresh={refresh}
+          onScroll={statusHint.reset}
+          scrollEventThrottle={100}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.content, { paddingTop: headerHeight }]}
