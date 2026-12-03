@@ -9,7 +9,7 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
-async function mount(postType = "COMMUNITY", extraProps = {}) {
+async function mount(postType = "COMMUNITY", extraProps = {}, platform = "ios") {
   let focused = true,
     listener,
     identity = 1;
@@ -19,42 +19,47 @@ async function mount(postType = "COMMUNITY", extraProps = {}) {
   }));
   const generate = jest.fn(async () => ({ title: "AI 제목", content: "AI 내용" }));
   const apply = jest.fn();
-  const load = createLoader({
-    "react-native": {
-      ...Object.fromEntries(
-        ["Image", "View", "Text", "Modal", "ScrollView", "ActivityIndicator", "Pressable"].map(
-          x => [x, x]
-        )
-      ),
-      StyleSheet: { create: x => x },
-    },
-    "expo-image-picker": { launchImageLibraryAsync: pick },
-    "@expo/vector-icons": { Ionicons: "Ionicons" },
-    "expo-router": {
-      useFocusEffect: callback =>
-        React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
-    },
-    "../services/session": {
-      getSession: async () =>
-        identity ? { identityRevision: identity, accessToken: "fixture-token" } : null,
-      subscribeSession: callback => {
-        listener = callback;
-        return () => {};
+  const revokeObjectURL = jest.fn();
+  const load = createLoader(
+    {
+      "react-native": {
+        ...Object.fromEntries(
+          ["Image", "View", "Text", "Modal", "ScrollView", "ActivityIndicator", "Pressable"].map(
+            x => [x, x]
+          )
+        ),
+        StyleSheet: { create: x => x },
+        Platform: { OS: platform },
       },
-      withCurrentSession: async (expected, callback) => {
-        if (!identity || expected !== identity)
-          throw Object.assign(new Error("계정 변경"), { status: 401 });
-        return callback();
+      "expo-image-picker": { launchImageLibraryAsync: pick },
+      "@expo/vector-icons": { Ionicons: "Ionicons" },
+      "expo-router": {
+        useFocusEffect: callback =>
+          React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
+      },
+      "../services/session": {
+        getSession: async () =>
+          identity ? { identityRevision: identity, accessToken: "fixture-token" } : null,
+        subscribeSession: callback => {
+          listener = callback;
+          return () => {};
+        },
+        withCurrentSession: async (expected, callback) => {
+          if (!identity || expected !== identity)
+            throw Object.assign(new Error("계정 변경"), { status: 401 });
+          return callback();
+        },
+      },
+      "../services/api/ai/postDraftApi": {
+        generatePostDraft: generate,
+        validateDraftImage: image => {
+          if (image.mimeType !== "image/png") throw new Error("사진 형식 오류");
+        },
+        draftErrorMessage: e => (e.status === 401 ? "다시 로그인해주세요." : e.message),
       },
     },
-    "../services/api/ai/postDraftApi": {
-      generatePostDraft: generate,
-      validateDraftImage: image => {
-        if (image.mimeType !== "image/png") throw new Error("사진 형식 오류");
-      },
-      draftErrorMessage: e => (e.status === 401 ? "다시 로그인해주세요." : e.message),
-    },
-  });
+    { URL: { revokeObjectURL } }
+  );
   const Component = load("src/components/PhotoPostDraft.js").default;
   let props = { title: "기존 제목", content: "기존 내용", postType, onApply: apply, ...extraProps },
     tree;
@@ -70,6 +75,7 @@ async function mount(postType = "COMMUNITY", extraProps = {}) {
     pick,
     generate,
     apply,
+    revokeObjectURL,
     render,
     button: label =>
       tree.root.findAllByType("Pressable").find(x => x.props.accessibilityLabel === label),
@@ -247,7 +253,38 @@ test("cancelled selection and failed generation preserve existing editor text", 
     await h.dispose();
   }
 });
-test.each(["edit", "type", "blur", "account", "unmount"])(
+
+test("web previews release replaced, rejected and abandoned object URLs", async () => {
+  const h = await mount("LOST", {}, "web");
+  const result = (uri, mimeType = "image/png") => ({
+    canceled: false,
+    assets: [{ uri, mimeType, fileSize: 100 }],
+  });
+  const late = deferred();
+  h.pick
+    .mockResolvedValueOnce(result("blob:first"))
+    .mockResolvedValueOnce(result("blob:invalid", "image/gif"))
+    .mockResolvedValueOnce(result("blob:second"))
+    .mockReturnValueOnce(late.promise);
+  try {
+    await h.press(select);
+    await h.press("AI 초안 사진 변경");
+    expect(h.revokeObjectURL.mock.calls).toEqual([["blob:invalid"]]);
+    await h.press("AI 초안 사진 변경");
+    expect(h.revokeObjectURL).toHaveBeenLastCalledWith("blob:first");
+    await act(async () => {
+      h.button("AI 초안 사진 변경").props.onPress();
+    });
+    await h.focus(false);
+    await act(async () => late.resolve(result("blob:late")));
+    expect(h.revokeObjectURL).toHaveBeenLastCalledWith("blob:late");
+  } finally {
+    late.resolve(result("blob:late"));
+    await h.dispose();
+  }
+  expect(h.revokeObjectURL).toHaveBeenLastCalledWith("blob:second");
+});
+test.each(["edit", "type", "blur", "account", "cancel", "unmount"])(
   "late AI response cannot apply after %s",
   async action => {
     const h = await mount(),
@@ -268,6 +305,7 @@ test.each(["edit", "type", "blur", "account", "unmount"])(
       if (action === "type") await h.render({ postType: "FOUND" });
       if (action === "blur") await h.focus(false);
       if (action === "account") await h.session(2);
+      if (action === "cancel") await h.press("초안 생성 취소");
       if (action === "unmount") await h.dispose();
       expect(signal.aborted).toBe(true);
       await act(async () => {
