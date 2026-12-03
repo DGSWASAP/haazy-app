@@ -5,7 +5,9 @@ const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 test("home switches community modes, searches, and opens existing detail routes", async () => {
+  jest.useFakeTimers();
   const push = jest.fn();
+  const navigate = jest.fn();
   const onOpen = jest.fn();
   const onCompose = jest.fn();
   const onLoadMore = jest.fn();
@@ -25,7 +27,13 @@ test("home switches community modes, searches, and opens existing detail routes"
   const previews = {
     errands: {
       items: [
-        { id: "1", title: "책 가져다주세요", status: "MATCHING", price: 1000 },
+        {
+          id: "1",
+          title: "책 가져다주세요",
+          status: "MATCHING",
+          price: 1000,
+          photos: [{ id: "11", url: "/api/errands/1/photos/11" }],
+        },
         { id: "2", title: "완료된 심부름", status: "COMPLETED", price: 2000 },
         { id: "5", title: "진행중인 심부름", status: "IN_PROGRESS", price: 3000 },
       ],
@@ -40,6 +48,7 @@ test("home switches community modes, searches, and opens existing detail routes"
           type: "LOST",
           status: "SEARCHING",
           location: "도서관",
+          photos: [{ id: "31", url: "/lost/items/3/photos/31" }],
         },
         { id: "4", title: "찾은 지갑", type: "LOST", status: "COMPLETED" },
       ],
@@ -48,7 +57,13 @@ test("home switches community modes, searches, and opens existing detail routes"
     },
     refresh: jest.fn(),
   };
-  const load = createLoader({
+  const mocks = {
+    "expo-image-picker": {},
+    "@services/requestId": {},
+    "@services/api/errand/errandApi": {
+      getErrandPhotoSource: async url => ({ uri: `https://fixture.invalid${url}` }),
+    },
+    "../../services/api/lostFound/lostFoundApi": { getLostPhoto: async () => "image bytes" },
     "react-native": {
       View: "View",
       Text: "Text",
@@ -57,7 +72,9 @@ test("home switches community modes, searches, and opens existing detail routes"
       ScrollView: "ScrollView",
       TextInput: "TextInput",
       ActivityIndicator: "ActivityIndicator",
+      AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
       Platform: { OS: "ios" },
+      useColorScheme: () => "light",
       StyleSheet: {
         create: value => value,
         absoluteFill: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
@@ -78,12 +95,15 @@ test("home switches community modes, searches, and opens existing detail routes"
           setValue(value) {
             this.value = value;
           }
+          interpolate() {
+            return this.value;
+          }
         },
         add: (offset, shift) => ({ offset, shift }),
         multiply: (offset, scale) => ({ offset, scale }),
         timing,
       },
-      Easing: { bezier: jest.fn() },
+      Easing: { bezier: jest.fn(), back: jest.fn(), in: jest.fn(), out: jest.fn() },
       FlatList: props =>
         React.createElement(
           "FlatList",
@@ -93,7 +113,10 @@ test("home switches community modes, searches, and opens existing detail routes"
           props.ListFooterComponent
         ),
     },
-    "expo-router": { useRouter: () => ({ push }) },
+    "expo-router": {
+      useRouter: () => ({ push, navigate }),
+      useFocusEffect: callback => React.useEffect(callback, [callback]),
+    },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "@callstack/liquid-glass": {
       LiquidGlassView: "LiquidGlassView",
@@ -104,6 +127,14 @@ test("home switches community modes, searches, and opens existing detail routes"
     "./ErrandCarousel": { __esModule: true, default: "ErrandCarousel" },
     "./HomeHighlights": { __esModule: true, default: "HomeHighlights" },
     "../community/PostCard": { __esModule: true, default: "PostCard" },
+  };
+  const load = createLoader(mocks, {
+    FileReader: class {
+      readAsDataURL() {
+        this.result = "data:image/jpeg;base64,dGVzdA==";
+        this.onload();
+      }
+    },
   });
   const HomeFeed = load("src/components/home/HomeFeed.js").default;
   const posts = [{ id: "10", title: "도서관 이야기", body: "안녕하세요", name: "친구" }];
@@ -139,6 +170,26 @@ test("home switches community modes, searches, and opens existing detail routes"
     const home = root.findByProps({ accessibilityLabel: "홈" });
     expect(root.findAllByType("LiquidGlassView")).toHaveLength(1);
     expect(timing).not.toHaveBeenCalled();
+    const hints = () =>
+      root.findAllByProps({
+        accessibilityLabel: "초록색 점은 모집 중, 노란색 점은 거래 협의 중이에요.",
+      });
+    expect(hints()).toHaveLength(1);
+    const touchSurface = root.findAllByType("View").find(view => view.props.onTouchStartCapture);
+    await act(async () => jest.advanceTimersByTime(9999));
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(true);
+    await act(async () => jest.advanceTimersByTime(1));
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(false);
+    expect(timing.mock.calls.at(-1)[1]).toMatchObject({ toValue: 1, duration: 200 });
+    await act(async () => touchSurface.props.onTouchStartCapture());
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(true);
+    expect(timing.mock.calls.at(-1)[1]).toMatchObject({ toValue: 0.5, duration: 200 });
+    await act(async () => jest.advanceTimersByTime(10000));
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(true);
+    await act(async () => touchSurface.props.onTouchEndCapture({ nativeEvent: { touches: [] } }));
+    await act(async () => jest.advanceTimersByTime(10000));
+    expect(hints()[0].props.accessibilityElementsHidden).toBe(false);
+    timing.mockClear();
     await act(async () => matching.props.onPress());
     expect(matching.props.accessibilityState.selected).toBe(true);
     expect(root.findAllByType("RandomMatchIcon").some(icon => icon.props.width === 27)).toBe(true);
@@ -162,6 +213,16 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(root.findByType("FlatList").props.data).toEqual([]);
     expect(root.findByType("FlatList").props.onEndReached).toBeUndefined();
     expect(root.findByType("ErrandCarousel").props.items.map(item => item.id)).toEqual(["1"]);
+    const thumbnail = label => root.findByProps({ accessibilityLabel: label }).findByType("Image");
+    expect(thumbnail("책 가져다주세요, 1,000P, 모집중").props.source.uri).toBe(
+      "https://fixture.invalid/api/errands/1/photos/11"
+    );
+    const lostCard = () => thumbnail("지갑 찾아주세요, 도서관 · 찾는 중");
+    expect(lostCard().props.source.uri).toBe("data:image/jpeg;base64,dGVzdA==");
+    const fallback = thumbnail("진행중인 심부름, 3,000P, 진행중").props.source;
+    expect(fallback).toContain("logo.png");
+    await act(async () => lostCard().props.onError());
+    expect(lostCard().props.source).toBe(fallback);
     expect(
       root.findAllByProps({ accessibilityLabel: "진행중인 심부름, 3,000P, 진행중" })
     ).toHaveLength(1);
@@ -171,6 +232,16 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(root.findAllByProps({ accessibilityLabel: "완료된 심부름, 2,000P, 완료" })).toHaveLength(
       0
     );
+    for (const [label, board] of [
+      ["모집중인 심부름 전체보기", "errand"],
+      ["현재 찾는 분실물 전체보기", "lost"],
+    ]) {
+      await act(async () => root.findByProps({ accessibilityLabel: label }).props.onPress());
+      expect(navigate).toHaveBeenLastCalledWith({
+        pathname: "/features/(tabs)/lost-found",
+        params: { board },
+      });
+    }
     await act(async () =>
       root.findByProps({ accessibilityLabel: "책 가져다주세요, 1,000P, 모집중" }).props.onPress()
     );
@@ -203,6 +274,10 @@ test("home switches community modes, searches, and opens existing detail routes"
       paddingTop: 140,
     });
     await act(async () =>
+      root.findByProps({ accessibilityLabel: "홈 검색어" }).props.onChangeText("진행중인")
+    );
+    expect(root.findAllByProps({ children: "검색된 심부름이 없어요." })).toHaveLength(0);
+    await act(async () =>
       root.findByProps({ accessibilityLabel: "홈 검색어" }).props.onChangeText("없는 글")
     );
     expect(root.findByType("FlatList").props.data).toEqual([]);
@@ -214,5 +289,6 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(onLoadMore).toHaveBeenCalledTimes(2);
   } finally {
     if (tree) await act(async () => tree.unmount());
+    jest.useRealTimers();
   }
 });

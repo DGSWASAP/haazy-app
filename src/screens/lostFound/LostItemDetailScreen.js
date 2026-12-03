@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
@@ -125,15 +126,17 @@ export default function LostItemDetailScreen() {
     ]);
   };
   const own = item?.authorId === profile.id;
+  const itemType = item?.type === "FOUND" ? "습득물" : "분실물";
+  const closed = ["COMPLETED", "CLOSED"].includes(item?.status);
   return (
     <View style={styles.screen}>
       <SubPageHeader
         palette={palette}
-        title="분실물·습득물"
+        title={item ? `${itemType} 상세` : "게시글 상세"}
         onBack={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOST_FOUND))}
       />
       <ScrollView contentContainerStyle={styles.content}>
-        {loading ? <ActivityIndicator /> : null}
+        {loading ? <ActivityIndicator accessibilityLabel="게시글 불러오는 중" /> : null}
         {error ? (
           <Text accessibilityRole="alert" style={styles.error}>
             {error}
@@ -143,76 +146,109 @@ export default function LostItemDetailScreen() {
         {item ? (
           <>
             <View style={styles.card}>
-              <Text style={styles.note}>
-                {item.type === "LOST" ? "분실물" : "습득물"} · {getLostStatusLabel(item)}
-              </Text>
+              <View style={styles.row}>
+                <Text style={[styles.badge, styles.typeBadge]}>{itemType}</Text>
+                <Text style={[styles.badge, closed ? styles.typeBadge : styles.activeBadge]}>
+                  {getLostStatusLabel(item)}
+                </Text>
+              </View>
               <Text accessibilityRole="header" style={styles.heading}>
                 {item.title}
               </Text>
-              <Text style={styles.note}>{own ? profile.nickname : "작성자 정보 준비 중"}</Text>
-              <Text style={styles.text}>{item.content || "설명 정보 미제공"}</Text>
-              <Text style={styles.label}>장소</Text>
-              <Text style={styles.text}>{item.location || "장소 정보 미제공"}</Text>
-              <Text style={styles.label}>날짜·시간</Text>
-              <Text style={styles.text}>
-                {item.occurredDate || "날짜 정보 미제공"}
-                {item.occurredTime ? ` ${item.occurredTime}` : ""}
-              </Text>
+              {own && profile.nickname ? <Text style={styles.note}>{profile.nickname}</Text> : null}
+              <View style={styles.details}>
+                <View style={styles.detailRow}>
+                  <Ionicons
+                    name="location-outline"
+                    size={20}
+                    color={palette.textSecondary}
+                    accessible={false}
+                  />
+                  <View style={styles.detailText}>
+                    <Text style={styles.note}>장소</Text>
+                    <Text style={styles.detailValue}>{item.location || "장소 정보 미제공"}</Text>
+                  </View>
+                </View>
+                <View style={styles.detailRow}>
+                  <Ionicons
+                    name="calendar-outline"
+                    size={20}
+                    color={palette.textSecondary}
+                    accessible={false}
+                  />
+                  <View style={styles.detailText}>
+                    <Text style={styles.note}>발생 날짜·시간</Text>
+                    <Text style={styles.detailValue}>
+                      {item.occurredDate || "날짜 정보 미제공"}
+                      {item.occurredTime ? ` ${item.occurredTime.slice(0, 5)}` : ""}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+              {item.content ? <Text style={styles.description}>{item.content}</Text> : null}
               {item.characteristics ? (
-                <>
+                <View style={styles.detailText}>
                   <Text style={styles.label}>특징</Text>
-                  <Text style={styles.text}>{item.characteristics}</Text>
-                </>
+                  <Text style={styles.description}>{item.characteristics}</Text>
+                </View>
               ) : null}
               {item.completedAt ? (
                 <Text style={styles.note}>
                   완료 일시 {new Date(item.completedAt).toLocaleString("ko-KR")}
                 </Text>
               ) : null}
-              <LostItemPhotos
-                key={`${profile.id}:${item.id}`}
-                item={item}
-                editable={own}
-                busy={deleting || changing}
-                onUpload={(asset, requestId) =>
-                  mutate(async signal => {
-                    const photo = await uploadLostPhoto(
-                      item.id,
-                      asset,
-                      requestId,
-                      token.current,
-                      signal
-                    );
-                    return {
-                      ...item,
-                      photos: [
-                        ...(item.photos ?? []).filter(existing => existing.id !== photo.id),
-                        photo,
-                      ],
-                    };
-                  })
-                }
-                onDelete={photoId =>
-                  mutate(async signal => {
-                    await deleteLostPhoto(item.id, photoId, token.current, signal);
-                    return {
-                      ...item,
-                      photos: (item.photos ?? []).filter(photo => photo.id !== photoId),
-                    };
-                  })
-                }
-              />
             </View>
+            {own || item.photos?.length ? (
+              <View style={styles.card}>
+                <LostItemPhotos
+                  key={`${profile.id}:${item.id}`}
+                  item={item}
+                  editable={own}
+                  busy={deleting || changing}
+                  onUpload={(asset, requestId) =>
+                    mutate(async signal => {
+                      const photo = await uploadLostPhoto(
+                        item.id,
+                        asset,
+                        requestId,
+                        token.current,
+                        signal
+                      );
+                      return {
+                        ...item,
+                        photos: [
+                          ...(item.photos ?? []).filter(existing => existing.id !== photo.id),
+                          photo,
+                        ],
+                      };
+                    })
+                  }
+                  onDelete={photoId =>
+                    mutate(async signal => {
+                      await deleteLostPhoto(item.id, photoId, token.current, signal);
+                      return {
+                        ...item,
+                        photos: (item.photos ?? []).filter(photo => photo.id !== photoId),
+                      };
+                    })
+                  }
+                />
+              </View>
+            ) : null}
             {own ? (
-              <>
-                <PrimaryButton
-                  title="게시글 수정"
+              <View style={styles.card}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="게시글 수정"
                   disabled={deleting || changing}
                   onPress={() =>
                     router.push({ pathname: ROUTES.LOST_FOUND_WRITE, params: { id: item.id } })
                   }
-                />
-                {!["COMPLETED", "CLOSED"].includes(item.status) ? (
+                  style={styles.secondaryAction}
+                >
+                  <Text style={styles.detailValue}>게시글 수정</Text>
+                </Pressable>
+                {!closed ? (
                   <PrimaryButton
                     title={item.type === "LOST" ? "찾았어요" : "반환 완료"}
                     disabled={deleting || changing}
@@ -220,7 +256,7 @@ export default function LostItemDetailScreen() {
                   />
                 ) : null}
                 {confirmComplete ? (
-                  <View style={styles.card}>
+                  <View style={styles.details}>
                     <Text style={styles.text}>
                       이 게시글을 {item.type === "LOST" ? "찾았어요" : "반환 완료"} 상태로
                       완료할까요?
@@ -252,7 +288,7 @@ export default function LostItemDetailScreen() {
                 >
                   <Text style={styles.error}>{deleting ? "삭제 중..." : "게시글 삭제"}</Text>
                 </Pressable>
-              </>
+              </View>
             ) : (
               <OpenChatButton key={item.id} kind="LOST_ITEM" targetId={item.id} />
             )}

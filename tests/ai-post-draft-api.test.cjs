@@ -88,7 +88,7 @@ test("malformed AI output and documented service errors remain failures", async 
   }
 });
 
-test("native multipart uses an Expo File, and AI timeout does not change other endpoints", async () => {
+test("native multipart passes a readable Expo file, with a separate AI timeout", async () => {
   const bodies = [],
     waits = [],
     calls = [];
@@ -97,9 +97,19 @@ test("native multipart uses an Expo File, and AI timeout does not change other e
       bodies.push({ key, value });
     }
   }
-  const native = { OS: "ios" };
+  const photoBytes = Uint8Array.of(255, 216, 255);
+  class PickerFile {
+    constructor(uri) {
+      this.uri = uri;
+      this.name = "photo.jpg";
+      this.type = "image/jpeg";
+    }
+    async bytes() {
+      return photoBytes;
+    }
+  }
   const load = createLoader(
-    { "react-native": { Platform: native } },
+    { "react-native": { Platform: { OS: "ios" } }, "expo-file-system": { File: PickerFile } },
     {
       FormData: NativeFormData,
       process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://fixture.invalid" } },
@@ -109,6 +119,11 @@ test("native multipart uses an Expo File, and AI timeout does not change other e
       },
       fetch: async (url, options) => {
         calls.push(options);
+        if (options.body instanceof NativeFormData) {
+          const part = bodies.at(-1).value;
+          assert.equal(typeof part.bytes, "function", "Expo fetch needs a readable file part");
+          assert.deepEqual(await part.bytes(), photoBytes);
+        }
         return { ok: true, status: 200, text: async () => JSON.stringify(good) };
       },
     }

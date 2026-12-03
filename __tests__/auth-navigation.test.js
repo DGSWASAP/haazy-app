@@ -42,7 +42,7 @@ test("the shared features navigator survives logout until the login route can mo
   }
 });
 
-test("errand detail and editor stay reachable through Expo Router tabs", () => {
+test("errand and lost item detail and editor stay reachable through Expo Router tabs", () => {
   const Tabs = { Screen: "Screen" };
   const load = createLoader({
     "expo-router": { Tabs },
@@ -52,7 +52,7 @@ test("errand detail and editor stay reachable through Expo Router tabs", () => {
   const MainTabs = load("app/features/(tabs)/_layout.js").default;
   const screens = MainTabs().props.children.props.children;
 
-  for (const name of ["errands-write", "errand-detail"]) {
+  for (const name of ["errands-write", "errand-detail", "lost-found/write", "lost-found/detail"]) {
     const screen = screens.find(child => child.props.name === name);
     expect(screen).toBeDefined();
     expect(screen.props.options?.href).not.toBeNull();
@@ -60,11 +60,18 @@ test("errand detail and editor stay reachable through Expo Router tabs", () => {
   }
 });
 
-describe.each([
-  "app/features/(tabs)/_layout.js",
-  "app/features/mypage/_layout.js",
-  "app/features/lost-found/_layout.js",
-])("private navigator %s", file => {
+const privateLayouts = ["app/features/(tabs)/_layout.js", "app/features/mypage/_layout.js"];
+
+test("the previous errands URL opens the combined list on the errands board", () => {
+  const load = createLoader({ "expo-router": { Redirect: "Redirect" } });
+  const ErrandsRedirect = load("app/features/errands.js").default;
+  expect(ErrandsRedirect().props.href).toEqual({
+    pathname: "/features/(tabs)/lost-found",
+    params: { board: "errand" },
+  });
+});
+
+describe.each(privateLayouts)("private navigator %s", file => {
   test.each(["authenticated", "restoring", "anonymous", "background-after-logout"])(
     "protects its content while %s",
     async scenario => {

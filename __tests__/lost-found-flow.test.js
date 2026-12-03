@@ -46,9 +46,14 @@ async function mount(
     replace: jest.fn(),
     navigate: jest.fn(),
     back: jest.fn(),
-    canGoBack: () => true,
+    canGoBack: jest.fn(() => true),
+    setParams: updates => {
+      params = { ...params, ...updates };
+      tree.update(React.createElement(Screen));
+    },
   };
   const alerts = jest.fn();
+  const loadLocation = jest.fn();
   const load = createLoader(
     {
       "../../components/chat/OpenChatButton": { default: "OpenChatButton", __esModule: true },
@@ -57,7 +62,10 @@ async function mount(
         getPendingResultAsync: native.recover ?? (async () => null),
       },
       ...(native.storage ? { "@react-native-async-storage/async-storage": native.storage } : {}),
-      "expo-modules-core": { uuid: { v4: () => "11111111-1111-4111-8111-111111111111" } },
+      "expo-modules-core": {
+        uuid: { v4: () => "11111111-1111-4111-8111-111111111111" },
+        requireOptionalNativeModule: () => (native.locationUnavailable ? null : {}),
+      },
       "../services/session": { subscribeSession: () => () => {} },
       "react-native": {
         ...Object.fromEntries(
@@ -65,12 +73,14 @@ async function mount(
             "View",
             "Text",
             "TextInput",
+            "Modal",
             "Pressable",
             "ScrollView",
             "KeyboardAvoidingView",
             "TouchableOpacity",
             "ActivityIndicator",
             "Image",
+            "RefreshControl",
           ].map(type => [type, type])
         ),
         FlatList: props =>
@@ -86,6 +96,8 @@ async function mount(
           ),
         StyleSheet: { create: styles => styles },
         Platform: { OS: native.platform ?? "ios", select: values => values.ios || values.default },
+        TurboModuleRegistry: { get: () => (native.pickerAvailable === false ? null : {}) },
+        UIManager: { hasViewManagerConfig: () => native.pickerAvailable !== false },
         useColorScheme: () => scheme,
         useWindowDimensions: () => ({ width: 390, height: 844 }),
         Dimensions: { get: () => ({ width: 390, height: 844 }) },
@@ -93,6 +105,27 @@ async function mount(
       },
       "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
+      "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+      get "expo-location"() {
+        loadLocation();
+        if (native.locationUnavailable) throw new Error("Cannot find native module 'ExpoLocation'");
+        return native.location ?? {};
+      },
+      ...(native.picker
+        ? {
+            "@react-native-community/datetimepicker": native.picker,
+            "../../components/DateTimeField": {
+              __esModule: true,
+              default: props =>
+                React.createElement(load("src/components/DateTimeField.native.js").default, props),
+            },
+          }
+        : {}),
+      "@services/requestId": { createRequestId: () => "request-1" },
+      "../../services/api/errand/errandApi": {
+        listErrands: async () => ({ content: [], totalPages: 0 }),
+        getErrandPhotos: () => [],
+      },
       "@expo/vector-icons/Ionicons": { default: "Ionicons", __esModule: true },
       "expo-router": {
         useRouter: () => router,
@@ -113,6 +146,7 @@ async function mount(
       "../../services/session": { getAccessToken: async () => "token-a" },
     },
     {
+      window: { alert: alerts },
       FileReader: class {
         readAsDataURL() {
           this.result = "data:image/jpeg;base64,dGVzdA==";
@@ -130,6 +164,7 @@ async function mount(
     tree,
     router,
     alerts,
+    loadLocation,
     async params(value) {
       params = value;
       await act(async () => tree.update(React.createElement(Screen)));
@@ -144,38 +179,66 @@ async function mount(
   };
 }
 const field = (h, label) =>
-  h.tree.root.findAllByType("TextInput").find(node => node.props.accessibilityLabel === label);
+  h.tree.root.findAllByType("TextInput").find(node => node.props.accessibilityLabel === label) ??
+  h.tree.root.findAllByType("input").find(node => node.props["aria-label"] === label);
 const button = (h, label) =>
   h.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel === label);
 const ids = h => h.tree.root.findByType("FlatList").props.data.map(item => item.id);
 const texts = h => h.tree.root.findAllByType("Text").map(node => node.props.children);
 
-test("lost_list_filters_real_types_and_routes_with_only_the_item_id", async () => {
+test("lost_board_tab_includes_lost_and_found_items_and_routes_with_only_the_item_id", async () => {
   const h = await mount("src/screens/lostFound/LostFoundScreen.js", {
     listLostItems: async () => [lostItem(15), lostItem(16, { type: "FOUND", status: "KEEPING" })],
   });
   try {
+    const { background } = createLoader()("src/constants/theme/color.js").SEMANTIC;
+    expect(h.tree.root.findAllByType("View")[0].props.style.backgroundColor).toBe(background);
+    expect(h.tree.root.findByType("LinearGradient").props.colors).toEqual([
+      `${background}00`,
+      background,
+    ]);
     expect(ids(h)).toEqual(["15", "16"]);
-    await act(async () => button(h, "습득물").props.onPress());
-    expect(ids(h)).toEqual(["16"]);
-    await act(async () => button(h, "물건 16 게시글 보기").props.onPress());
+    await act(async () => button(h, "분실물").props.onPress());
+    expect(ids(h)).toEqual(["15", "16"]);
+    await act(async () => button(h, "물건 16, 습득물, 주인 찾는 중").props.onPress());
     expect(h.router.push).toHaveBeenCalledWith({
       pathname: "/features/lost-found/detail",
       params: { id: "16" },
     });
-    await act(async () => button(h, "분실물·습득물 등록").props.onPress());
-    expect(h.router.push).toHaveBeenCalledWith("/features/lost-found/write");
   } finally {
     await h.dispose();
   }
 });
 
-test.each(["LOST", "FOUND"])(
-  "lost_editor_uses_real_category_and_saves_required_fields_once (%s)",
-  async type => {
+const createCases = [
+  ["LOST", "ios", true],
+  ["FOUND", "android", true],
+  ["LOST", "ios", false],
+  ["FOUND", "android", false],
+  ["LOST", "web", false],
+];
+test.each(createCases)(
+  "lost_editor_saves_required_fields_once_and_returns_after_confirmation (%s, %s, native picker: %s)",
+  async (type, platform, pickerAvailable) => {
     const response = pending(),
       createLostItem = jest.fn(() => response.promise);
-    const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", { createLostItem });
+    const open = jest.fn();
+    const picker =
+      platform === "web"
+        ? undefined
+        : {
+            __esModule: true,
+            default: "NativeDateTimePicker",
+            DateTimePickerAndroid: { open, dismiss: jest.fn() },
+          };
+    const h = await mount(
+      "app/features/(tabs)/lost-found/write.js",
+      { createLostItem },
+      {},
+      "light",
+      undefined,
+      { platform, picker, pickerAvailable, locationUnavailable: platform !== "web" && !pickerAvailable }
+    );
     try {
       await act(async () => {
         if (type === "FOUND") button(h, "습득물").props.onPress();
@@ -183,9 +246,37 @@ test.each(["LOST", "FOUND"])(
         field(h, "제목").props.onChangeText("이어폰");
         field(h, "설명").props.onChangeText("흰색 이어폰입니다.");
         field(h, "장소").props.onChangeText("본관 3층");
-        field(h, "날짜").props.onChangeText("2026-11-07");
-        field(h, "시간").props.onChangeText("15:30");
       });
+      if (platform === "web") {
+        await act(async () => {
+          field(h, "날짜").props.onChange({ target: { value: "2026-11-07" } });
+          field(h, "시간").props.onChange({ target: { value: "15:30" } });
+        });
+      } else if (!pickerAvailable) {
+        await act(async () => button(h, "현재 위치 선택").props.onPress());
+        expect(texts(h)).toContain("현재 위치를 확인하지 못했어요. 장소를 직접 입력해주세요.");
+        expect(h.loadLocation).not.toHaveBeenCalled();
+        await act(async () => {
+          field(h, "날짜").props.onChangeText("2026-11-07");
+          field(h, "시간").props.onChangeText("15:30");
+        });
+        expect(open).not.toHaveBeenCalled();
+      } else {
+        const selection = new Date(2026, 10, 7, 15, 30);
+        for (const label of ["날짜", "시간"]) {
+          await act(async () => button(h, `${label} 선택`).props.onPress());
+          if (platform === "android") {
+            await act(async () => open.mock.calls.at(-1)[0].onValueChange({}, selection));
+          } else {
+            const input = h.tree.root.findByType("NativeDateTimePicker");
+            await act(async () => input.props.onValueChange({}, selection));
+            const confirm = h.tree.root
+              .findAllByType("Text")
+              .find(node => node.props.children === "확인");
+            await act(async () => confirm.parent.props.onPress());
+          }
+        }
+      }
       const save = button(h, "게시글 저장");
       let saving;
       await act(async () => {
@@ -206,21 +297,70 @@ test.each(["LOST", "FOUND"])(
         },
         "token-a",
       ]);
-      expect(h.router.replace).not.toHaveBeenCalled();
+      expect(button(h, "뒤로 가기").props.disabled).toBe(true);
+      expect(h.router.back).not.toHaveBeenCalled();
       await act(async () => {
         response.resolve(lostItem(20, { type, categoryId: 12 }));
         await saving;
       });
-      expect(h.router.replace).toHaveBeenCalledWith({
-        pathname: "/features/lost-found/detail",
-        params: { id: "20" },
-      });
+      if (platform !== "web") {
+        expect(h.router.back).not.toHaveBeenCalled();
+        const [title, message, [confirm]] = h.alerts.mock.calls.at(-1);
+        expect([title, message, confirm.text]).toEqual([
+          "작성 완료",
+          "게시물이 등록되었습니다.",
+          "확인",
+        ]);
+        await act(async () => confirm.onPress());
+      } else {
+        expect(h.alerts).toHaveBeenCalledWith("작성 완료\n게시물이 등록되었습니다.");
+      }
+      expect(h.router.back).toHaveBeenCalledTimes(1);
+      expect(h.router.replace).not.toHaveBeenCalled();
+      await h.focus(false);
+      await h.focus(true);
+      expect(field(h, "제목").props.value).toBe("");
     } finally {
       response.resolve(lostItem(20));
       await h.dispose();
     }
   }
 );
+
+test("lost editor goes back to its source or to the list when opened directly", async () => {
+  const h = await mount("app/features/(tabs)/lost-found/write.js", {});
+  try {
+    await act(async () => button(h, "뒤로 가기").props.onPress());
+    expect(h.router.back).toHaveBeenCalledTimes(1);
+    h.router.canGoBack.mockReturnValue(false);
+    await act(async () => button(h, "뒤로 가기").props.onPress());
+    expect(h.router.replace).toHaveBeenCalledWith("/features/(tabs)/lost-found");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("saving an edit goes back to the existing detail and reloads the saved item on reopening", async () => {
+  let item = lostItem(15);
+  const updateLostItem = jest.fn(async () => (item = lostItem(15, { title: "서버의 제목" })));
+  const h = await mount(
+    "app/features/(tabs)/lost-found/write.js",
+    { getLostItem: async () => item, updateLostItem },
+    { id: "15" }
+  );
+  try {
+    await act(async () => field(h, "제목").props.onChangeText("바꾼 제목"));
+    await act(async () => button(h, "게시글 저장").props.onPress());
+    expect(h.router.back).toHaveBeenCalledTimes(1);
+    expect(h.router.replace).not.toHaveBeenCalled();
+    expect(h.alerts).not.toHaveBeenCalled();
+    await h.focus(false);
+    await h.focus(true);
+    expect(field(h, "제목").props.value).toBe("서버의 제목");
+  } finally {
+    await h.dispose();
+  }
+});
 
 test("failed_lost_save_preserves_draft_and_does_not_navigate", async () => {
   const h = await mount(
@@ -611,31 +751,6 @@ test("lost_list_ignores_a_result_after_blur_and_reloads_on_return", async () => 
   }
 });
 
-test.each(["light", "dark"])(
-  "lost list uses the %s palette for the page and cards",
-  async scheme => {
-    const h = await mount(
-      "src/screens/lostFound/LostFoundScreen.js",
-      { listLostItems: async () => [lostItem(15)] },
-      {},
-      scheme
-    );
-    try {
-      const { Colors } = createLoader()("src/constants/theme/color.js");
-      expect(h.tree.root.findAllByType("View")[0].props.style.backgroundColor).toBe(
-        Colors[scheme].background
-      );
-      const item = button(h, "물건 15 게시글 보기");
-      expect(item.props.style.backgroundColor).toBe(Colors[scheme].surfaceElevated);
-      expect(item.findByProps({ children: "물건 15" }).props.style.color).toBe(
-        Colors[scheme].textPrimary
-      );
-    } finally {
-      await h.dispose();
-    }
-  }
-);
-
 test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", async () => {
   const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", {}, {}, "dark");
   const flatten = value =>
@@ -652,7 +767,9 @@ test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", asy
   };
   try {
     const { Colors } = createLoader()("src/constants/theme/color.js");
-    const pageColor = flatten(h.tree.root.findAllByType("View")[0].props.style).backgroundColor;
+    const pageColor = flatten(
+      h.tree.root.findByType("KeyboardAvoidingView").props.style
+    ).backgroundColor;
     expect(pageColor).toBe(Colors.dark.background);
     const background = luminance(pageColor);
     for (const node of [
@@ -684,3 +801,92 @@ test("returning_to_the_same_editor_keeps_unsaved_draft_and_category", async () =
     await h.dispose();
   }
 });
+
+test("current location is selected explicitly, and a pending result cannot replace typed location", async () => {
+  const result = pending();
+  const coords = { latitude: 35.67, longitude: 128.44 };
+  const getCurrentPositionAsync = jest
+    .fn()
+    .mockResolvedValueOnce({ coords })
+    .mockReturnValueOnce(result.promise);
+  const h = await mount(
+    "src/screens/lostFound/LostItemEditorScreen.js",
+    {},
+    {},
+    "light",
+    undefined,
+    {
+      location: {
+        Accuracy: { Balanced: 3 },
+        requestForegroundPermissionsAsync: async () => ({ granted: true }),
+        getCurrentPositionAsync,
+        reverseGeocodeAsync: async () => [
+          { city: "대구", district: "달성군", street: "예시로", streetNumber: "1" },
+        ],
+      },
+    }
+  );
+  try {
+    expect(getCurrentPositionAsync).not.toHaveBeenCalled();
+    await act(async () => button(h, "현재 위치 선택").props.onPress());
+    expect(field(h, "장소").props.value).toBe("대구 달성군 예시로 1");
+    let locating;
+    await act(async () => {
+      locating = button(h, "현재 위치 선택").props.onPress();
+    });
+    expect(button(h, "게시글 저장").props.disabled).toBe(true);
+    await act(async () => field(h, "장소").props.onChangeText("본관 2층"));
+    expect(button(h, "게시글 저장").props.disabled).toBe(false);
+    await act(async () => {
+      result.resolve({ coords });
+      await locating;
+    });
+    expect(field(h, "장소").props.value).toBe("본관 2층");
+  } finally {
+    result.resolve({ coords });
+    await h.dispose();
+  }
+});
+
+test.each([
+  ["date", "날짜", "2026-12-02"],
+  ["time", "시간", "07:05"],
+])(
+  "native picker stores the selected local %s in the API format",
+  async (mode, label, expected) => {
+    const open = jest.fn(),
+      onChange = jest.fn();
+    const load = createLoader({
+      "@react-native-community/datetimepicker": {
+        DateTimePickerAndroid: { open, dismiss: jest.fn() },
+      },
+      "expo-router": { useFocusEffect: callback => React.useEffect(callback, [callback]) },
+      "react-native": {
+        View: "View",
+        Text: "Text",
+        Pressable: "Pressable",
+        Platform: { OS: "android" },
+        TurboModuleRegistry: { get: () => ({}) },
+        StyleSheet: { create: styles => styles },
+      },
+    });
+    const Picker = load("src/components/DateTimeField.native.js").default;
+    const { Colors } = load("src/constants/theme/color.js");
+    let tree;
+    try {
+      await act(async () => {
+        tree = create(
+          React.createElement(Picker, { mode, label, value: "", onChange, palette: Colors.light })
+        );
+      });
+      await act(async () => tree.root.findByType("Pressable").props.onPress());
+      const options = open.mock.calls[0][0];
+      expect(options.mode).toBe(mode);
+      expect(onChange).not.toHaveBeenCalled();
+      await act(async () => options.onValueChange({}, new Date(2026, 11, 2, 7, 5)));
+      expect(onChange).toHaveBeenCalledWith(expected);
+    } finally {
+      if (tree) await act(async () => tree.unmount());
+    }
+  }
+);

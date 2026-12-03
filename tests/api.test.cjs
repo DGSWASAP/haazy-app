@@ -574,3 +574,36 @@ test("like_count_rejects_unknown_or_invalid_totals_instead_of_inventing_zero", a
     assert.equal((await service.getLikeCount(1)).count, count);
   }
 });
+
+test("errand location survives the existing content contract and can be changed", async () => {
+  const h = harness();
+  const api = h.load("src/services/api/errand/errandApi.js");
+  await h.load("src/services/session.js").saveSession({ accessToken: "fixture-token" });
+  h.setReply(200, 15);
+  await api.createErrand({ ...errand, location: "  본관 앞  " });
+  const saved = JSON.parse(h.calls.at(-1).options.body);
+  assert.deepEqual(saved, { ...errand, content: "\u2063장소: 본관 앞\n\ncontent" });
+  h.setReply(200, { id: 15, ...saved });
+  const loaded = await api.getErrand("15");
+  assert.equal(loaded.location, "본관 앞");
+  assert.equal(loaded.content, errand.content);
+  h.setReply(204, null);
+  await api.updateErrand("15", { ...loaded, location: "" });
+  assert.deepEqual(JSON.parse(h.calls.at(-1).options.body), errand);
+  assert.equal(api.normalizeErrand({ id: 1, ...errand }).content, errand.content);
+});
+
+test("errand descriptions that resemble a location header stay intact", async () => {
+  const h = harness();
+  const api = h.load("src/services/api/errand/errandApi.js");
+  await h.load("src/services/session.js").saveSession({ accessToken: "fixture-token" });
+  for (const content of ["장소: 본관 앞\n\n만날 곳을 알려주세요.", "\u2063장소: 본관 앞\n\n설명"]) {
+    h.setReply(200, 15);
+    await api.createErrand({ ...errand, content });
+    const saved = JSON.parse(h.calls.at(-1).options.body);
+    h.setReply(200, { id: 15, ...saved });
+    const loaded = await api.getErrand("15");
+    assert.equal(loaded.content, content);
+    assert.equal(loaded.location, undefined);
+  }
+});

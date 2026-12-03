@@ -24,7 +24,7 @@ export const ROUTES = {
   ADMIN: "/features/mypage/admin",
   ERRAND_WRITE: "/features/(tabs)/errands-write",
   ERRAND_DETAIL: "/features/(tabs)/errand-detail",
-  ERRANDS: "/features/(tabs)/errands",
+  REGISTER: "/features/(tabs)/register",
   CHAT: "/features/(tabs)/chat",
   CHAT_ROOM: "/chat",
   CONVERSATION_INFO: "/info",
