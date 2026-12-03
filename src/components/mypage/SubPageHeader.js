@@ -9,6 +9,7 @@ import { ROUTES } from "../../routes/routes";
 export default function SubPageHeader({
   title,
   onBack,
+  backDisabled,
   rightAction,
   large = false,
   branded = false,
@@ -38,6 +39,7 @@ export default function SubPageHeader({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="뒤로 가기"
+        disabled={backDisabled}
         onPress={handleBack}
         hitSlop={branded ? undefined : { top: 12, bottom: 12, left: 12, right: 12 }}
         style={({ pressed }) => [
