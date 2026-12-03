@@ -190,10 +190,14 @@ const styles = StyleSheet.create({
   fallbackGlass: {
     backgroundColor: "rgba(255, 255, 255, 0.72)",
     borderColor: "rgba(255, 255, 255, 0.65)",
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.16,
-    shadowRadius: 16,
+    ...(Platform.OS === "ios"
+      ? { boxShadow: "0 6px 32px rgba(0, 0, 0, 0.16)" }
+      : {
+          shadowColor: "#000000",
+          shadowOffset: { width: 0, height: 6 },
+          shadowOpacity: 0.16,
+          shadowRadius: 16,
+        }),
     elevation: 8,
     ...(Platform.OS === "web"
       ? {
