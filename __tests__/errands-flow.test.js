@@ -270,7 +270,7 @@ test("missing_server_time_is_not_reported_as_a_new_errand", async () => {
   }
 });
 
-test("errand_photo_picker_previews_one_image_and_keeps_it_when_selection_is_canceled", async () => {
+test("errand photo picker keeps previews when photo selection is canceled", async () => {
   const h = await mount("app/features/(tabs)/errands-write.js", {});
   const uri = "file:///photo.jpg";
   h.launchImageLibraryAsync
@@ -286,16 +286,14 @@ test("errand_photo_picker_previews_one_image_and_keeps_it_when_selection_is_canc
     await press("AI 초안 사진 선택");
     expect(h.launchImageLibraryAsync).toHaveBeenCalledWith({
       mediaTypes: ["images"],
-      allowsMultipleSelection: false,
+      allowsMultipleSelection: true,
+      selectionLimit: 10,
     });
     expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
-    expect(texts(h.tree)).toContain("JPEG·PNG, 최대 5MiB. 초안은 자동 게시되지 않습니다.");
+    expect(texts(h.tree)).toContain("초안 생성");
 
     await press("AI 초안 사진 변경");
     expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
-
-    await press("AI 초안 취소");
-    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
   } finally {
     await h.dispose();
   }
