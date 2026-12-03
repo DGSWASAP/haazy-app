@@ -68,6 +68,7 @@ async function mount(
             "View",
             "Text",
             "TextInput",
+            "Modal",
             "Pressable",
             "ScrollView",
             "KeyboardAvoidingView",
@@ -99,6 +100,16 @@ async function mount(
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "expo-linear-gradient": { LinearGradient: "LinearGradient" },
       ...(native.location ? { "expo-location": native.location } : {}),
+      ...(native.picker
+        ? {
+            "@react-native-community/datetimepicker": native.picker,
+            "../../components/DateTimeField": {
+              __esModule: true,
+              default: props =>
+                React.createElement(load("src/components/DateTimeField.native.js").default, props),
+            },
+          }
+        : {}),
       "@services/requestId": { createRequestId: () => "request-1" },
       "../../services/api/errand/errandApi": {
         listErrands: async () => ({ content: [], totalPages: 0 }),
@@ -197,13 +208,22 @@ test.each(createCases)(
   async (type, platform) => {
     const response = pending(),
       createLostItem = jest.fn(() => response.promise);
+    const open = jest.fn();
+    const picker =
+      platform === "web"
+        ? undefined
+        : {
+            __esModule: true,
+            default: "NativeDateTimePicker",
+            DateTimePickerAndroid: { open, dismiss: jest.fn() },
+          };
     const h = await mount(
       "app/features/(tabs)/lost-found/write.js",
       { createLostItem },
       {},
       "light",
       undefined,
-      { platform }
+      { platform, picker }
     );
     try {
       await act(async () => {
@@ -212,11 +232,28 @@ test.each(createCases)(
         field(h, "제목").props.onChangeText("이어폰");
         field(h, "설명").props.onChangeText("흰색 이어폰입니다.");
         field(h, "장소").props.onChangeText("본관 3층");
-        expect(field(h, "날짜").props.type).toBe("date");
-        expect(field(h, "시간").props.type).toBe("time");
-        field(h, "날짜").props.onChange({ target: { value: "2026-11-07" } });
-        field(h, "시간").props.onChange({ target: { value: "15:30" } });
       });
+      if (platform === "web") {
+        await act(async () => {
+          field(h, "날짜").props.onChange({ target: { value: "2026-11-07" } });
+          field(h, "시간").props.onChange({ target: { value: "15:30" } });
+        });
+      } else {
+        const selection = new Date(2026, 10, 7, 15, 30);
+        for (const label of ["날짜", "시간"]) {
+          await act(async () => button(h, `${label} 선택`).props.onPress());
+          if (platform === "android") {
+            await act(async () => open.mock.calls.at(-1)[0].onValueChange({}, selection));
+          } else {
+            const input = h.tree.root.findByType("NativeDateTimePicker");
+            await act(async () => input.props.onValueChange({}, selection));
+            const confirm = h.tree.root
+              .findAllByType("Text")
+              .find(node => node.props.children === "확인");
+            await act(async () => confirm.parent.props.onPress());
+          }
+        }
+      }
       const save = button(h, "게시글 저장");
       let saving;
       await act(async () => {
@@ -774,7 +811,9 @@ test("current location is selected explicitly, and a pending result cannot repla
     await act(async () => {
       locating = button(h, "현재 위치 선택").props.onPress();
     });
+    expect(button(h, "게시글 저장").props.disabled).toBe(true);
     await act(async () => field(h, "장소").props.onChangeText("본관 2층"));
+    expect(button(h, "게시글 저장").props.disabled).toBe(false);
     await act(async () => {
       result.resolve({ coords });
       await locating;

@@ -44,6 +44,8 @@ function ErrandForm({ id, userId }) {
   const [description, setDescription] = useState("");
   const [point, setPoint] = useState("");
   const [location, setLocation] = useState("");
+  const [locating, setLocating] = useState(false);
+  const [draftRevision, setDraftRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const focusedView = useRef(null);
@@ -97,7 +99,8 @@ function ErrandForm({ id, userId }) {
 
   async function submit() {
     const view = focusedView.current;
-    if (!view || view.signal.aborted || pending.current || (editing && !editItem)) return;
+    if (!view || view.signal.aborted || pending.current || locating || (editing && !editItem))
+      return;
     if (!title.trim()) return Alert.alert("제목을 입력해 주세요.");
     if (!description.trim()) return Alert.alert("자세한 설명을 입력해 주세요.");
     if (!point.trim()) return Alert.alert("포인트를 입력해 주세요.");
@@ -118,7 +121,13 @@ function ErrandForm({ id, userId }) {
         if (!view.signal.aborted) back();
       } else {
         await createErrand(body, token);
-        if (!view.signal.aborted) showPostCreatedAlert(() => !view.signal.aborted && back());
+        if (view.signal.aborted) return;
+        setTitle("");
+        setDescription("");
+        setPoint("");
+        setLocation("");
+        setDraftRevision(previous => previous + 1);
+        showPostCreatedAlert(() => !view.signal.aborted && back());
       }
     } catch (error) {
       if (view.signal.aborted) return;
@@ -161,6 +170,7 @@ function ErrandForm({ id, userId }) {
       >
         {header}
         <ScrollView
+          key={draftRevision}
           style={form.scroll}
           contentContainerStyle={form.content}
           keyboardShouldPersistTaps="handled"
@@ -207,7 +217,14 @@ function ErrandForm({ id, userId }) {
               value={description}
             />
           </FormField>
-          <PostLocationField value={location} onChange={setLocation} disabled={busy} optional />
+          <PostLocationField
+            value={location}
+            onChange={setLocation}
+            locating={locating}
+            setLocating={setLocating}
+            disabled={busy}
+            optional
+          />
           <FormField label="가격">
             <TextInput
               allowFontScaling={false}
@@ -224,8 +241,8 @@ function ErrandForm({ id, userId }) {
           </FormField>
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
+            accessibilityState={{ disabled: busy || locating }}
+            disabled={busy || locating}
             onPress={submit}
             style={({ pressed }) => [form.submitButton, pressed && form.pressed]}
           >

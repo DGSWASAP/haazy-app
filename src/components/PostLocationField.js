@@ -9,13 +9,14 @@ import { PostFormField, postForm } from "./PostForm";
 export default function PostLocationField({
   value,
   onChange,
+  locating,
+  setLocating,
   disabled,
   optional,
   palette = Colors.light,
 }) {
   const pending = useRef(null);
   const isDisabled = useRef(disabled);
-  const [locating, setLocating] = useState(false);
   const [error, setError] = useState("");
 
   useFocusEffect(
@@ -24,7 +25,7 @@ export default function PostLocationField({
       return () => {
         pending.current = null;
       };
-    }, [])
+    }, [setLocating])
   );
   useLayoutEffect(() => {
     isDisabled.current = disabled;
