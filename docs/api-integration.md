@@ -73,6 +73,8 @@ AI API 설명은 `postType/context`를 multipart로 보낸다고 하지만 OpenA
 
 목록은 배열/페이지를 검증하고 `content`, `number`, `totalPages`를 보존한다. 작성·수정은 categoryId/title/content/price만 전송하며 requesterId를 보내지 않는다. JWT 사용자와 requesterId/performerId를 비교해 본인 역할을 표시한다. 상태를 모르면 모집 중으로 바꾸지 않는다.
 
+장소를 지정한 경우 본문 첫 줄에 보이지 않는 구분자와 장소를 함께 저장한다. 구분자가 없는 기존 `장소:` 문장은 본문 그대로 표시한다.
+
 신청·선정·보상 확보·완료 요청/확정·48시간 운영자 이관·취소/정산·사진·장소는 추가 계약 대기다. 기존 작성 categoryId 1은 메타데이터 확인이 필요하다. 앱의 P 표시와 서버 문서의 원 단위도 일치시켜야 한다. [정산 정책](superpowers/specs/2026-11-07-errand-points-design.md)을 참고한다.
 
 ### 채팅
