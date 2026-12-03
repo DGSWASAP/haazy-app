@@ -25,28 +25,6 @@ export const postForm = StyleSheet.create({
   flex: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
   scroll: { backgroundColor: SEMANTIC.background },
-  header: {
-    alignItems: "center",
-    flexDirection: "row",
-    height: 52,
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-  },
-  backButton: {
-    alignItems: "center",
-    flexDirection: "row",
-    height: 44,
-    width: 76,
-  },
-  backText: { color: "#202124", fontSize: 15 },
-  headerTitle: {
-    color: "#111",
-    flex: 1,
-    fontSize: 18,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  headerBalance: { width: 76 },
   content: {
     flexGrow: 1,
     paddingTop: 22,
