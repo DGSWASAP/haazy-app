@@ -1,116 +1,391 @@
+import ErrandGridCard from "../../components/errand/ErrandGridCard";
+import BackIcon from "../../components/BackIcon";
+import { LinearGradient } from "expo-linear-gradient";
+import { boardLayout } from "../../constants/theme/boardLayout";
+import { SEMANTIC } from "../../constants/theme/color";
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { useFocusEffect, useRouter } from "expo-router";
-import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
-import { PrimaryButton } from "../../components/PrimaryButton";
-import { getLostStatusLabel, LOST_TYPES } from "../../constants/lostFound";
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { ROUTES } from "../../routes/routes";
+import { listErrands } from "../../services/api/errand/errandApi";
 import { listLostItems } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
-import { useLostTheme } from "./styles";
+
+const PAGE_SIZE = 20;
+
+function unpackPage(response) {
+  if (Array.isArray(response)) {
+    return { items: response, hasMore: false };
+  }
+  const items = Array.isArray(response?.content) ? response.content : [];
+  const page = Number(response?.number ?? response?.page ?? 0);
+  const pages = Number(response?.totalPages ?? 1);
+  return { items, hasMore: pages > page + 1 };
+}
 
 export default function LostFoundScreen() {
-  const { styles } = useLostTheme();
   const router = useRouter();
-  const [items, setItems] = useState([]),
-    [type, setType] = useState("ALL");
-  const [loading, setLoading] = useState(true),
-    [error, setError] = useState("");
+  const { board, q } = useLocalSearchParams();
+  const filter = board === "errand" || board === "lost" ? board : "all";
+  const query = typeof q === "string" ? q.trim() : "";
+  const [items, setItems] = useState([]);
+  const [searchInput, setSearchInput] = useState({ query, value: query });
+  const keyword = searchInput.query === query ? searchInput.value : query;
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [errandFailure, setErrandFailure] = useState(null);
+  const [lostFailure, setLostFailure] = useState(null);
   const pending = useRef(null);
-  const load = useCallback(async () => {
-    pending.current?.abort();
-    const controller = new AbortController();
-    pending.current = controller;
-    setLoading(true);
-    setError("");
-    try {
-      const token = await getAccessToken();
-      const data = await listLostItems(token, controller.signal);
-      if (!controller.signal.aborted) setItems(data);
-    } catch (error) {
-      if (!controller.signal.aborted) setError(error.message || "목록을 불러오지 못했습니다.");
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, []);
-  useFocusEffect(
-    useCallback(() => {
-      load();
-      return () => pending.current?.abort();
-    }, [load])
+  const failure = errandFailure ?? lostFailure;
+
+  if (searchInput.query !== query) setSearchInput({ query, value: query });
+
+  const loadItems = useCallback(
+    async (action = "refresh", nextPage = 0) => {
+      const append = action === "append";
+      const lostOnly = action === "lost";
+      if ((append || lostOnly) && pending.current) return;
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
+      if (append) setLoadingMore(true);
+      else {
+        setLoading(true);
+        setLoadingMore(false);
+        if (!lostOnly) {
+          setPage(0);
+          setHasMore(false);
+        }
+        setLostFailure(null);
+      }
+      if (!lostOnly) setErrandFailure(null);
+      try {
+        const token = await getAccessToken();
+        if (controller.signal.aborted) return;
+        const [errands, lost] = await Promise.allSettled([
+          filter === "lost" || lostOnly
+            ? Promise.resolve({ content: [], totalPages: 0 })
+            : listErrands(
+                { keyword: query.trim() || undefined, page: nextPage, size: PAGE_SIZE },
+                token,
+                controller.signal
+              ),
+          append || filter === "errand"
+            ? Promise.resolve([])
+            : listLostItems(token, controller.signal),
+        ]);
+        if (controller.signal.aborted) return;
+        const result =
+          !lostOnly && errands.status === "fulfilled" ? unpackPage(errands.value) : null;
+        const lostItems = lost.status === "fulfilled" ? lost.value : [];
+        const nextItems = [
+          ...(result?.items ?? []).map(item => ({ ...item, board: "errand" })),
+          ...lostItems
+            .filter(item =>
+              `${item.title} ${item.content || ""} ${item.location || ""}`
+                .toLocaleLowerCase()
+                .includes(query.toLocaleLowerCase())
+            )
+            .map(item => ({ ...item, board: "lost" })),
+        ];
+        setItems(current =>
+          [
+            ...new Map(
+              [
+                ...current.filter(
+                  item =>
+                    append ||
+                    (item.board === "errand"
+                      ? lostOnly || errands.status === "rejected"
+                      : lost.status === "rejected")
+                ),
+                ...nextItems,
+              ].map(item => [`${item.board}-${item.id}`, item])
+            ).values(),
+          ].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+        );
+        if (result) {
+          setHasMore(result.hasMore);
+          setPage(nextPage);
+        }
+        if (errands.status === "rejected")
+          setErrandFailure({ error: errands.reason, action, page: nextPage });
+        if (lost.status === "rejected") setLostFailure({ error: lost.reason, action: "lost" });
+      } catch (loadError) {
+        if (controller.signal.aborted) return;
+        if (lostOnly) setLostFailure({ error: loadError, action });
+        else setErrandFailure({ error: loadError, action, page: nextPage });
+      } finally {
+        if (pending.current === controller && !controller.signal.aborted) {
+          pending.current = null;
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    },
+    [query, filter]
   );
 
-  return (
-    <View style={styles.screen}>
-      <FlatList
-        data={items.filter(item => type === "ALL" || item.type === type)}
-        keyExtractor={item => item.id}
-        contentContainerStyle={styles.content}
-        refreshing={loading}
-        onRefresh={load}
-        ListHeaderComponent={
-          <View style={{ gap: 16 }}>
-            <Text accessibilityRole="header" style={styles.heading}>
-              분실물 찾기
-            </Text>
-            <PrimaryButton
-              title="분실물·습득물 등록"
-              onPress={() => router.push(ROUTES.LOST_FOUND_WRITE)}
-            />
-            <View style={styles.row}>
-              {[{ value: "ALL", label: "전체" }, ...LOST_TYPES].map(option => (
-                <Pressable
-                  key={option.value}
-                  accessibilityRole="tab"
-                  accessibilityLabel={option.label}
-                  accessibilityState={{ selected: type === option.value }}
-                  style={[styles.chip, type === option.value && styles.selected]}
-                  onPress={() => setType(option.value)}
-                >
-                  <Text style={styles.text}>{option.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-            {error ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="분실물 다시 불러오기"
-                onPress={load}
-              >
-                <Text accessibilityRole="alert" style={styles.error}>
-                  {error} 다시 시도
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        }
-        ListEmptyComponent={
-          loading ? (
-            <ActivityIndicator />
-          ) : error ? null : (
-            <Text style={styles.note}>등록된 게시글이 없습니다.</Text>
-          )
-        }
-        renderItem={({ item }) => (
+  useFocusEffect(
+    useCallback(() => {
+      setItems([]);
+      loadItems();
+      return () => {
+        pending.current?.abort();
+        pending.current = null;
+      };
+    }, [loadItems])
+  );
+
+  function search() {
+    const nextQuery = keyword.trim();
+    if (query === nextQuery) loadItems();
+    // Expo Router decodes local params even when they come from setParams.
+    else router.setParams({ q: nextQuery.replaceAll("%", "%25") });
+  }
+
+  function retry() {
+    if (failure.error?.status === 401) router.push(ROUTES.LOGIN);
+    else loadItems(failure.action, failure.page);
+  }
+
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.searchBox}>
+        <Ionicons name="search-outline" size={23} color="#66686B" />
+        <TextInput
+          accessibilityLabel="심부름 검색"
+          onChangeText={value => setSearchInput({ query, value })}
+          onSubmitEditing={search}
+          placeholder="검색"
+          placeholderTextColor="#66686B"
+          returnKeyType="search"
+          style={styles.searchInput}
+          value={keyword}
+        />
+        {keyword.length > 0 && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${item.title} 게시글 보기`}
-            style={styles.card}
-            onPress={() =>
-              router.push({ pathname: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id } })
-            }
+            accessibilityLabel="검색어 지우기"
+            onPress={() => {
+              setSearchInput({ query, value: "" });
+              if (!query) loadItems();
+              else router.setParams({ q: "" });
+            }}
+            style={styles.clearButton}
           >
-            <Text style={styles.note}>
-              {item.type === "LOST" ? "분실물" : "습득물"} · {getLostStatusLabel(item)}
-            </Text>
-            <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.text}>{item.location || "장소 정보 미제공"}</Text>
-            <Text style={styles.note}>
-              {item.occurredDate || "날짜 정보 미제공"}
-              {item.occurredTime ? ` ${item.occurredTime}` : ""}
-            </Text>
+            <Ionicons name="close-circle" size={19} color="#73777E" />
           </Pressable>
         )}
+      </View>
+      <View style={styles.toolbar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="뒤로 가기"
+          onPress={() => (router.canGoBack() ? router.back() : router.navigate(ROUTES.HOME))}
+          style={styles.backButton}
+        >
+          <BackIcon />
+        </Pressable>
+        <View accessibilityRole="tablist" style={styles.tabs}>
+          {[
+            { value: "all", label: "전체" },
+            { value: "errand", label: "심부름" },
+            { value: "lost", label: "분실물" },
+          ].map(({ value, label }) => (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: filter === value }}
+              accessibilityLabel={label}
+              onPress={() => router.setParams({ board: value })}
+              style={styles.tabTarget}
+            >
+              <View style={[styles.tab, filter === value && styles.selectedTab]}>
+                <Text style={[styles.tabText, filter === value && styles.selectedTabText]}>
+                  {label}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+
+  let listContent = null;
+  if (loading && items.length === 0) {
+    listContent = (
+      <View style={styles.stateBox}>
+        <ActivityIndicator color="#608EFF" />
+        <Text style={styles.stateText}>게시글을 불러오는 중이에요</Text>
+      </View>
+    );
+  } else if (failure && items.length === 0) {
+    listContent = (
+      <View style={styles.stateBox}>
+        <Text style={styles.stateTitle}>목록을 불러오지 못했어요</Text>
+        <Text style={styles.stateText}>{failure.error?.message}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="심부름 목록 다시 불러오기"
+          onPress={retry}
+          style={styles.retryButton}
+        >
+          <Text style={styles.retryText}>
+            {failure.error?.status === 401 ? "로그인하기" : "다시 시도"}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  } else if (items.length === 0) {
+    listContent = (
+      <View style={styles.stateBox}>
+        <Text style={styles.stateTitle}>
+          {query ? "검색 결과가 없어요" : "아직 등록된 게시글이 없어요"}
+        </Text>
+        <Text style={styles.stateText}>
+          {query ? "다른 검색어로 찾아보세요." : "새로운 글이 올라오면 여기에 보여요."}
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={boardLayout.root}>
+      {header}
+      <FlatList
+        contentContainerStyle={styles.listContent}
+        data={listContent ? [] : items}
+        numColumns={2}
+        columnWrapperStyle={styles.gridRow}
+        keyExtractor={item => `${item.board}-${item.id}`}
+        keyboardShouldPersistTaps="handled"
+        ListEmptyComponent={listContent}
+        ListFooterComponent={
+          loadingMore ? (
+            <ActivityIndicator style={styles.footerLoader} color="#608EFF" />
+          ) : failure && items.length > 0 ? (
+            <Pressable accessibilityRole="button" onPress={retry}>
+              <Text accessibilityRole="alert">
+                {failure.error?.status === 401
+                  ? "다시 로그인해주세요."
+                  : "일부 게시글을 불러오지 못했습니다. 다시 시도"}
+              </Text>
+            </Pressable>
+          ) : null
+        }
+        onEndReached={() => {
+          if (!loading && !loadingMore && !errandFailure && hasMore) loadItems("append", page + 1);
+        }}
+        onEndReachedThreshold={0.35}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading && items.length > 0}
+            onRefresh={() => loadItems()}
+            tintColor="#608EFF"
+          />
+        }
+        renderItem={({ item }) => (
+          <ErrandGridCard
+            item={item}
+            onPress={() =>
+              router.push({
+                pathname: item.board === "lost" ? ROUTES.LOST_FOUND_DETAIL : ROUTES.ERRAND_DETAIL,
+                params: { id: String(item.id) },
+              })
+            }
+          />
+        )}
+        showsVerticalScrollIndicator={false}
+      />
+      <LinearGradient
+        pointerEvents="none"
+        colors={[`${SEMANTIC.background}00`, SEMANTIC.background]}
+        style={styles.bottomFade}
       />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  header: { paddingTop: 12, paddingBottom: 6 },
+  searchBox: {
+    minHeight: 46,
+    marginHorizontal: 36,
+    paddingHorizontal: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 26,
+    backgroundColor: "#FFFFFF",
+    boxShadow: "inset 0 3px 10px rgba(0, 0, 0, 0.03)",
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 18,
+    paddingVertical: 10,
+    color: SEMANTIC.textPrimary,
+  },
+  clearButton: { minWidth: 32, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  toolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 8,
+    paddingHorizontal: 20,
+    gap: 16,
+  },
+  backButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 22,
+  },
+  tabs: { flexDirection: "row", gap: 12, alignItems: "center" },
+  tabTarget: { minHeight: 44, justifyContent: "center" },
+  tab: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: "#FFFFFF",
+    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.18)",
+  },
+  selectedTab: { backgroundColor: "#4675BE", boxShadow: "inset 0 2px 4px rgba(0, 0, 0, 0.08)" },
+  tabText: { fontSize: 14, color: "#242629" },
+  selectedTabText: { color: "#FFFFFF" },
+  listContent: { paddingHorizontal: 24, paddingTop: 4, paddingBottom: 96, flexGrow: 1 },
+  gridRow: { justifyContent: "space-between", marginBottom: 18 },
+  bottomFade: { position: "absolute", bottom: 0, left: 0, right: 0, height: 72 },
+  stateBox: {
+    flexGrow: 1,
+    minHeight: 280,
+    paddingHorizontal: 32,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stateTitle: { color: "#303641", fontSize: 16, fontWeight: "700", textAlign: "center" },
+  stateText: { color: "#9299A7", fontSize: 13, lineHeight: 20, textAlign: "center", marginTop: 8 },
+  retryButton: {
+    marginTop: 18,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    borderRadius: 20,
+    backgroundColor: "#EAF0FF",
+  },
+  retryText: { color: "#608EFF", fontWeight: "700", fontSize: 13 },
+  footerLoader: { marginVertical: 18 },
+});

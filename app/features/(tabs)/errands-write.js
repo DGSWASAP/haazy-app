@@ -1,5 +1,3 @@
-import { SEMANTIC } from "../../../src/constants/theme/color";
-import BackIcon from "../../../src/components/BackIcon";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -9,13 +7,19 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import PhotoPostDraft from "../../../src/components/PhotoPostDraft";
+import PostLocationField from "../../../src/components/PostLocationField";
+import {
+  PostFormField as FormField,
+  postForm as form,
+  showPostCreatedAlert,
+} from "../../../src/components/PostForm";
+import SubPageHeader from "../../../src/components/mypage/SubPageHeader";
 import { ROUTES } from "../../../src/routes/routes";
 import {
   createErrand,
@@ -26,15 +30,6 @@ import {
 import { getAccessToken } from "../../../src/services/session";
 
 const MAX_POINT = 100000;
-
-function FormField({ label, children }) {
-  return (
-    <View style={form.field}>
-      <Text style={form.label}>{label}</Text>
-      {children}
-    </View>
-  );
-}
 
 export default function ErrandsWrite() {
   const { id } = useLocalSearchParams();
@@ -48,6 +43,9 @@ function ErrandForm({ id, userId }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [point, setPoint] = useState("");
+  const [location, setLocation] = useState("");
+  const [locating, setLocating] = useState(false);
+  const [draftRevision, setDraftRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const focusedView = useRef(null);
@@ -76,6 +74,7 @@ function ErrandForm({ id, userId }) {
           setTitle(item.title);
           setDescription(item.content ?? "");
           setPoint(String(item.price));
+          setLocation(item.location ?? "");
           setEditItem(item);
         } catch (error) {
           if (!controller.signal.aborted)
@@ -90,7 +89,7 @@ function ErrandForm({ id, userId }) {
 
   function back() {
     if (router.canGoBack()) router.back();
-    else router.replace(ROUTES.ERRANDS);
+    else router.replace(ROUTES.LOST_FOUND);
   }
 
   function updatePoint(value) {
@@ -100,7 +99,8 @@ function ErrandForm({ id, userId }) {
 
   async function submit() {
     const view = focusedView.current;
-    if (!view || view.signal.aborted || pending.current || (editing && !editItem)) return;
+    if (!view || view.signal.aborted || pending.current || locating || (editing && !editItem))
+      return;
     if (!title.trim()) return Alert.alert("제목을 입력해 주세요.");
     if (!description.trim()) return Alert.alert("자세한 설명을 입력해 주세요.");
     if (!point.trim()) return Alert.alert("포인트를 입력해 주세요.");
@@ -112,6 +112,7 @@ function ErrandForm({ id, userId }) {
         title: title.trim(),
         content: description.trim(),
         price: Number(point),
+        ...(location.trim() ? { location: location.trim() } : {}),
       };
       const token = await getAccessToken();
       if (view.signal.aborted) return;
@@ -120,10 +121,13 @@ function ErrandForm({ id, userId }) {
         if (!view.signal.aborted) back();
       } else {
         await createErrand(body, token);
-        if (!view.signal.aborted)
-          Alert.alert("작성 완료", "게시물이 등록되었습니다.", [
-            { text: "확인", onPress: () => !view.signal.aborted && back() },
-          ]);
+        if (view.signal.aborted) return;
+        setTitle("");
+        setDescription("");
+        setPoint("");
+        setLocation("");
+        setDraftRevision(previous => previous + 1);
+        showPostCreatedAlert(() => !view.signal.aborted && back());
       }
     } catch (error) {
       if (view.signal.aborted) return;
@@ -136,20 +140,11 @@ function ErrandForm({ id, userId }) {
   }
 
   const header = (
-    <View style={form.header}>
-      <Pressable
-        accessibilityLabel="뒤로 가기"
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={back}
-        style={form.backButton}
-      >
-        <BackIcon />
-        <Text style={form.backText}>뒤로</Text>
-      </Pressable>
-      <Text style={form.headerTitle}>{editing ? "내 심부름 수정" : "내 심부름 올리기"}</Text>
-      <View style={form.headerBalance} />
-    </View>
+    <SubPageHeader
+      title={editing ? "내 심부름 수정" : "내 심부름 올리기"}
+      onBack={back}
+      backDisabled={busy}
+    />
   );
 
   if (editing && !editItem) {
@@ -175,6 +170,7 @@ function ErrandForm({ id, userId }) {
       >
         {header}
         <ScrollView
+          key={draftRevision}
           style={form.scroll}
           contentContainerStyle={form.content}
           keyboardShouldPersistTaps="handled"
@@ -188,10 +184,7 @@ function ErrandForm({ id, userId }) {
                 title={title}
                 content={description}
                 disabled={busy}
-                onApply={draft => {
-                  setTitle(draft.title);
-                  setDescription(draft.content);
-                }}
+                onFillBody={setDescription}
               />
             </View>
           ) : null}
@@ -224,6 +217,14 @@ function ErrandForm({ id, userId }) {
               value={description}
             />
           </FormField>
+          <PostLocationField
+            value={location}
+            onChange={setLocation}
+            locating={locating}
+            setLocating={setLocating}
+            disabled={busy}
+            optional
+          />
           <FormField label="가격">
             <TextInput
               allowFontScaling={false}
@@ -240,8 +241,8 @@ function ErrandForm({ id, userId }) {
           </FormField>
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
+            accessibilityState={{ disabled: busy || locating }}
+            disabled={busy || locating}
             onPress={submit}
             style={({ pressed }) => [form.submitButton, pressed && form.pressed]}
           >
@@ -254,73 +255,3 @@ function ErrandForm({ id, userId }) {
     </View>
   );
 }
-
-const form = StyleSheet.create({
-  flex: { flex: 1 },
-  safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
-  scroll: { backgroundColor: SEMANTIC.background },
-  header: {
-    alignItems: "center",
-    flexDirection: "row",
-    height: 52,
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-  },
-  backButton: {
-    alignItems: "center",
-    flexDirection: "row",
-    height: 44,
-    width: 76,
-  },
-  backText: { color: "#202124", fontSize: 15 },
-  headerTitle: {
-    color: "#111",
-    flex: 1,
-    fontSize: 18,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  headerBalance: { width: 76 },
-  content: { flexGrow: 1, paddingTop: 22, paddingBottom: 54, paddingHorizontal: 16 },
-  photoPicker: { marginHorizontal: 12 },
-  field: { marginBottom: 40 },
-  label: {
-    color: "#171717",
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 12,
-    marginHorizontal: 12,
-  },
-  input: {
-    backgroundColor: "#fafafa",
-    borderRadius: 24,
-    color: "#222",
-    elevation: 3,
-    fontSize: 20,
-    height: 62,
-    includeFontPadding: false,
-    paddingHorizontal: 24,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.14,
-    shadowRadius: 6,
-  },
-  descriptionInput: { height: 170, fontSize: 16, lineHeight: 21, paddingTop: 18 },
-  priceInput: { height: 58 },
-  submitButton: {
-    alignItems: "center",
-    backgroundColor: "#6699ff",
-    borderRadius: 28,
-    elevation: 4,
-    height: 56,
-    justifyContent: "center",
-    marginHorizontal: 48,
-    marginTop: 20,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.18,
-    shadowRadius: 4,
-  },
-  pressed: { opacity: 0.8 },
-  submitText: { color: "#fff", fontSize: 17, fontWeight: "700" },
-});

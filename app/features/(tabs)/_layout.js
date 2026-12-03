@@ -13,11 +13,16 @@ export default function MainTabs() {
       >
         <Tabs.Screen
           name="lost-found"
-          options={{ title: "분실물", tabBarAccessibilityLabel: "분실물 찾기" }}
+          options={{ title: "찾기", tabBarAccessibilityLabel: "심부름·분실물 찾기" }}
         />
-        <Tabs.Screen name="errands" options={{ title: "대신해요" }} />
+        <Tabs.Screen
+          name="register"
+          options={{ title: "등록", tabBarAccessibilityLabel: "심부름·분실물 등록" }}
+        />
         <Tabs.Screen name="errands-write" />
         <Tabs.Screen name="errand-detail" />
+        <Tabs.Screen name="lost-found/write" />
+        <Tabs.Screen name="lost-found/detail" />
         <Tabs.Screen name="chat" options={{ title: "채팅" }} />
         <Tabs.Screen name="home/Home" options={{ title: "홈" }} />
         <Tabs.Screen name="mypage" options={{ title: "마이페이지" }} />

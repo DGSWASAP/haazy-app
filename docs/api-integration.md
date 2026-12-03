@@ -73,6 +73,8 @@ AI API 설명은 `postType/context`를 multipart로 보낸다고 하지만 OpenA
 
 목록은 배열/페이지를 검증하고 `content`, `number`, `totalPages`를 보존한다. 작성·수정은 categoryId/title/content/price만 전송하며 requesterId를 보내지 않는다. JWT 사용자와 requesterId/performerId를 비교해 본인 역할을 표시한다. 상태를 모르면 모집 중으로 바꾸지 않는다.
 
+장소를 지정한 경우 본문 첫 줄에 보이지 않는 구분자와 장소를 함께 저장한다. 구분자가 없는 기존 `장소:` 문장은 본문 그대로 표시한다.
+
 신청·선정·보상 확보·완료 요청/확정·48시간 운영자 이관·취소/정산·사진·장소는 추가 계약 대기다. 기존 작성 categoryId 1은 메타데이터 확인이 필요하다. 앱의 P 표시와 서버 문서의 원 단위도 일치시켜야 한다. [정산 정책](superpowers/specs/2026-11-07-errand-points-design.md)을 참고한다.
 
 ### 채팅
@@ -91,7 +93,9 @@ AI API 설명은 `postType/context`를 multipart로 보낸다고 하지만 OpenA
 
 실제 라우트는 `src/routes/routes.js`를 기준으로 한다. 인증 화면은 `/features/auth/Login`, `/features/auth/EmailVerification`, `/features/auth/Signup`이다. 이메일이 바뀌거나 화면을 떠나면 늦은 인증 응답을 무시한다. 가입 인증 토큰은 메모리에만 보관하며 URL·영구 저장소에 넣지 않는다.
 
-기능 탭은 `/features/(tabs)/home/Home`, `/features/(tabs)/errands`, `/features/(tabs)/chat`, `/features/(tabs)/lost-found`, `/features/(tabs)/mypage`다. 심부름 상세는 ID로 열고, 채팅방은 `/chat`, 분실물 상세/작성은 `/features/lost-found/detail`, `/features/lost-found/write`다. 보호 화면은 본인 정보 복원·오류·재시도를 구분한다.
+기능 탭은 `/features/(tabs)/lost-found`(심부름·분실물 통합 목록), `/features/(tabs)/register`(등록 유형 선택), `/features/(tabs)/chat`, `/features/(tabs)/home/Home`, `/features/(tabs)/mypage` 순서다. 심부름 상세는 ID로 열고, 채팅방은 `/chat`, 분실물 상세/작성은 `/features/lost-found/detail`, `/features/lost-found/write`다. 보호 화면은 본인 정보 복원·오류·재시도를 구분한다.
+
+이전 심부름 목록 주소 `/features/errands`는 통합 목록의 심부름 필터로 연결된다.
 
 Google 로그인 버튼은 Android/iOS의 Google Sign-In SDK와 Web의 Google Identity Services를 사용한다. `googleLogin`에 공급자의 ID 토큰을 전달하고 기존 세션 저장과 프로필 확인을 거쳐 홈으로 이동한다. 설정과 실기기 확인 절차는 [Google 로그인 설정](google-login.md)에 정리했다. 서버 Google 로그인은 이미 연결된 `googleSubject`를 기준으로 처리한다. 이메일 가입만으로 자동 연결되지 않으며, 앱은 미연결 오류를 미가입 이메일로 안내하지 않는다. 네이티브 재시도에서는 SDK의 이전 선택 계정을 해제한 뒤 계정을 다시 선택한다. Google 연결은 설정의 `Google 계정 연결` 화면에서 현재 비밀번호와 같은 이메일의 Google 인증으로 진행한다. [연결 흐름과 검증](features/google-account-link.md)을 참고한다. Naver 관련 경로는 최신 명세에서 제거되어 앱 어댑터도 제공하지 않는다.
 
