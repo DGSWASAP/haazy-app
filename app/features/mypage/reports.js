@@ -83,7 +83,7 @@ function ReportHistory() {
             <Pressable
               key={item.id}
               accessibilityRole="button"
-              accessibilityLabel={`신고 ${item.id} 상세`}
+              testID={`report-${item.id}`}
               onPress={() => {
                 setData(null);
                 setSelected(item.id);

@@ -171,7 +171,7 @@ function InquiryContent() {
                 <Pressable
                   key={item.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`문의 ${item.id} 상세`}
+                  testID={`inquiry-${item.id}`}
                   onPress={() => {
                     setData(null);
                     setSelected(item.id);

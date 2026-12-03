@@ -52,13 +52,11 @@ test("report history can open a receipt and return to its list without rendering
     await act(async () => {
       tree = create(React.createElement(load("app/features/mypage/reports.js").default));
     });
-    await act(async () =>
-      tree.root.findByProps({ accessibilityLabel: "신고 7 상세" }).props.onPress()
-    );
+    await act(async () => tree.root.findByProps({ testID: "report-7" }).props.onPress());
     expect(JSON.stringify(tree.toJSON())).toContain("접수 번호");
     expect(JSON.stringify(tree.toJSON())).toContain("신고 사유");
     await act(async () => tree.root.findByProps({ title: "신고 목록" }).props.onPress());
-    expect(tree.root.findByProps({ accessibilityLabel: "신고 7 상세" })).toBeDefined();
+    expect(tree.root.findByProps({ testID: "report-7" })).toBeDefined();
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
