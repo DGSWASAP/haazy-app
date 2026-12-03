@@ -1,6 +1,9 @@
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
+const { validateNoticeDraft, NOTICE_LENGTH_ERROR } = createLoader({ "../api": {} })(
+  "src/services/api/settings/noticesApi.js"
+);
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const notice = {
   id: "7",
@@ -14,6 +17,8 @@ async function mount(grade = "BRONZE", request) {
   let focused = true;
   let records = [notice, { ...notice, id: "8", title: "다른 공지" }];
   const api = {
+    validateNoticeDraft,
+    NOTICE_LENGTH_ERROR,
     listNotices: jest.fn().mockImplementation(async () => ({ content: records, hasNext: false })),
     getNotice: jest.fn().mockResolvedValue(notice),
     createNotice: jest.fn().mockResolvedValue(notice),
@@ -93,6 +98,26 @@ test("members can open notice details and return to the list; admin actions are 
     expect(h.tree.root.findAllByProps({ title: "공지 삭제" })).toHaveLength(0);
     await h.press("공지 목록");
     expect(h.tree.root.findByProps({ testID: "notice-7" })).toBeDefined();
+  } finally {
+    await h.close();
+  }
+});
+
+test("the notice editor preserves pasted text and blocks only the trimmed length overflow", async () => {
+  const h = await mount("ADMIN");
+  const title = "가".repeat(100);
+  const content = "나".repeat(5000);
+  try {
+    await h.create();
+    await h.field("공지 제목", ` ${title} `);
+    await h.field("공지 본문", `${content}나`);
+    expect(h.action("공지 제목").props.maxLength).toBeUndefined();
+    expect(h.action("공지 본문").props.maxLength).toBeUndefined();
+    expect(h.tree.root.findByProps({ title: "공지 저장" }).props.disabled).toBe(true);
+    expect(JSON.stringify(h.tree.toJSON())).toContain(NOTICE_LENGTH_ERROR);
+    await h.field("공지 본문", `\n${content}\n`);
+    await h.press("공지 저장");
+    expect(h.api.createNotice).toHaveBeenCalledWith({ title, content }, "owner", expect.anything());
   } finally {
     await h.close();
   }

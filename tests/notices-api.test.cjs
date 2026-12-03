@@ -82,3 +82,25 @@ test("notice reads reject stale pages, wrong details and malformed receipts", as
   response = { ...item, content: "다른 본문" };
   await assert.rejects(api.createNotice({ title: "공지", content: "본문" }));
 });
+
+test("notice lengths are checked after stripping outer whitespace, without cutting pasted text", async () => {
+  const calls = [];
+  const expected = { title: "가".repeat(100), content: "나".repeat(5000) };
+  const api = createLoader({
+    "../api": {
+      request: async (path, token, options) => {
+        calls.push(options.body);
+        return { ...item, ...expected };
+      },
+    },
+  })("src/services/api/settings/noticesApi.js");
+  const padded = { title: `  ${expected.title}\u001f`, content: `\n${expected.content}\t` };
+  assert.equal((await api.createNotice(padded, "owner")).content, expected.content);
+  assert.equal((await api.updateNotice(item.id, padded, "owner")).title, expected.title);
+  assert.deepEqual(
+    calls.map(value => ({ ...value })),
+    [expected, expected]
+  );
+  await assert.rejects(api.createNotice({ ...padded, content: `${expected.content}나` }, "owner"));
+  assert.equal(calls.length, 2);
+});

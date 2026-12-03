@@ -16,7 +16,9 @@ import {
   deleteNotice,
   getNotice,
   listNotices,
+  NOTICE_LENGTH_ERROR,
   updateNotice,
+  validateNoticeDraft,
 } from "../../../src/services/api/settings/noticesApi";
 
 export default function Notices() {
@@ -244,15 +246,15 @@ function NoticeEditor({ noticeId, initialNotice, onClose, onSaved }) {
     [busy, setBusy] = useState(false),
     [uncertain, setUncertain] = useState(false);
   const pending = useRef(false);
+  const { body: draft, overLimit, ready } = validateNoticeDraft({ title, content });
   const save = async () => {
-    if (pending.current || uncertain || !title.trim() || !content.trim()) return;
+    if (pending.current || uncertain || !ready) return;
     pending.current = true;
     setBusy(true);
     setError("");
     let scope;
     try {
       scope = await capture();
-      const draft = { title, content };
       if (!noticeId) setUncertain(true);
       const value = noticeId
         ? await updateNotice(noticeId, draft, scope.token, scope.signal)
@@ -282,22 +284,22 @@ function NoticeEditor({ noticeId, initialNotice, onClose, onSaved }) {
         label="공지 제목"
         value={title}
         onChangeText={setTitle}
-        maxLength={100}
         editable={!busy && !uncertain}
       />
       <OperationField
         label="공지 본문"
         value={content}
         onChangeText={setContent}
-        maxLength={5000}
         multiline
         editable={!busy && !uncertain}
       />
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+      {overLimit || error ? (
+        <Text accessibilityRole="alert">{overLimit ? NOTICE_LENGTH_ERROR : error}</Text>
+      ) : null}
       <PrimaryButton
         title="공지 저장"
         loading={busy}
-        disabled={uncertain || !title.trim() || !content.trim()}
+        disabled={uncertain || !ready}
         onPress={save}
       />
       <PrimaryButton

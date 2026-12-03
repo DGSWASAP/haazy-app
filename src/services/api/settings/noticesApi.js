@@ -1,11 +1,20 @@
 import { request } from "../api";
 import { positiveId } from "../id";
 import { integerJson } from "../integerJson";
+import { stripServerWhitespace } from "../wireText";
+
+export const NOTICE_LENGTH_ERROR =
+  "앞뒤 공백을 빼고 제목은 1~100자, 본문은 1~5,000자로 입력해주세요.";
+
+export function validateNoticeDraft({ title, content }) {
+  const body = { title: stripServerWhitespace(title), content: stripServerWhitespace(content) };
+  const overLimit = body.title.length > 100 || body.content.length > 5000;
+  return { body, overLimit, ready: Boolean(body.title && body.content && !overLimit) };
+}
 
 function notice(value, detail = false) {
   if (
-    typeof value?.title !== "string" ||
-    !value.title.trim() ||
+    !stripServerWhitespace(value?.title) ||
     (detail && typeof value.content !== "string") ||
     [value.createdAt, value.updatedAt].some(
       date => typeof date !== "string" || !Number.isFinite(Date.parse(date))
@@ -53,17 +62,9 @@ export async function getNotice(noticeId, token, signal) {
   return value;
 }
 
-async function write(id, { title, content }, token, signal) {
-  if (
-    typeof title !== "string" ||
-    !title.trim() ||
-    title.length > 100 ||
-    typeof content !== "string" ||
-    !content.trim() ||
-    content.length > 5000
-  )
-    throw new Error("공지 제목은 1~100자, 본문은 1~5,000자로 입력해주세요.");
-  const body = { title: title.trim(), content: content.trim() };
+async function write(id, draft, token, signal) {
+  const { body, ready } = validateNoticeDraft(draft);
+  if (!ready) throw new Error(NOTICE_LENGTH_ERROR);
   const value = notice(
     await request(`/api/admin/notices${id ? `/${id}` : ""}`, token, {
       method: id ? "PUT" : "POST",
