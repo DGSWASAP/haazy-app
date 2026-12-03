@@ -2,6 +2,10 @@ import { Platform } from "react-native";
 import { validateDraftImage } from "../ai/postDraftApi";
 import { apiUrl, getValidAccessToken, request } from "../api";
 import { appendPhoto } from "../photoFormData";
+
+const LOCATION_MARKER = "\u2063";
+const LOCATION_HEADER = /^\u2063장소: ([^\r\n]{1,255})\n\n/;
+
 export async function listErrands(
   { keyword, categoryId, page = 0, size = 20 } = {},
   token,
@@ -35,13 +39,16 @@ export function normalizeErrand(item) {
     item.price < 0
   )
     throw new Error("심부름 정보가 올바르지 않습니다.");
-  const match =
-    typeof item.content === "string" && /^장소: ([^\r\n]{1,255})\n\n/.exec(item.content);
-  return {
-    ...item,
-    id: String(item.id),
-    ...(match ? { location: match[1], content: item.content.slice(match[0].length) } : {}),
-  };
+  const normalized = { ...item, id: String(item.id) };
+  if (typeof item.content !== "string") return normalized;
+  const match = LOCATION_HEADER.exec(item.content);
+  if (match) {
+    normalized.location = match[1];
+    normalized.content = item.content.slice(match[0].length);
+  } else if (item.content.startsWith(LOCATION_MARKER.repeat(2))) {
+    normalized.content = item.content.slice(1);
+  }
+  return normalized;
 }
 export function getErrandRole(item, currentUserId) {
   if (!Number.isSafeInteger(currentUserId) || currentUserId <= 0) return null;
@@ -84,13 +91,16 @@ function fields({ categoryId, title, content, price, location }) {
     (typeof location !== "string" || location.length > 255 || /[\r\n]/.test(location))
   )
     throw new Error("장소는 한 줄에 255자 이하로 입력해주세요.");
-  // shortcut: 장소는 기존 본문에 함께 저장하며, 서버에 장소 필드가 추가되면 전환한다.
+  // shortcut: 장소는 기존 본문에 구분자를 붙여 저장하며, 서버에 장소 필드가 추가되면 전환한다.
   const place = location?.trim();
+  let bodyContent = content;
+  if (place) bodyContent = `${LOCATION_MARKER}장소: ${place}\n\n${content ?? ""}`;
+  else if (content?.startsWith(LOCATION_MARKER)) bodyContent = LOCATION_MARKER + content;
   return {
     categoryId,
     title: title.trim(),
     price,
-    content: place ? `장소: ${place}\n\n${content ?? ""}` : content,
+    content: bodyContent,
   };
 }
 export function createErrand(body, token) {
