@@ -23,6 +23,7 @@ function harness() {
     Error,
     Number,
     JSON,
+    URL,
     encodeURIComponent,
     process: { env: { EXPO_PUBLIC_API_BASE_URL: spec.servers[0].url } },
     globalThis: {

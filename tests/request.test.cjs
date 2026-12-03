@@ -3,6 +3,25 @@ const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
 const authContract = require("./fixtures/contracts/auth.openapi.json");
 
+test("API configuration rejects placeholder URLs and still accepts a local backend", () => {
+  function apiUrl(baseUrl) {
+    return createLoader(
+      {},
+      { process: { env: { EXPO_PUBLIC_API_BASE_URL: baseUrl } } }
+    )("src/services/api/api.js").apiUrl;
+  }
+  assert.throws(() => apiUrl("example")("/api/info/public"), /EXPO_PUBLIC_API_BASE_URL/);
+  assert.throws(() => apiUrl("http://")("/api/info/public"), /EXPO_PUBLIC_API_BASE_URL/);
+  assert.throws(
+    () => apiUrl("https://backend.example.com/?")("/api/info/public"),
+    /EXPO_PUBLIC_API_BASE_URL/
+  );
+  assert.equal(
+    apiUrl("  HTTP://127.0.0.1:43275/  ")("/api/info/public"),
+    "http://127.0.0.1:43275/api/info/public"
+  );
+});
+
 test("an authenticated binary response is released when its login changes before delivery", async () => {
   let owner = { accessToken: "owner", identityRevision: 1, revision: 1 };
   let closed = false;

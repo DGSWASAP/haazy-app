@@ -21,7 +21,7 @@ export class ApiError extends Error {
 export function apiUrl(path, query = {}) {
   if (!BASE_URL) {
     throw new ApiError(
-      "API 서버 주소(EXPO_PUBLIC_API_BASE_URL)가 설정되지 않았습니다. .env 파일을 확인해주세요.",
+      "API 서버 주소(EXPO_PUBLIC_API_BASE_URL)에 올바른 HTTP 또는 HTTPS 주소를 설정해주세요.",
       0
     );
   }
