@@ -1,15 +1,16 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useRef, useState } from "react";
-import { useFocusEffect, useRouter } from "expo-router";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import {
   OperationField,
   OperationsPage,
   operationStyles as styles,
 } from "../../../src/components/mypage/OperationsUI";
+import { SEMANTIC } from "../../../src/constants/theme/color";
 import useAccountScope from "../../../src/hooks/useAccountScope";
 import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
-import { ROUTES } from "../../../src/routes/routes";
 import {
   createNotice,
   deleteNotice,
@@ -27,22 +28,19 @@ function NoticeBoard({ canManage }) {
   const [selected, setSelected] = useState(null),
     [page, setPage] = useState(0);
   return (
-    <OperationsPage title="공지사항">
-      <NoticeContent
-        key={`${page}:${selected}`}
-        id={selected}
-        page={page}
-        onPage={setPage}
-        onSelect={setSelected}
-        canManage={canManage}
-      />
-    </OperationsPage>
+    <NoticeContent
+      key={`${page}:${selected}`}
+      id={selected}
+      page={page}
+      onPage={setPage}
+      onSelect={setSelected}
+      canManage={canManage}
+    />
   );
 }
 
 function NoticeContent({ id, page, onPage, onSelect, canManage }) {
-  const capture = useAccountScope(),
-    router = useRouter();
+  const capture = useAccountScope();
   const [data, setData] = useState(null),
     [error, setError] = useState("");
   const [editing, setEditing] = useState(false),
@@ -98,35 +96,43 @@ function NoticeContent({ id, page, onPage, onSelect, canManage }) {
   };
   if (editing && canManage)
     return (
-      <NoticeEditor
-        noticeId={id}
-        initialNotice={id ? data : null}
-        onClose={() => {
-          setEditing(false);
-          load();
-        }}
-        onSaved={value => {
-          reading.current?.abort();
-          setError("");
-          setEditing(false);
-          if (id) setData(value);
-          else onSelect(value.id);
-        }}
-      />
+      <OperationsPage title="공지사항">
+        <NoticeEditor
+          noticeId={id}
+          initialNotice={id ? data : null}
+          onClose={() => {
+            setEditing(false);
+            load();
+          }}
+          onSaved={value => {
+            reading.current?.abort();
+            setError("");
+            setEditing(false);
+            if (id) setData(value);
+            else onSelect(value.id);
+          }}
+        />
+      </OperationsPage>
     );
   return (
-    <>
+    <OperationsPage
+      title="공지사항"
+      rightAction={
+        canManage && !id ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="공지 작성"
+            onPress={() => setEditing(true)}
+            style={noticeStyles.iconButton}
+          >
+            <Ionicons name="add" size={28} color={SEMANTIC.textPrimary} accessible={false} />
+          </Pressable>
+        ) : null
+      }
+    >
       {id ? (
         <PrimaryButton title="공지 목록" disabled={busy} onPress={() => onSelect(null)} />
-      ) : (
-        <>
-          {canManage ? <PrimaryButton title="공지 작성" onPress={() => setEditing(true)} /> : null}
-          <PrimaryButton
-            title="외부 공지 안내"
-            onPress={() => router.push({ pathname: ROUTES.GUIDES, params: { kind: "notices" } })}
-          />
-        </>
-      )}
+      ) : null}
       {!data && !error ? <ActivityIndicator accessibilityLabel="공지 불러오는 중" /> : null}
       {data && id ? (
         <View style={styles.card}>
@@ -178,24 +184,52 @@ function NoticeContent({ id, page, onPage, onSelect, canManage }) {
               <Text style={styles.muted}>{new Date(item.createdAt).toLocaleString("ko-KR")}</Text>
             </Pressable>
           ))}
-          <View style={styles.row}>
-            <PrimaryButton
-              title="이전 페이지"
-              disabled={page === 0}
-              onPress={() => onPage(page - 1)}
-            />
-            <Text>{page + 1} 페이지</Text>
-            <PrimaryButton
-              title="다음 페이지"
-              disabled={!data.hasNext}
-              onPress={() => onPage(page + 1)}
-            />
-          </View>
+          <NoticePagination page={page} hasNext={data.hasNext} onPage={onPage} />
         </>
       ) : null}
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
-      <PrimaryButton title="공지 새로고침" disabled={busy} onPress={load} />
-    </>
+      {error ? (
+        <>
+          <Text accessibilityRole="alert">{error}</Text>
+          <PrimaryButton title="다시 불러오기" disabled={busy} onPress={load} />
+        </>
+      ) : null}
+    </OperationsPage>
+  );
+}
+
+function NoticePagination({ page, hasNext, onPage }) {
+  return (
+    <View style={noticeStyles.pagination}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="이전 페이지"
+        disabled={page === 0}
+        onPress={() => onPage(page - 1)}
+        style={noticeStyles.iconButton}
+      >
+        <Ionicons
+          name="chevron-back-outline"
+          size={21}
+          color={page === 0 ? SEMANTIC.secondaryMuted : SEMANTIC.textSecondary}
+          accessible={false}
+        />
+      </Pressable>
+      <Text style={noticeStyles.pageNumber}>페이지 {page + 1}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="다음 페이지"
+        disabled={!hasNext}
+        onPress={() => onPage(page + 1)}
+        style={noticeStyles.iconButton}
+      >
+        <Ionicons
+          name="chevron-forward-outline"
+          size={21}
+          color={hasNext ? SEMANTIC.textSecondary : SEMANTIC.secondaryMuted}
+          accessible={false}
+        />
+      </Pressable>
+    </View>
   );
 }
 
@@ -274,3 +308,9 @@ function NoticeEditor({ noticeId, initialNotice, onClose, onSaved }) {
     </>
   );
 }
+
+const noticeStyles = StyleSheet.create({
+  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  pagination: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12 },
+  pageNumber: { fontSize: 16, color: SEMANTIC.textPrimary },
+});

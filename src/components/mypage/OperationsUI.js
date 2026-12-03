@@ -2,10 +2,10 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import SubPageHeader from "./SubPageHeader";
 import { SEMANTIC } from "../../constants/theme/color";
 
-export function OperationsPage({ title, children }) {
+export function OperationsPage({ title, rightAction, children }) {
   return (
     <View style={operationStyles.screen}>
-      <SubPageHeader title={title} />
+      <SubPageHeader title={title} rightAction={rightAction} />
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={operationStyles.content}
