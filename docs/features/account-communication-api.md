@@ -57,7 +57,7 @@ Expo 58의 버전별 `ImagePicker`·`FileSystem` 공식 문서를 확인했다. 
 
 ## 검증 증거와 한계
 
-- 최종 결과: lint 경고·오류 없음, Jest 46개 suite의 434개 테스트와 API 177개 테스트 통과. Expo SDK 온라인 의존성 호환성과 Android/iOS/Web export 성공.
+- 최종 결과: lint 경고·오류 없음, Jest 46개 suite의 435개 테스트와 API 180개 테스트 통과. Expo SDK 온라인 의존성 호환성과 Android/iOS/Web export 성공.
 - 필수 검사: `npm run lint -- --no-cache`, `npm test -- --runInBand`, `npm run test:api`, 온라인 `npx expo install --check`, `npx expo export --platform all --max-workers 2`.
 - 브라우저: 로컬 API 대역으로 문의 목록·기존 답변·접수·상세 전환, 메시지 신고·신고 상세·목록 복귀, 인증된 사진 조회·본인 사진 삭제, 참가자 정보·차단·해제, 공개 프로필의 1:1 대화 열기·문자 전송, 문서 미설정 안내, 탈퇴 동의 전후 버튼 활성화, 관리자 검토 의견·최종 확인·완료 결과를 확인했다. 모바일 390px 폭의 탈퇴 화면도 확인했다. 마지막 브라우저 검사에서 console 오류·경고는 없었다.
 - 공지 브라우저: 로컬 대역으로 목록→상세→목록, 관리자 작성→본문 수정→삭제 확인→목록 반영을 확인했고 console 오류·경고가 없었다. 일반 회원의 관리 버튼 비노출과 불확실한 작성 후 중복 방지는 자동 테스트로 검사했다.
@@ -78,6 +78,9 @@ Expo 58의 버전별 `ImagePicker`·`FileSystem` 공식 문서를 확인했다. 
 
 ## 계약·제한
 
+- 앱 `develop`의 `03e6f85`와 백엔드 `develop`의 `c66bd79`를 재확인했다. 배포 OpenAPI의 85개 경로·116개 operation과 스키마는 앱 fixture와 동일하다.
+- 공지 작성·수정은 백엔드 `develop`의 규칙대로 앞뒤 공백을 제거하고 길이를 검사한다. 채팅 텍스트는 서버가 저장하는 본문으로 정규화하고 텍스트·사진 UUID는 동일한 소문자 형식으로 요청·재시도·응답을 비교한다.
+- 배포 서버의 공지 CORS 사전 요청은 `http://localhost:8081`에서 403, `http://localhost:3000`에서 200이었다. `npm run web`의 기본 포트를 3000으로 맞추고 새 체크아웃의 API 주소 예시를 갱신했다.
 - 작업 시작 시 81개 경로·111개였고 최종 점검에서 공지 5개가 추가된 85개 경로·116개 operation을 확인해 `tests/fixtures/openapi.json`을 갱신했다. 기존 계약 변경은 operationId 중복 번호뿐이며 DTO 변경은 없었다. 저장된 기능별 예전 fixture만으로 최신 계약을 판단하지 않는다.
 - 성공 응답이 OpenAPI에서 생략된 차단·신고·채팅 목록은 서버 소스의 DTO/컨트롤러도 확인했다. 확인 커밋: `DGSWASAP/haazy-server@8856ce9e3343a8b4e7d0b9eccab1797b589bb0c0`.
 - 공개 `/api/info/public`의 약관·개인정보 URL은 조회 당시 모두 `UNCONFIGURED`였다. 실제 문서 연결에는 서버 설정이 필요하며 앱에서 가짜 URL이나 문서를 만들지 않는다.
