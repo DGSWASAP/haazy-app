@@ -4,7 +4,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { boardLayout } from "../../constants/theme/boardLayout";
 import { SEMANTIC } from "../../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -35,22 +35,28 @@ function unpackPage(response) {
 
 export default function LostFoundScreen() {
   const router = useRouter();
+  const { board, q } = useLocalSearchParams();
+  const filter = board === "errand" || board === "lost" ? board : "all";
+  const query = typeof q === "string" ? q.trim() : "";
   const [items, setItems] = useState([]);
-  const [filter, setFilter] = useState("all");
-  const [keyword, setKeyword] = useState("");
-  const [query, setQuery] = useState("");
+  const [searchInput, setSearchInput] = useState({ query, value: query });
+  const keyword = searchInput.query === query ? searchInput.value : query;
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState("");
-  const [needsLogin, setNeedsLogin] = useState(false);
-  const [retryPage, setRetryPage] = useState(null);
+  const [errandFailure, setErrandFailure] = useState(null);
+  const [lostFailure, setLostFailure] = useState(null);
   const pending = useRef(null);
+  const failure = errandFailure ?? lostFailure;
+
+  if (searchInput.query !== query) setSearchInput({ query, value: query });
 
   const loadItems = useCallback(
-    async (nextPage = 0, append = false) => {
-      if (append && pending.current) return;
+    async (action = "refresh", nextPage = 0) => {
+      const append = action === "append";
+      const lostOnly = action === "lost";
+      if ((append || lostOnly) && pending.current) return;
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
@@ -58,17 +64,18 @@ export default function LostFoundScreen() {
       else {
         setLoading(true);
         setLoadingMore(false);
-        setPage(0);
-        setHasMore(false);
+        if (!lostOnly) {
+          setPage(0);
+          setHasMore(false);
+        }
+        setLostFailure(null);
       }
-      setError("");
-      setRetryPage(null);
-      setNeedsLogin(false);
+      if (!lostOnly) setErrandFailure(null);
       try {
         const token = await getAccessToken();
         if (controller.signal.aborted) return;
-        const [response, lostItems] = await Promise.all([
-          filter === "lost"
+        const [errands, lost] = await Promise.allSettled([
+          filter === "lost" || lostOnly
             ? Promise.resolve({ content: [], totalPages: 0 })
             : listErrands(
                 { keyword: query.trim() || undefined, page: nextPage, size: PAGE_SIZE },
@@ -80,9 +87,11 @@ export default function LostFoundScreen() {
             : listLostItems(token, controller.signal),
         ]);
         if (controller.signal.aborted) return;
-        const result = unpackPage(response);
+        const result =
+          !lostOnly && errands.status === "fulfilled" ? unpackPage(errands.value) : null;
+        const lostItems = lost.status === "fulfilled" ? lost.value : [];
         const nextItems = [
-          ...result.items.map(item => ({ ...item, board: "errand" })),
+          ...(result?.items ?? []).map(item => ({ ...item, board: "errand" })),
           ...lostItems
             .filter(item =>
               `${item.title} ${item.content || ""} ${item.location || ""}`
@@ -94,21 +103,30 @@ export default function LostFoundScreen() {
         setItems(current =>
           [
             ...new Map(
-              (append ? [...current, ...nextItems] : nextItems).map(item => [
-                `${item.board}-${item.id}`,
-                item,
-              ])
+              [
+                ...current.filter(
+                  item =>
+                    append ||
+                    (item.board === "errand"
+                      ? lostOnly || errands.status === "rejected"
+                      : lost.status === "rejected")
+                ),
+                ...nextItems,
+              ].map(item => [`${item.board}-${item.id}`, item])
             ).values(),
           ].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
         );
-        setHasMore(result.hasMore);
-        setPage(nextPage);
+        if (result) {
+          setHasMore(result.hasMore);
+          setPage(nextPage);
+        }
+        if (errands.status === "rejected")
+          setErrandFailure({ error: errands.reason, action, page: nextPage });
+        if (lost.status === "rejected") setLostFailure({ error: lost.reason, action: "lost" });
       } catch (loadError) {
         if (controller.signal.aborted) return;
-        setRetryPage({ page: nextPage, append });
-        setError(loadError?.message || "심부름 목록을 불러오지 못했어요.");
-        setNeedsLogin(loadError?.status === 401);
-        if (!append) setItems([]);
+        if (lostOnly) setLostFailure({ error: loadError, action });
+        else setErrandFailure({ error: loadError, action, page: nextPage });
       } finally {
         if (pending.current === controller && !controller.signal.aborted) {
           pending.current = null;
@@ -123,7 +141,7 @@ export default function LostFoundScreen() {
   useFocusEffect(
     useCallback(() => {
       setItems([]);
-      loadItems(0, false);
+      loadItems();
       return () => {
         pending.current?.abort();
         pending.current = null;
@@ -132,8 +150,15 @@ export default function LostFoundScreen() {
   );
 
   function search() {
-    setQuery(keyword.trim());
-    if (query === keyword.trim()) loadItems(0, false);
+    const nextQuery = keyword.trim();
+    if (query === nextQuery) loadItems();
+    // Expo Router decodes local params even when they come from setParams.
+    else router.setParams({ q: nextQuery.replaceAll("%", "%25") });
+  }
+
+  function retry() {
+    if (failure.error?.status === 401) router.push(ROUTES.LOGIN);
+    else loadItems(failure.action, failure.page);
   }
 
   const header = (
@@ -142,7 +167,7 @@ export default function LostFoundScreen() {
         <Ionicons name="search-outline" size={23} color="#66686B" />
         <TextInput
           accessibilityLabel="심부름 검색"
-          onChangeText={setKeyword}
+          onChangeText={value => setSearchInput({ query, value })}
           onSubmitEditing={search}
           placeholder="검색"
           placeholderTextColor="#66686B"
@@ -155,9 +180,9 @@ export default function LostFoundScreen() {
             accessibilityRole="button"
             accessibilityLabel="검색어 지우기"
             onPress={() => {
-              setKeyword("");
-              setQuery("");
-              if (!query) loadItems(0, false);
+              setSearchInput({ query, value: "" });
+              if (!query) loadItems();
+              else router.setParams({ q: "" });
             }}
             style={styles.clearButton}
           >
@@ -185,7 +210,7 @@ export default function LostFoundScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: filter === value }}
               accessibilityLabel={label}
-              onPress={() => setFilter(value)}
+              onPress={() => router.setParams({ board: value })}
               style={styles.tabTarget}
             >
               <View style={[styles.tab, filter === value && styles.selectedTab]}>
@@ -208,18 +233,20 @@ export default function LostFoundScreen() {
         <Text style={styles.stateText}>게시글을 불러오는 중이에요</Text>
       </View>
     );
-  } else if (error && items.length === 0) {
+  } else if (failure && items.length === 0) {
     listContent = (
       <View style={styles.stateBox}>
         <Text style={styles.stateTitle}>목록을 불러오지 못했어요</Text>
-        <Text style={styles.stateText}>{error}</Text>
+        <Text style={styles.stateText}>{failure.error?.message}</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="심부름 목록 다시 불러오기"
-          onPress={() => (needsLogin ? router.push(ROUTES.LOGIN) : loadItems(0, false))}
+          onPress={retry}
           style={styles.retryButton}
         >
-          <Text style={styles.retryText}>{needsLogin ? "로그인하기" : "다시 시도"}</Text>
+          <Text style={styles.retryText}>
+            {failure.error?.status === 401 ? "로그인하기" : "다시 시도"}
+          </Text>
         </Pressable>
       </View>
     );
@@ -250,23 +277,24 @@ export default function LostFoundScreen() {
         ListFooterComponent={
           loadingMore ? (
             <ActivityIndicator style={styles.footerLoader} color="#608EFF" />
-          ) : error && retryPage && items.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => loadItems(retryPage.page, retryPage.append)}
-            >
-              <Text accessibilityRole="alert">목록을 더 불러오지 못했습니다. 다시 시도</Text>
+          ) : failure && items.length > 0 ? (
+            <Pressable accessibilityRole="button" onPress={retry}>
+              <Text accessibilityRole="alert">
+                {failure.error?.status === 401
+                  ? "다시 로그인해주세요."
+                  : "일부 게시글을 불러오지 못했습니다. 다시 시도"}
+              </Text>
             </Pressable>
           ) : null
         }
         onEndReached={() => {
-          if (!loading && !loadingMore && !error && hasMore) loadItems(page + 1, true);
+          if (!loading && !loadingMore && !errandFailure && hasMore) loadItems("append", page + 1);
         }}
         onEndReachedThreshold={0.35}
         refreshControl={
           <RefreshControl
             refreshing={loading && items.length > 0}
-            onRefresh={() => loadItems(0, false)}
+            onRefresh={() => loadItems()}
             tintColor="#608EFF"
           />
         }
