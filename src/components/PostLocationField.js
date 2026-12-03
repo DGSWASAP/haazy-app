@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import * as Location from "expo-location";
+import { requireOptionalNativeModule } from "expo-modules-core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput } from "react-native";
@@ -38,6 +38,9 @@ export default function PostLocationField({
     setLocating(true);
     setError("");
     try {
+      if (Platform.OS !== "web" && !requireOptionalNativeModule("ExpoLocation"))
+        throw new Error("ExpoLocation is unavailable");
+      const Location = require("expo-location");
       const permission = await Location.requestForegroundPermissionsAsync();
       if (pending.current !== request) return;
       if (!permission.granted) {
