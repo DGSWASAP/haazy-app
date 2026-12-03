@@ -164,6 +164,12 @@ test("lost_board_tab_includes_lost_and_found_items_and_routes_with_only_the_item
     listLostItems: async () => [lostItem(15), lostItem(16, { type: "FOUND", status: "KEEPING" })],
   });
   try {
+    const { background } = createLoader()("src/constants/theme/color.js").SEMANTIC;
+    expect(h.tree.root.findAllByType("View")[0].props.style.backgroundColor).toBe(background);
+    expect(h.tree.root.findByType("LinearGradient").props.colors).toEqual([
+      `${background}00`,
+      background,
+    ]);
     expect(ids(h)).toEqual(["15", "16"]);
     await act(async () => button(h, "분실물").props.onPress());
     expect(ids(h)).toEqual(["15", "16"]);

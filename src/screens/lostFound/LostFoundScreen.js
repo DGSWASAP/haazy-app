@@ -137,7 +137,7 @@ export default function LostFoundScreen() {
   }
 
   const header = (
-    <LinearGradient colors={["#FFFFFF", "#F5F5F3"]} style={styles.header}>
+    <View style={styles.header}>
       <View style={styles.searchBox}>
         <Ionicons name="search-outline" size={23} color="#66686B" />
         <TextInput
@@ -197,7 +197,7 @@ export default function LostFoundScreen() {
           ))}
         </View>
       </View>
-    </LinearGradient>
+    </View>
   );
 
   let listContent = null;
@@ -237,7 +237,7 @@ export default function LostFoundScreen() {
   }
 
   return (
-    <View style={[boardLayout.root, styles.root]}>
+    <View style={boardLayout.root}>
       {header}
       <FlatList
         contentContainerStyle={styles.listContent}
@@ -285,7 +285,7 @@ export default function LostFoundScreen() {
       />
       <LinearGradient
         pointerEvents="none"
-        colors={["rgba(245,245,243,0)", "#F5F5F3"]}
+        colors={[`${SEMANTIC.background}00`, SEMANTIC.background]}
         style={styles.bottomFade}
       />
     </View>
@@ -293,7 +293,6 @@ export default function LostFoundScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { backgroundColor: "#F5F5F3" },
   header: { paddingTop: 12, paddingBottom: 6 },
   searchBox: {
     minHeight: 46,
