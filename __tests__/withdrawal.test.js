@@ -3,7 +3,7 @@ const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-function setup(blockers = []) {
+function setup(blockers = [], request) {
   const submit = jest.fn().mockResolvedValue(null),
     cleanup = jest.fn().mockResolvedValue(true);
   const provider = { useCurrentUser: () => ({ identityRevision: 1 }) };
@@ -26,18 +26,71 @@ function setup(blockers = []) {
       getSession: async () => ({ accessToken: "owner", identityRevision: 1 }),
     },
     "../../../src/services/session": { clearSessionForIdentity: cleanup },
-    "../../../src/services/api/settings/withdrawalApi": {
-      previewWithdrawal: async () => ({
-        pointBalance: 100,
-        blockers,
-        confirmationToken: blockers.length ? null : "confirmation",
-      }),
-      confirmWithdrawal: submit,
-      WITHDRAWAL_BLOCKERS: { ERRAND_MATCHING: "모집 중인 심부름" },
-    },
+    ...(request
+      ? { "../api": { request } }
+      : {
+          "../../../src/services/api/settings/withdrawalApi": {
+            previewWithdrawal: async () => ({
+              pointBalance: 100,
+              blockers,
+              confirmationToken: blockers.length ? null : "confirmation",
+            }),
+            confirmWithdrawal: submit,
+            WITHDRAWAL_BLOCKERS: { ERRAND_MATCHING: "모집 중인 심부름" },
+          },
+        }),
   });
   return { Component: load("app/features/mypage/withdrawal.js").default, submit, cleanup };
 }
+
+test("withdrawal sends the refreshed preview token through the real adapter after new balance consent", async () => {
+  let balance = 100,
+    expectedToken = "preview-a",
+    deleted = false;
+  const receipts = [];
+  const h = setup([], async (path, token, options) => {
+    expect(path).toBe("/api/users/me/withdrawal");
+    expect(token).toBe("owner");
+    if (options.method !== "POST")
+      return { pointBalance: balance, blockers: [], confirmationToken: expectedToken };
+    if (options.body.consent !== true || options.body.confirmationToken !== expectedToken)
+      throw Object.assign(new Error("invalid confirmation"), { status: 409 });
+    receipts.push(options.body);
+    if (balance === 100) {
+      balance = 250;
+      expectedToken = "preview-b";
+      throw Object.assign(new Error("balance changed"), { status: 409 });
+    }
+    deleted = true;
+    return null;
+  });
+  let tree;
+  const press = title => act(async () => tree.root.findByProps({ title }).props.onPress());
+  const consent = () =>
+    act(async () => tree.root.findByProps({ accessibilityRole: "checkbox" }).props.onPress());
+  try {
+    await act(async () => {
+      tree = create(React.createElement(h.Component));
+    });
+    await consent();
+    await press("회원 탈퇴 확정");
+    expect(deleted).toBe(false);
+    await press("탈퇴 상태 다시 조회");
+    expect(JSON.stringify(tree.toJSON())).toContain("250");
+    await press("회원 탈퇴 확정");
+    expect(receipts).toHaveLength(1);
+    await consent();
+    await press("회원 탈퇴 확정");
+    expect(deleted).toBe(true);
+    expect(JSON.parse(JSON.stringify(receipts))).toEqual([
+      { consent: true, confirmationToken: "preview-a" },
+      { consent: true, confirmationToken: "preview-b" },
+    ]);
+    expect(JSON.stringify(tree.toJSON())).toContain("회원 탈퇴가 완료되었습니다");
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
 
 test("withdrawal displays blockers and never offers a destructive submit", async () => {
   const h = setup(["ERRAND_MATCHING"]);
