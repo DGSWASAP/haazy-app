@@ -1,4 +1,3 @@
-import BackIcon from "../../../src/components/BackIcon";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -20,6 +19,7 @@ import {
   postForm as form,
   showPostCreatedAlert,
 } from "../../../src/components/PostForm";
+import SubPageHeader from "../../../src/components/mypage/SubPageHeader";
 import { ROUTES } from "../../../src/routes/routes";
 import {
   createErrand,
@@ -131,20 +131,11 @@ function ErrandForm({ id, userId }) {
   }
 
   const header = (
-    <View style={form.header}>
-      <Pressable
-        accessibilityLabel="뒤로 가기"
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={back}
-        style={form.backButton}
-      >
-        <BackIcon />
-        <Text style={form.backText}>뒤로</Text>
-      </Pressable>
-      <Text style={form.headerTitle}>{editing ? "내 심부름 수정" : "내 심부름 올리기"}</Text>
-      <View style={form.headerBalance} />
-    </View>
+    <SubPageHeader
+      title={editing ? "내 심부름 수정" : "내 심부름 올리기"}
+      onBack={back}
+      backDisabled={busy}
+    />
   );
 
   if (editing && !editItem) {

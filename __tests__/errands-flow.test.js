@@ -411,6 +411,9 @@ test.each(["ios", "web"])("creates_once_and_returns_after_confirmation (%s)", as
   const createErrand = jest.fn(() => saved.promise);
   const h = await mount("app/features/(tabs)/errands-write.js", { createErrand }, {}, platform);
   try {
+    expect(h.tree.root.findByProps({ accessibilityRole: "header" }).props.children).toBe(
+      "내 심부름 올리기"
+    );
     const fields = h.tree.root.findAllByType("TextInput");
     await act(async () => {
       fields[0].props.onChangeText("제목");
@@ -424,6 +427,7 @@ test.each(["ios", "web"])("creates_once_and_returns_after_confirmation (%s)", as
       first = submit.props.onPress();
       submit.props.onPress();
     });
+    expect(h.tree.root.findByProps({ accessibilityLabel: "뒤로 가기" }).props.disabled).toBe(true);
     expect(createErrand).toHaveBeenCalledTimes(1);
     expect(createErrand.mock.calls[0][0]).not.toHaveProperty("requesterId");
     expect(createErrand.mock.calls[0][0].location).toBe("본관 앞");
