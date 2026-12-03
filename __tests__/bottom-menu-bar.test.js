@@ -170,9 +170,14 @@ test.each([
         const surfaces = root
           .findAllByType("View")
           .map(view => Object.assign({}, ...[view.props.style].flat()));
-        expect(surfaces.some(style => style.backgroundColor === "rgba(255, 255, 255, 0.72)")).toBe(
-          true
+        const fallback = surfaces.find(
+          style => style.backgroundColor === "rgba(255, 255, 255, 0.72)"
         );
+        expect(fallback).toBeDefined();
+        if (platform === "ios") {
+          expect(fallback.boxShadow).toEqual(expect.any(String));
+          expect(fallback.shadowOpacity).toBeUndefined();
+        }
       }
     },
     { platform, glassSupported }
