@@ -26,7 +26,16 @@ const page = (content, number = 0, totalPages = 1) => ({ content, number, totalP
 
 async function mount(file, api, initialParams = {}, platform = "ios", globals = {}) {
   let params = initialParams;
-  const router = { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), canGoBack: () => true };
+  const router = {
+    push: jest.fn(),
+    navigate: jest.fn(),
+    back: jest.fn(),
+    canGoBack: () => true,
+    setParams: updates => {
+      params = { ...params, ...updates };
+      tree.update(React.createElement(Screen));
+    },
+  };
   const alerts = jest.fn();
   const launchImageLibraryAsync = jest.fn();
   const { getErrandRole, getErrandPhotos, validateErrandPhoto, MAX_ERRAND_PHOTOS } = createLoader()(
@@ -81,7 +90,10 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "expo-router": {
       useRouter: () => router,
-      useLocalSearchParams: () => params,
+      useLocalSearchParams: () => ({
+        ...params,
+        q: typeof params.q === "string" ? decodeURIComponent(params.q) : params.q,
+      }),
       useFocusEffect: callback => React.useEffect(callback, [callback]),
     },
     "expo-image-picker": { launchImageLibraryAsync },
@@ -1206,6 +1218,55 @@ test("switching_boards_ignores_the_previous_request_and_an_unavailable_lost_feed
     expect(ids(h.tree)).toEqual(["2"]);
   } finally {
     old.resolve([]);
+    await h.dispose();
+  }
+});
+
+test("a lost-feed error leaves errands visible and their next page available", async () => {
+  const listLostItems = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("분실물 응답 실패"))
+    .mockResolvedValue([{ id: "9", title: "지갑", type: "LOST" }]);
+  const listErrands = jest.fn(async ({ page: number }) => page([errand(number + 1)], number, 2));
+  const h = await mount("app/features/(tabs)/lost-found.js", {
+    listErrands,
+    listLostItems,
+  });
+  try {
+    expect(ids(h.tree)).toEqual(["1"]);
+    const retryLabel = "일부 게시글을 불러오지 못했습니다. 다시 시도";
+    expect(texts(h.tree)).toContain(retryLabel);
+    await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
+    expect(ids(h.tree)).toEqual(["1", "2"]);
+    expect(texts(h.tree)).toContain(retryLabel);
+    await act(async () => card(h.tree, retryLabel).props.onPress());
+    expect(ids(h.tree)).toEqual(["1", "2", "9"]);
+    expect(listErrands).toHaveBeenCalledTimes(2);
+    expect(texts(h.tree)).not.toContain(retryLabel);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("opening the errands section replaces the previous board and search", async () => {
+  const listErrands = jest.fn(async () => page([errand(2)]));
+  const h = await mount(
+    "app/features/(tabs)/lost-found.js",
+    { listErrands, listLostItems: async () => [{ id: "1", title: "지갑", type: "LOST" }] },
+    { board: "lost", q: "지갑" }
+  );
+  try {
+    expect(ids(h.tree)).toEqual(["1"]);
+    expect(listErrands).not.toHaveBeenCalled();
+    await h.params({ board: "errand" });
+    expect(ids(h.tree)).toEqual(["2"]);
+    expect(listErrands.mock.calls.at(-1)[0].keyword).toBeUndefined();
+    expect(h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" }).props.value).toBe("");
+    const search = h.tree.root.findByProps({ accessibilityLabel: "심부름 검색" });
+    await act(async () => search.props.onChangeText("%20"));
+    await act(async () => search.props.onSubmitEditing());
+    expect(listErrands.mock.calls.at(-1)[0].keyword).toBe("%20");
+  } finally {
     await h.dispose();
   }
 });

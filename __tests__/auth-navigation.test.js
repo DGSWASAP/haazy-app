@@ -61,6 +61,16 @@ test("errand and lost item detail and editor stay reachable through Expo Router 
 });
 
 const privateLayouts = ["app/features/(tabs)/_layout.js", "app/features/mypage/_layout.js"];
+
+test("the previous errands URL opens the combined list on the errands board", () => {
+  const load = createLoader({ "expo-router": { Redirect: "Redirect" } });
+  const ErrandsRedirect = load("app/features/errands.js").default;
+  expect(ErrandsRedirect().props.href).toEqual({
+    pathname: "/features/(tabs)/lost-found",
+    params: { board: "errand" },
+  });
+});
+
 describe.each(privateLayouts)("private navigator %s", file => {
   test.each(["authenticated", "restoring", "anonymous", "background-after-logout"])(
     "protects its content while %s",

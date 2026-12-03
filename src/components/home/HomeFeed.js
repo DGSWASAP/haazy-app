@@ -90,7 +90,7 @@ export default function HomeFeed({
         <PreviewState
           {...previews.errands}
           empty={
-            errands.length === 0
+            activeErrands.length === 0
               ? keyword
                 ? "검색된 심부름이 없어요."
                 : "새로운 심부름을 기다리고 있어요."
@@ -98,7 +98,12 @@ export default function HomeFeed({
           }
           onRetry={previews.refresh}
         />
-        <SectionHeading title="모집중인 심부름" onAll={() => router.navigate(ROUTES.LOST_FOUND)} />
+        <SectionHeading
+          title="모집중인 심부름"
+          onAll={() =>
+            router.navigate({ pathname: ROUTES.LOST_FOUND, params: { board: "errand" } })
+          }
+        />
         {activeErrands.slice(0, 3).map((item, index) => {
           const [photo] = getErrandPhotos(item);
           return (
@@ -125,7 +130,10 @@ export default function HomeFeed({
         })}
       </View>
       <View style={styles.section}>
-        <SectionHeading title="현재 찾는 분실물" onAll={() => router.navigate(ROUTES.LOST_FOUND)} />
+        <SectionHeading
+          title="현재 찾는 분실물"
+          onAll={() => router.navigate({ pathname: ROUTES.LOST_FOUND, params: { board: "lost" } })}
+        />
         <PreviewState
           {...previews.lost}
           empty={

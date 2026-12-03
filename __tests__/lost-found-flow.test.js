@@ -47,6 +47,10 @@ async function mount(
     navigate: jest.fn(),
     back: jest.fn(),
     canGoBack: jest.fn(() => true),
+    setParams: updates => {
+      params = { ...params, ...updates };
+      tree.update(React.createElement(Screen));
+    },
   };
   const alerts = jest.fn();
   const load = createLoader(
