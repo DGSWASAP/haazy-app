@@ -97,6 +97,8 @@ function fields({ categoryId, title, content, price, location }) {
   let bodyContent = content;
   if (place) bodyContent = `${LOCATION_MARKER}장소: ${place}\n\n${content ?? ""}`;
   else if (content?.startsWith(LOCATION_MARKER)) bodyContent = LOCATION_MARKER + content;
+  if (bodyContent?.length > 10000)
+    throw new Error("장소를 포함한 상세 내용은 10,000자 이하로 입력해주세요.");
   return {
     categoryId,
     title: title.trim(),

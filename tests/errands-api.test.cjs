@@ -138,3 +138,16 @@ test("random matching posts no body and accepts new and already matched outcomes
   const { api } = harness({ errandId: 16 });
   await assert.rejects(api.randomMatchErrand(15, "token"));
 });
+
+test("errand supports server point and content limits including encoded location", async () => {
+  const { api, calls } = harness(15);
+  await api.createErrand({ ...body, price: 2147483647, content: "가".repeat(10000) }, "token");
+  assert.equal(calls[0].body.price, 2147483647);
+  assert.equal(calls[0].body.content.length, 10000);
+  assert.throws(() => api.createErrand({ ...body, content: "가".repeat(10001) }), /10,000/);
+  assert.throws(
+    () => api.createErrand({ ...body, location: "본관", content: "가".repeat(10000) }),
+    /10,000/
+  );
+  assert.equal(calls.length, 1);
+});
