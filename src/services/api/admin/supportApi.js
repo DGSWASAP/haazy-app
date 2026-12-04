@@ -1,4 +1,6 @@
 import { request } from "../api";
+import { integerJson } from "../integerJson";
+import { positiveId } from "../id";
 
 export const REPORT_STATUSES = { PENDING: "대기", RESOLVED: "해결", DISMISSED: "기각" };
 export const INQUIRY_STATUSES = { OPEN: "접수", ANSWERED: "답변 완료", CLOSED: "종료" };
@@ -22,7 +24,6 @@ function report(value) {
   const item = value?.report;
   if (
     !validId(item?.id) ||
-    !validId(item.targetId) ||
     !text(item.targetType) ||
     !text(item.reason) ||
     !Object.hasOwn(REPORT_STATUSES, item.status) ||
@@ -31,6 +32,7 @@ function report(value) {
     invalid();
   return {
     ...item,
+    targetId: positiveId(item.targetId),
     reporterId: value.reporterId,
     targetAuthorId: value.targetAuthorId,
     processedBy: value.processedBy,
@@ -48,6 +50,7 @@ async function list(kind, { page = 0, size = 20, status } = {}, token, signal) {
   )
     invalid();
   const result = await request(`/api/admin/${kind}`, token, {
+    json: integerJson,
     query: { page, size, status: status || undefined },
     signal,
   });
@@ -69,7 +72,7 @@ export const listAdminInquiries = (options, token, signal) =>
 
 export async function getAdminReport(id, token, signal) {
   if (!validId(id)) invalid();
-  const value = await request(`/api/admin/reports/${id}`, token, { signal });
+  const value = await request(`/api/admin/reports/${id}`, token, { signal, json: integerJson });
   const item = report(value?.summary);
   if (
     item.id !== id ||
@@ -96,6 +99,7 @@ export async function processReport(id, { status, resolutionNote }, token) {
     invalid();
   const value = report(
     await request(`/api/admin/reports/${id}`, token, {
+      json: integerJson,
       method: "PATCH",
       body: { status, resolutionNote: resolutionNote.trim() },
     })

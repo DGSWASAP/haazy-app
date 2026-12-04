@@ -196,6 +196,21 @@ export default function Signup() {
         </View>
 
         <View style={styles.confirm_container}>
+          <View style={styles.footer}>
+            {[
+              ["terms", "서비스 이용약관"],
+              ["privacy", "개인정보 처리방침"],
+            ].map(([kind, title]) => (
+              <TouchableOpacity
+                key={kind}
+                accessibilityRole="link"
+                accessibilityLabel={title}
+                onPress={() => router.push({ pathname: ROUTES.GUIDES, params: { kind } })}
+              >
+                <Text style={[styles.footerText, styles.link]}>{title}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           <View style={styles.error_container}>
             <ErrorText message={error} />
           </View>

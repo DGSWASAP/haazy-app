@@ -1,11 +1,11 @@
-import Constants from "expo-constants";
+import { isRunningInExpoGo } from "expo";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Platform } from "react-native";
 
 export function getPushMessaging() {
   if (Platform.OS !== "android" && Platform.OS !== "ios")
     throw new Error("웹에서는 기기 푸시 등록을 지원하지 않습니다.");
-  if (Constants.executionEnvironment === "storeClient")
+  if (isRunningInExpoGo())
     throw new Error("푸시 알림은 개발 빌드 또는 설치된 앱에서 사용할 수 있습니다.");
   try {
     return Platform.OS === "android" ? androidMessaging() : iosMessaging();

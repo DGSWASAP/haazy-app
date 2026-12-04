@@ -3,8 +3,19 @@
 (단, API Key나 Secret Key, 서버 주소 같은 환경 정보는 .env로 관리합니다.)
 */
 
-const BaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL || "";
-export const BASE_URL = BaseUrl.trim().replace(/\/+$/, "");
+function configuredBaseUrl(value) {
+  const address = value?.trim();
+  if (!address || !/^https?:\/\//i.test(address) || /[?#]/.test(address)) return "";
+  try {
+    const url = new URL(address);
+    if (!url.hostname || url.username || url.password) return "";
+    return url.href.replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
+export const BASE_URL = configuredBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL);
 
 export const API_ENDPOINTS = {
   SIGNUP: "/auth/user/signup",

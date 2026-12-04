@@ -211,10 +211,12 @@ export function getSession(expectedToken) {
     return snapshot;
   });
 }
-export function saveSession(tokens) {
-  return withSessionStorage(async () =>
-    storeSession(tokens, Platform.OS === "web" ? null : await readMobileRecord())
-  );
+export function saveSession(tokens, signal) {
+  return withSessionStorage(async () => {
+    const previous = Platform.OS === "web" ? null : await readMobileRecord();
+    if (signal?.aborted) return null;
+    return storeSession(tokens, previous);
+  });
 }
 export function replaceSession(expectedRevision, tokens) {
   return withSessionStorage(async () => {
@@ -238,6 +240,14 @@ export function clearSessionIfCurrent(expectedRevision, { retryLogout = false } 
     const logouts = new Set(pendingLogouts(current));
     if (retryLogout && current.refreshToken) logouts.add(current.refreshToken);
     await removeSession([...logouts]);
+    return true;
+  });
+}
+export function clearSessionForIdentity(expectedIdentityRevision) {
+  return withSessionStorage(async () => {
+    const current = await loadSession();
+    if (!current || current.identityRevision !== expectedIdentityRevision) return false;
+    await removeSession(pendingLogouts(current));
     return true;
   });
 }

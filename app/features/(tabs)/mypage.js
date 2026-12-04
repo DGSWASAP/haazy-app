@@ -141,6 +141,14 @@ export default function MyPage({
           ) : null}
           {status === "authenticated" && profile?.grade === "ADMIN" ? (
             <MenuCard
+              icon={<Ionicons name="shield-checkmark-outline" size={24} color="#111111" />}
+              title="심부름 정산 검토"
+              description="운영자 검토와 최종 판정"
+              onPress={() => router.push(ROUTES.ADMIN_REVIEWS)}
+            />
+          ) : null}
+          {status === "authenticated" && profile?.grade === "ADMIN" ? (
+            <MenuCard
               icon={<Ionicons name="people-outline" size={24} color="#111111" />}
               title="회원 관리"
               description="관리자 전용 사용자 조회 및 계정 관리"

@@ -38,6 +38,8 @@ async function mount(fetch) {
     "../../src/components/SessionGate": { __esModule: true, default: ({ children }) => children },
     "../../src/components/mypage/SubPageHeader": { __esModule: true, default: "Header" },
     "../../src/components/mypage/ProfileAvatar": { __esModule: true, default: "Avatar" },
+    "../../src/components/community/MemberActions": { __esModule: true, default: "MemberActions" },
+    "../../src/components/chat/OpenChatButton": { __esModule: true, default: "OpenChatButton" },
     "../../src/providers/CurrentUserProvider": { useCurrentUser: () => ({ profile: { id: 1 } }) },
     "../../src/services/api/mypageApi": { getPublicProfile },
     "../../src/services/session": { getAccessToken: async () => "token" },

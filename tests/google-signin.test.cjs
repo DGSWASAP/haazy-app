@@ -4,9 +4,11 @@ const createLoader = require("./helpers/load-module.cjs");
 
 function setup(options = {}) {
   const calls = [];
+  let sdkLoads = 0;
   const load = createLoader(
     {
-      "expo-constants": { executionEnvironment: options.expoGo ? "storeClient" : "bare" },
+      expo: { isRunningInExpoGo: () => Boolean(options.expoGo) },
+      "expo-constants": { executionEnvironment: options.executionEnvironment || "bare" },
       "react-native": { Platform: { OS: options.platform || "android" } },
       "./api/auth/auth": {
         getGoogleConfig: async signal => {
@@ -15,38 +17,69 @@ function setup(options = {}) {
           return { clientId: options.clientId ?? "web-client.apps.googleusercontent.com" };
         },
       },
-      "@react-native-google-signin/google-signin": {
-        statusCodes: { SIGN_IN_CANCELLED: "cancel", PLAY_SERVICES_NOT_AVAILABLE: "unavailable" },
-        GoogleSignin: {
-          configure: config => calls.push(["configure", config]),
-          hasPlayServices: async () => {
-            calls.push(["play"]);
-            if (options.playError) throw { code: "unavailable" };
-            return true;
+      get "@react-native-google-signin/google-signin"() {
+        sdkLoads++;
+        if (options.sdkMissing) throw new Error("RNGoogleSignin could not be found");
+        return {
+          statusCodes: { SIGN_IN_CANCELLED: "cancel", PLAY_SERVICES_NOT_AVAILABLE: "unavailable" },
+          GoogleSignin: {
+            configure: config => calls.push(["configure", config]),
+            hasPlayServices: async () => {
+              calls.push(["play"]);
+              if (options.playError) throw { code: "unavailable" };
+              return true;
+            },
+            signOut: async () => {
+              calls.push(["signOut"]);
+              await Promise.resolve();
+              if (options.signOutError) throw options.signOutError;
+              options.onSignOut?.();
+              if (options.accountState) options.accountState.selectedToken = null;
+            },
+            signIn: async () => {
+              calls.push(["signIn"]);
+              if (options.signInError) throw options.signInError;
+              if (options.accountState) {
+                const account = options.accountState;
+                account.selectedToken ||= account.nextToken;
+                return { type: "success", data: { idToken: account.selectedToken } };
+              }
+              return options.result || { type: "success", data: { idToken: "google-id-token" } };
+            },
           },
-          signOut: async () => {
-            calls.push(["signOut"]);
-            await Promise.resolve();
-            if (options.signOutError) throw options.signOutError;
-            options.onSignOut?.();
-            if (options.accountState) options.accountState.selectedToken = null;
-          },
-          signIn: async () => {
-            calls.push(["signIn"]);
-            if (options.signInError) throw options.signInError;
-            if (options.accountState) {
-              const account = options.accountState;
-              account.selectedToken ||= account.nextToken;
-              return { type: "success", data: { idToken: account.selectedToken } };
-            }
-            return options.result || { type: "success", data: { idToken: "google-id-token" } };
-          },
-        },
+        };
       },
     },
     { process: { env: { EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: options.iosClientId } } }
   );
-  return { calls, signIn: load("src/services/googleSignIn.js").getGoogleIdToken };
+  return {
+    calls,
+    sdkLoads: () => sdkLoads,
+    signIn: load("src/services/googleSignIn.js").getGoogleIdToken,
+  };
+}
+
+test("Android development builds accept storeClient when running outside Expo Go", async () => {
+  const { signIn } = setup({ executionEnvironment: "storeClient" });
+  assert.equal(await signIn(), "google-id-token");
+});
+
+test("Expo Go is rejected before config or native SDK loading even when constants report bare", async () => {
+  const h = setup({ expoGo: true });
+  await assert.rejects(h.signIn(), /개발 빌드/);
+  assert.deepEqual(h.calls, []);
+  assert.equal(h.sdkLoads(), 0);
+});
+
+test("an Android build without the Google native module explains that a new build is required", async () => {
+  const { signIn } = setup({ sdkMissing: true });
+  await assert.rejects(signIn(), /새.*빌드/);
+});
+
+for (const code of [10, "10"]) {
+  test(`Android OAuth configuration error ${JSON.stringify(code)} is distinguishable from a network failure`, async () => {
+    await assert.rejects(setup({ signInError: { code } }).signIn(), /Google 로그인 설정.*10/);
+  });
 }
 
 test("native Google login requests an ID token for the backend client", async () => {

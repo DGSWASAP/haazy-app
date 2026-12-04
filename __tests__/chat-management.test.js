@@ -45,7 +45,10 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
       "expo-status-bar": { StatusBar: "StatusBar" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "../../components/LiquidGlass": { default: "Glass", __esModule: true },
+      "../../components/mypage/ProfileAvatar": { default: "ProfileAvatar", __esModule: true },
+      "../../components/community/MemberActions": { default: "MemberActions", __esModule: true },
       "../../services/session": {
+        getAccessToken: async () => session?.accessToken,
         getSession: async () => session,
         subscribeSession: listener => {
           subscribers.add(listener);
@@ -53,6 +56,10 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
         },
       },
       "../../services/api/chat/chatApi": {
+        fetchConversationPage: async options => {
+          const content = await (api.fetchConversations ?? (async () => [room]))(options);
+          return { content, page: options.page, size: 20, totalPages: 1, hasNext: false };
+        },
         fetchConversations: async () => [room],
         getChatRoom: async () => room,
         ...api,
@@ -402,7 +409,7 @@ test.each([500, 408])(
   }
 );
 
-test("list_creation_selects_server_room_and_information_renders_updated_email_list", async () => {
+test("list creation selects the server room and information renders updated member identities", async () => {
   const select = jest.fn();
   const list = await mount({
     file: "ConversationListScreen",
@@ -425,11 +432,41 @@ test("list_creation_selects_server_room_and_information_renders_updated_email_li
     await act(async () =>
       info.tree.root
         .findByType("ChatManagementForm")
-        .props.onSuccess({ ...room, participants: [...room.participants, "friend@dgsw.hs.kr"] })
+        .props.onSuccess({
+          ...room,
+          participants: [...room.participants, "friend@dgsw.hs.kr"],
+          members: [{ id: "9", nickname: "친구 별명", available: true }],
+        })
     );
     expect(info.tree.root.findAllByType("Text").map(node => node.props.children)).toContain(
-      "friend@dgsw.hs.kr"
+      "친구 별명"
     );
+  } finally {
+    await info.dispose();
+  }
+});
+
+test("direct chat information exposes available members without legacy emails or group invites", async () => {
+  const info = await mount({
+    file: "ConversationInfoScreen",
+    props: { conversationId: "15" },
+    formMock: true,
+    api: {
+      getChatRoom: async () => ({
+        ...room,
+        kind: "DIRECT",
+        members: [
+          { id: "9", nickname: "친구 별명", available: true },
+          { id: "10", nickname: "탈퇴한 사용자", available: false },
+        ],
+      }),
+    },
+  });
+  try {
+    expect(info.tree.root.findAllByType("ChatManagementForm")).toHaveLength(0);
+    expect(info.tree.root.findByType("MemberActions").props.userId).toBe("9");
+    expect(info.byLabel("탈퇴한 사용자 프로필").props.disabled).toBe(true);
+    expect(JSON.stringify(info.tree.toJSON())).not.toContain("owner@dgsw.hs.kr");
   } finally {
     await info.dispose();
   }

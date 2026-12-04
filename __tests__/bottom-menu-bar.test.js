@@ -144,15 +144,31 @@ test.each(["lost-found/write", "lost-found/detail"])(
     )
 );
 
-test("home_tab_bar_floats_over_content_without_an_opaque_container", () =>
-  withBar((tabs, emit, navigate, root) => {
-    const container = root.findAllByType("View")[0];
-    const style = Object.assign({}, ...[container.props.style].flat().filter(Boolean));
-    expect(style.backgroundColor).toBe("transparent");
-    expect(style.position).toBe("absolute");
-    expect(style.bottom).toBe(0);
-    expect(container.props.pointerEvents).toBe("box-none");
+test("the tab bar floats over every tab without painting or blocking the surrounding area", () => {
+  const routes = ["lost-found", "register", "chat", "home/Home", "mypage"].map(name => ({
+    key: name,
+    name,
   }));
+  return withBar(
+    async (tabs, emit, navigate, root, { select }) => {
+      for (const [index, route] of routes.entries()) {
+        await select(index);
+        expect(
+          root.findByProps({ accessibilityLabel: route.name }).props.accessibilityState
+        ).toEqual({ selected: true });
+        const container = root.findAllByType("View")[0];
+        const style = Object.assign({}, ...[container.props.style].flat().filter(Boolean));
+        expect(style).toMatchObject({
+          backgroundColor: "transparent",
+          position: "absolute",
+          bottom: 0,
+        });
+        expect(container.props.pointerEvents).toBe("box-none");
+      }
+    },
+    { routes }
+  );
+});
 
 test.each([
   ["ios", true, true],

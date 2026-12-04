@@ -50,6 +50,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     getErrandRole,
   };
   const mocks = {
+    "@components/chat/OpenChatButton": { default: "OpenChatButton", __esModule: true },
     "../services/session": { subscribeSession: () => () => {} },
     "react-native": {
       ...Object.fromEntries(
