@@ -319,3 +319,55 @@ test("binary bytes from an old account are rejected after an account switch", as
     error => error.code === "SESSION_CHANGED"
   );
 });
+
+test("lost listing loads every server page before filtering and deduplicates moving entries", async () => {
+  const pages = [
+    Array.from({ length: 100 }, (_, index) => ({ ...item, id: index + 1 })),
+    [
+      { ...item, id: 100 },
+      { ...item, id: 101, title: "다음 페이지 지갑" },
+    ],
+  ];
+  const calls = [];
+  const load = createLoader({
+    "react-native": { Platform: { OS: "ios" } },
+    "../api": {
+      request: async (path, token, options) => {
+        calls.push({ path, token, ...options });
+        return pages[options.query.page];
+      },
+    },
+  });
+  const controller = new AbortController();
+  const items = await load("src/services/api/lostFound/lostFoundApi.js").listLostItems(
+    "token",
+    controller.signal
+  );
+  assert.equal(items.length, 101);
+  assert.equal(items.at(-1).title, "다음 페이지 지갑");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.map(call => call.query))), [
+    { page: 0, size: 100 },
+    { page: 1, size: 100 },
+  ]);
+  assert.ok(calls.every(call => call.signal === controller.signal && call.token === "token"));
+});
+
+test("lost listing stops requesting later pages after cancellation", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const load = createLoader({
+    "react-native": { Platform: { OS: "ios" } },
+    "../api": {
+      request: async () => {
+        calls += 1;
+        controller.abort();
+        return Array.from({ length: 100 }, (_, index) => ({ ...item, id: index + 1 }));
+      },
+    },
+  });
+  await assert.rejects(
+    load("src/services/api/lostFound/lostFoundApi.js").listLostItems("token", controller.signal),
+    /취소/
+  );
+  assert.equal(calls, 1);
+});

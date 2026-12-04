@@ -88,9 +88,18 @@ function normalizeItem(raw, expectedId) {
   };
 }
 export async function listLostItems(token, signal) {
-  const items = await request("/lost/items", token, { signal });
-  if (!Array.isArray(items)) throw new Error("분실물 목록 응답이 올바르지 않습니다.");
-  return items.map(item => normalizeItem(item));
+  const items = new Map();
+  const size = 100;
+  for (let page = 0; ; page += 1) {
+    if (signal?.aborted) throw new Error("분실물 목록 조회가 취소되었습니다.");
+    const batch = await request("/lost/items", token, { query: { page, size }, signal });
+    if (!Array.isArray(batch)) throw new Error("분실물 목록 응답이 올바르지 않습니다.");
+    for (const raw of batch) {
+      const item = normalizeItem(raw);
+      items.set(item.id, item);
+    }
+    if (batch.length < size) return [...items.values()];
+  }
 }
 export async function getLostItem(id, token, signal) {
   const key = itemId(id);
