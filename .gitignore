@@ -70,3 +70,5 @@ artifacts/
 
 _bmad
 _bmad-output
+.codex
+graphify-out/
