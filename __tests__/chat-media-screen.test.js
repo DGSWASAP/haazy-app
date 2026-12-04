@@ -3,12 +3,13 @@ const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-async function mount(props = {}) {
+async function mount(props = {}, platform = "web") {
   let photo = null,
     sequence = 0,
     messages = props.initialMessages || [];
   const router = { push: jest.fn(), back: jest.fn() };
   const writeText = jest.fn().mockResolvedValue(undefined);
+  const setStringAsync = jest.fn().mockResolvedValue(true);
   const clear = jest.fn(() => {
     photo = null;
   });
@@ -28,7 +29,8 @@ async function mount(props = {}) {
           ].map(x => [x, x])
         ),
         StyleSheet: { create: v => v },
-        Platform: { OS: "web", select: v => v.web || v.default },
+        BackHandler: { addEventListener: () => ({ remove() {} }) },
+        Platform: { OS: platform, select: v => v[platform] || v.native || v.default },
         FlatList: p =>
           React.createElement(
             "FlatList",
@@ -47,6 +49,7 @@ async function mount(props = {}) {
       "expo-status-bar": { StatusBar: "StatusBar" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "expo-blur": {},
+      "expo-clipboard": { setStringAsync },
       "expo-linear-gradient": {},
       "@react-native-masked-view/masked-view": {},
       "../../hooks/useChatPhoto": {
@@ -80,6 +83,7 @@ async function mount(props = {}) {
     tree,
     router,
     writeText,
+    setStringAsync,
     clear,
     async photo(value) {
       photo = value;
@@ -170,6 +174,31 @@ test("long press opens the anchored icon menu; copy and report target the select
     await h.close();
   }
 });
+
+test.each(["android", "ios"])(
+  "%s chat copy retries until the clipboard accepts the original text",
+  async platform => {
+    const text = "채팅 메시지\n원문";
+    const h = await mount(
+      { initialMessages: [{ id: "41", from: "user", text, kind: "TEXT" }] },
+      platform
+    );
+    const menu = () => h.tree.root.findAllByProps({ accessibilityRole: "menu" });
+    const copy = () => h.tree.root.findByProps({ accessibilityLabel: "복사" }).props.onPress();
+    try {
+      h.setStringAsync.mockResolvedValueOnce(false);
+      await act(async () => h.tree.root.findByProps({ testID: "message-41" }).props.onLongPress());
+      await act(async () => copy());
+      expect(h.setStringAsync).toHaveBeenLastCalledWith(text);
+      expect(JSON.stringify(h.tree.toJSON())).toContain("메시지를 복사하지 못했습니다");
+      expect(menu()).toHaveLength(1);
+      await act(async () => copy());
+      expect(menu()).toHaveLength(0);
+    } finally {
+      await h.close();
+    }
+  }
+);
 
 test("the photo dropdown requires confirmation and server success to delete a live photo", async () => {
   const remove = jest.fn().mockRejectedValueOnce(new Error("삭제 실패")).mockResolvedValue(true);

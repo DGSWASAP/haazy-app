@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRef, useState } from "react";
 import {
   AccessibilityInfo,
-  Clipboard,
   Platform,
   Pressable,
   ScrollView,
@@ -38,8 +37,11 @@ export default function ChatMessageMenu({ anchor, alignRight, text, onReport, on
   const copy = async () => {
     try {
       if (Platform.OS === "web") await navigator.clipboard.writeText(text);
-      // shortcut: use the pinned React Native clipboard until its native API is removed.
-      else Clipboard.setString(text);
+      else {
+        // Older development builds may not include the Clipboard native module.
+        const { setStringAsync } = require("expo-clipboard");
+        if (!(await setStringAsync(text))) throw new Error("Clipboard write failed");
+      }
       AccessibilityInfo?.announceForAccessibility?.("메시지를 복사했습니다.");
       onClose();
     } catch {
