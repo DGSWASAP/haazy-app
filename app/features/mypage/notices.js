@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
+import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import {
   OperationField,
   OperationsPage,
@@ -186,7 +187,7 @@ function NoticeContent({ id, page, onPage, onSelect, canManage }) {
               <Text style={styles.muted}>{new Date(item.createdAt).toLocaleString("ko-KR")}</Text>
             </Pressable>
           ))}
-          <NoticePagination page={page} hasNext={data.hasNext} onPage={onPage} />
+          <OperationPagination page={page} hasNext={data.hasNext} onPage={onPage} />
         </>
       ) : null}
       {error ? (
@@ -196,42 +197,6 @@ function NoticeContent({ id, page, onPage, onSelect, canManage }) {
         </>
       ) : null}
     </OperationsPage>
-  );
-}
-
-function NoticePagination({ page, hasNext, onPage }) {
-  return (
-    <View style={noticeStyles.pagination}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="이전 페이지"
-        disabled={page === 0}
-        onPress={() => onPage(page - 1)}
-        style={noticeStyles.iconButton}
-      >
-        <Ionicons
-          name="chevron-back-outline"
-          size={21}
-          color={page === 0 ? SEMANTIC.secondaryMuted : SEMANTIC.textSecondary}
-          accessible={false}
-        />
-      </Pressable>
-      <Text style={noticeStyles.pageNumber}>페이지 {page + 1}</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="다음 페이지"
-        disabled={!hasNext}
-        onPress={() => onPage(page + 1)}
-        style={noticeStyles.iconButton}
-      >
-        <Ionicons
-          name="chevron-forward-outline"
-          size={21}
-          color={hasNext ? SEMANTIC.textSecondary : SEMANTIC.secondaryMuted}
-          accessible={false}
-        />
-      </Pressable>
-    </View>
   );
 }
 
@@ -313,6 +278,4 @@ function NoticeEditor({ noticeId, initialNotice, onClose, onSaved }) {
 
 const noticeStyles = StyleSheet.create({
   iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  pagination: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12 },
-  pageNumber: { fontSize: 16, color: SEMANTIC.textPrimary },
 });

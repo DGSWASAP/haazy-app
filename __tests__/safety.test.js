@@ -12,7 +12,9 @@ function setup(api, params = {}, profileId = 1) {
       Text: "Text",
       Pressable: "Pressable",
       ActivityIndicator: "ActivityIndicator",
+      StyleSheet: { create: value => value },
     },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
     "expo-router": {
       useFocusEffect: cb => React.useEffect(cb, [cb]),
       useLocalSearchParams: () => params,
@@ -146,6 +148,45 @@ test("failed unblock retains the user and confirmation; successful unblock reloa
     expect(JSON.stringify(tree.toJSON())).toContain("해제 실패");
     await act(async () => tree.root.findByProps({ title: "차단 해제 확인" }).props.onPress());
     expect(JSON.stringify(tree.toJSON())).toContain("차단한 사용자가 없습니다");
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test("blocked users use page arrows and retry a failed page without showing stale users", async () => {
+  let failed = false;
+  const { load } = setup({
+    listBlockedUsers: async ({ page }) => {
+      if (page === 1 && !failed) {
+        failed = true;
+        throw new Error("차단 목록 연결 실패");
+      }
+      return {
+        content: [{ userId: String(page + 2), nickname: page === 0 ? "첫 사용자" : "다음 사용자" }],
+        hasNext: page === 0,
+      };
+    },
+  });
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(React.createElement(load("app/features/mypage/blocks.js").default));
+    });
+    const action = accessibilityLabel => tree.root.findByProps({ accessibilityLabel });
+    expect(tree.root.findAllByProps({ title: "새로고침" })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ title: "다시 불러오기" })).toHaveLength(0);
+    expect(action("이전 페이지").props.disabled).toBe(true);
+    expect(action("다음 페이지").props.disabled).toBe(false);
+    await act(async () => action("다음 페이지").props.onPress());
+    expect(JSON.stringify(tree.toJSON())).toContain("차단 목록 연결 실패");
+    expect(JSON.stringify(tree.toJSON())).not.toContain("첫 사용자");
+    await act(async () => tree.root.findByProps({ title: "다시 불러오기" }).props.onPress());
+    expect(JSON.stringify(tree.toJSON())).toContain("다음 사용자");
+    expect(action("이전 페이지").props.disabled).toBe(false);
+    expect(action("다음 페이지").props.disabled).toBe(true);
+    await act(async () => action("이전 페이지").props.onPress());
+    expect(JSON.stringify(tree.toJSON())).toContain("첫 사용자");
+    expect(JSON.stringify(tree.toJSON())).not.toContain("다음 사용자");
   } finally {
     if (tree) await act(async () => tree.unmount());
   }

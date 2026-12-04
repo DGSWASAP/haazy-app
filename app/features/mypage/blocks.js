@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
+import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import ProfileAvatar from "../../../src/components/mypage/ProfileAvatar";
 import {
   OperationsPage,
@@ -69,7 +70,7 @@ function BlockedUsers() {
   };
   return (
     <OperationsPage title="차단한 사용자">
-      <Text>차단을 해제하면 개인 메시지와 새로운 매칭이 다시 허용됩니다.</Text>
+      <Text style={styles.muted}>차단을 해제하면 개인 메시지와 새로운 매칭이 다시 허용됩니다.</Text>
       {!data && !error ? <ActivityIndicator accessibilityLabel="차단 목록 불러오는 중" /> : null}
       {data?.content.map(item => (
         <View key={item.userId} style={styles.card}>
@@ -79,7 +80,7 @@ function BlockedUsers() {
           </View>
           {confirm === item.userId ? (
             <>
-              <Text>이 사용자의 차단을 해제할까요?</Text>
+              <Text style={styles.text}>이 사용자의 차단을 해제할까요?</Text>
               <PrimaryButton title="차단 해제 확인" loading={busy} onPress={remove} />
               <PrimaryButton title="취소" disabled={busy} onPress={() => setConfirm(null)} />
             </>
@@ -92,24 +93,18 @@ function BlockedUsers() {
           )}
         </View>
       ))}
-      {data && !data.content.length ? <Text>차단한 사용자가 없습니다.</Text> : null}
-      {data ? (
-        <View style={styles.row}>
-          <PrimaryButton
-            title="이전 페이지"
-            disabled={busy || page === 0}
-            onPress={() => setPage(page - 1)}
-          />
-          <Text>{page + 1} 페이지</Text>
-          <PrimaryButton
-            title="다음 페이지"
-            disabled={busy || !data.hasNext}
-            onPress={() => setPage(page + 1)}
-          />
-        </View>
+      {data && !data.content.length ? (
+        <Text style={styles.text}>차단한 사용자가 없습니다.</Text>
       ) : null}
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
-      <PrimaryButton title="새로고침" disabled={busy} onPress={load} />
+      {data ? (
+        <OperationPagination page={page} hasNext={data.hasNext} onPage={setPage} disabled={busy} />
+      ) : null}
+      {error ? (
+        <>
+          <Text accessibilityRole="alert">{error}</Text>
+          <PrimaryButton title="다시 불러오기" disabled={busy} onPress={load} />
+        </>
+      ) : null}
     </OperationsPage>
   );
 }
