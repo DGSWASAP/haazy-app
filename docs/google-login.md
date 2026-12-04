@@ -21,9 +21,19 @@ EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=<Google Cloud의 iOS OAuth Client ID>
 
 서버의 Web Client ID와 같은 Google Cloud 프로젝트에 Android OAuth 클라이언트를 등록한다. 패키지 이름은 `com.heepal.haazyrn`이며 실제 설치할 앱 서명 인증서의 SHA-1이 필요하다. 개발 빌드, 배포 빌드, Play App Signing의 인증서가 다르면 각각 등록한다.
 
+개발 빌드가 아직 설치되어 있지 않다면 아래 명령으로 빌드해 설치한다.
+
 ```sh
 npx expo run:android
 ```
+
+개발 빌드가 설치되어 있다면 아래 명령으로 Metro를 실행하고 터미널에서 `a`를 눌러 에뮬레이터의 Haazy 앱을 연다.
+
+```sh
+npx expo start --dev-client
+```
+
+`Expo Go에서 실행 중입니다` 안내가 보이면 Haazy 개발 앱을 다시 연다. Haazy 개발 앱의 패키지는 `com.heepal.haazyrn`이고 Expo Go의 패키지는 `host.exp.exponent`다.
 
 ## iOS
 
