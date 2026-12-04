@@ -35,9 +35,13 @@ npx expo run:ios
 
 SDK 또는 Client ID를 변경하면 네이티브 앱을 다시 빌드해야 한다. Expo Go에서는 Google 로그인 버튼을 누르면 개발 빌드가 필요하다는 안내가 표시된다.
 
+Expo Go는 `isRunningInExpoGo()`로 판별한다. SDK 58의 `executionEnvironment`는 개발 빌드에서도 `storeClient`일 수 있으므로 Google 로그인 지원 여부를 이 값으로 판단하지 않는다.
+
+Android에서 오류 10이 표시되면 Google Cloud의 Android OAuth 클라이언트에 등록한 패키지 이름과 설치된 앱 서명 SHA-1, 서버가 제공하는 Web Client ID의 프로젝트를 확인한다. 네이티브 모듈 누락 안내가 표시되면 Google Sign-In SDK가 포함된 앱을 다시 빌드하고 설치한다.
+
 ## Web
 
-서버의 Web OAuth 클라이언트에 배포 origin과 개발 origin을 승인된 JavaScript 원본으로 등록한다. 로컬 기본값은 `http://localhost:8081`이다. 포트를 바꾸면 해당 origin도 등록한다. 운영 origin은 HTTPS를 사용한다. 백엔드 CORS에도 동일한 origin을 허용하여 공개 설정 조회와 로그인 POST가 브라우저에서 통과해야 한다.
+서버의 Web OAuth 클라이언트에 배포 origin과 개발 origin을 승인된 JavaScript 원본으로 등록한다. `npm run web`의 로컬 기본값은 `http://localhost:3000`이다. 포트를 바꾸면 해당 origin도 등록한다. 운영 origin은 HTTPS를 사용한다. 백엔드 CORS에도 동일한 origin을 허용하여 공개 설정 조회와 로그인 POST가 브라우저에서 통과해야 한다.
 
 Google Identity Services 공식 버튼이 팝업 인증을 수행한다. 브라우저에서 Google 스크립트를 차단하거나 설정 요청이 실패하면 재시도 버튼을 표시한다. 인증 팝업을 닫으면 현재 로그인 화면에서 다시 시도할 수 있다.
 
@@ -52,7 +56,7 @@ Google Identity Services 공식 버튼이 팝업 인증을 수행한다. 브라�
 
 ## 참고
 
-- [Expo SDK 54 AuthSession 문서](https://github.com/expo/expo/blob/sdk-54/docs/pages/versions/v54.0.0/sdk/auth-session.mdx)
+- [Expo SDK 58 문서](https://docs.expo.dev/versions/v58.0.0/)
 - [Google Sign-In Expo 설정](https://react-native-google-signin.github.io/docs/setting-up/expo)
 - [Google Identity Services Web 버튼](https://developers.google.com/identity/gsi/web/guides/display-button)
 
