@@ -2,6 +2,7 @@ import { request } from "../api";
 import { positiveId } from "../id";
 import { integerJson } from "../integerJson";
 import { stripServerWhitespace } from "../wireText";
+import { isPageRequest, matchesPage } from "../pagination";
 
 export const NOTICE_LENGTH_ERROR =
   "앞뒤 공백을 빼고 제목은 1~100자, 본문은 1~5,000자로 입력해주세요.";
@@ -25,29 +26,13 @@ function notice(value, detail = false) {
 }
 
 export async function listNotices({ page = 0, size = 20 } = {}, token, signal) {
-  if (
-    !Number.isSafeInteger(page) ||
-    page < 0 ||
-    !Number.isSafeInteger(size) ||
-    size < 1 ||
-    size > 100
-  )
-    throw new Error("공지 목록 페이지를 확인해주세요.");
+  if (!isPageRequest(page, size)) throw new Error("공지 목록 페이지를 확인해주세요.");
   const value = await request("/api/notices", token, {
     query: { page, size },
     signal,
     json: integerJson,
   });
-  if (
-    !Array.isArray(value?.content) ||
-    value.page !== page ||
-    value.size !== size ||
-    !Number.isSafeInteger(value.totalPages) ||
-    value.totalPages < 0 ||
-    !Number.isSafeInteger(value.totalElements) ||
-    value.totalElements < 0 ||
-    typeof value.hasNext !== "boolean"
-  )
+  if (!matchesPage(value, page, size) || typeof value.hasNext !== "boolean")
     throw new Error("공지 목록을 확인하지 못했습니다.");
   return { ...value, content: value.content.map(item => notice(item)) };
 }
