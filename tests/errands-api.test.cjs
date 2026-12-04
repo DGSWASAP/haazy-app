@@ -110,6 +110,35 @@ test("my_history_role_compares_current_identity_and_does_not_invent_status_or_sw
   await assert.rejects(() => api.getMyErrands({}, "token"), /offline/);
 });
 
+test("random matching posts no body and accepts new and already matched outcomes", async () => {
+  for (const newlyMatched of [true, false]) {
+    const result = {
+      errandId: 15,
+      performerId: 2,
+      nickname: "도우미",
+      status: "IN_PROGRESS",
+      workflowStatus: "IN_PROGRESS",
+      newlyMatched,
+    };
+    const { api, calls } = harness(result);
+    const controller = new AbortController();
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(await api.randomMatchErrand(15, "token", controller.signal))),
+      {
+        ...result,
+        errandId: "15",
+        performerId: "2",
+      }
+    );
+    assert.equal(calls[0].path, "/api/errands/15/random-match");
+    assert.equal(calls[0].method, "POST");
+    assert.equal(calls[0].body, undefined);
+    assert.equal(calls[0].signal, controller.signal);
+  }
+  const { api } = harness({ errandId: 16 });
+  await assert.rejects(api.randomMatchErrand(15, "token"));
+});
+
 test("errand supports server point and content limits including encoded location", async () => {
   const { api, calls } = harness(15);
   await api.createErrand({ ...body, price: 2147483647, content: "가".repeat(10000) }, "token");
