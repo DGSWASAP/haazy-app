@@ -29,7 +29,7 @@ import {
 } from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
 
-const MAX_POINT = 100000;
+const MAX_POINT = 2147483647;
 
 export default function ErrandsWrite() {
   const { id } = useLocalSearchParams();
@@ -132,7 +132,7 @@ function ErrandForm({ id, userId }) {
     } catch (error) {
       if (view.signal.aborted) return;
       if (editing) Alert.alert("수정 실패", error.message || "심부름을 수정하지 못했어요.");
-      else Alert.alert("등록 실패", "서버 연결 또는 게시물 등록에 실패했습니다.");
+      else Alert.alert("등록 실패", error.message || "서버 연결 또는 게시물 등록에 실패했습니다.");
     } finally {
       pending.current = false;
       setBusy(false);
@@ -205,7 +205,7 @@ function ErrandForm({ id, userId }) {
             <TextInput
               allowFontScaling={false}
               accessibilityLabel="자세한 설명"
-              maxLength={2000}
+              maxLength={10000}
               multiline
               onChangeText={setDescription}
               placeholder={
@@ -229,9 +229,9 @@ function ErrandForm({ id, userId }) {
             <TextInput
               allowFontScaling={false}
               accessibilityLabel="가격"
-              accessibilityHint="최대 100,000 포인트"
+              accessibilityHint="최대 2,147,483,647 포인트"
               keyboardType="number-pad"
-              maxLength={6}
+              maxLength={10}
               onChangeText={updatePoint}
               placeholder="₩ 가격을 입력해주세요."
               placeholderTextColor="#aaa"

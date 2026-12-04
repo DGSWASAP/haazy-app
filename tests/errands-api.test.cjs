@@ -109,3 +109,16 @@ test("my_history_role_compares_current_identity_and_does_not_invent_status_or_sw
   await assert.rejects(() => api.getMyErrandsHistory({}, "token"), /offline/);
   await assert.rejects(() => api.getMyErrands({}, "token"), /offline/);
 });
+
+test("errand supports server point and content limits including encoded location", async () => {
+  const { api, calls } = harness(15);
+  await api.createErrand({ ...body, price: 2147483647, content: "가".repeat(10000) }, "token");
+  assert.equal(calls[0].body.price, 2147483647);
+  assert.equal(calls[0].body.content.length, 10000);
+  assert.throws(() => api.createErrand({ ...body, content: "가".repeat(10001) }), /10,000/);
+  assert.throws(
+    () => api.createErrand({ ...body, location: "본관", content: "가".repeat(10000) }),
+    /10,000/
+  );
+  assert.equal(calls.length, 1);
+});
