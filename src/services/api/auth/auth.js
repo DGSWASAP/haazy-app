@@ -22,16 +22,17 @@ export function normalizeAccessToken(value) {
   return token;
 }
 
-async function authenticate(path, body) {
-  const response = await publicRequest(path, { method: "POST", body });
+async function authenticate(path, body, signal) {
+  const response = await publicRequest(path, { method: "POST", body, signal });
+  if (signal?.aborted) return null;
   const accessToken = normalizeAccessToken(response?.accessToken || "");
-  await saveSession({ ...response, accessToken });
+  if (!(await saveSession({ ...response, accessToken }, signal))) return null;
   retryPreviousSessionLogouts();
   return accessToken;
 }
 
-export function login(email, password) {
-  return authenticate(API_ENDPOINTS.LOGIN.BASE, { email: email.trim(), password });
+export function login(email, password, signal) {
+  return authenticate(API_ENDPOINTS.LOGIN.BASE, { email: email.trim(), password }, signal);
 }
 
 export function signup({ email, emailVerificationToken, password, name, nickname }) {
@@ -61,8 +62,8 @@ export function confirmEmailVerification(email, code) {
   });
 }
 
-export function googleLogin(googleIdToken) {
-  return authenticate(API_ENDPOINTS.LOGIN.GOOGLE, { googleIdToken });
+export function googleLogin(googleIdToken, signal) {
+  return authenticate(API_ENDPOINTS.LOGIN.GOOGLE, { googleIdToken }, signal);
 }
 
 export function getGoogleConfig(signal) {

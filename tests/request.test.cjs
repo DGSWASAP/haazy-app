@@ -539,3 +539,27 @@ test("a new mobile login survives failed revocation and retries only the previou
   assert.equal((await h.session.getPendingSessionLogouts()).length, 0);
   await h.session.clearSession();
 });
+
+for (const method of ["login", "googleLogin"]) {
+  test(`${method} cannot replace a session after leaving the login screen`, async () => {
+    const started = deferred();
+    const response = deferred();
+    const controller = new AbortController();
+    const h = await mobileHarness(async () => {
+      started.resolve();
+      return response.promise;
+    });
+    const auth = h.load("src/services/api/auth/auth.js");
+    const pending =
+      method === "login"
+        ? auth.login("a@example.com", "test-password", controller.signal)
+        : auth.googleLogin("google-id-token", controller.signal);
+    await started.promise;
+    controller.abort();
+    response.resolve(reply(200, { accessToken: "late", refreshToken: refreshB, expiresIn: 3600 }));
+    await pending;
+    assert.equal((await h.session.getSession()).accessToken, "original");
+    assert.equal(h.calls[0].signal.aborted, true);
+    await h.session.clearSession();
+  });
+}

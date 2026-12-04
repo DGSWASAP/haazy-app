@@ -70,14 +70,15 @@ export default function Login() {
    * 사용자 인증 후 토큰을 SecureStore에 저장합니다.
    */
   const handleSubmit = async () => {
-    if (!isValid || pending.current || restoring) return;
-    pending.current = true;
     const controller = focus.current;
+    if (!controller || controller.signal.aborted || !isValid || pending.current || restoring)
+      return;
+    pending.current = true;
     setError(null);
     setSubmitting("password");
 
     try {
-      await login(email, password);
+      await login(email, password, controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
       // 에러 처리
@@ -95,9 +96,9 @@ export default function Login() {
   if (status === "authenticated") return <Redirect href={ROUTES.HOME} />;
 
   const handleGoogleLogin = async getIdToken => {
-    if (pending.current || restoring) return;
-    pending.current = true;
     const controller = focus.current;
+    if (!controller || controller.signal.aborted || pending.current || restoring) return;
+    pending.current = true;
     setError(null);
     setSubmitting("google");
     try {
@@ -106,7 +107,7 @@ export default function Login() {
       if (typeof idToken !== "string" || !idToken.trim()) {
         throw new Error("Google 인증 토큰을 받지 못했습니다. 다시 시도해주세요.");
       }
-      await googleLogin(idToken);
+      await googleLogin(idToken, controller.signal);
     } catch (error) {
       if (!controller.signal.aborted) {
         setError(

@@ -211,10 +211,12 @@ export function getSession(expectedToken) {
     return snapshot;
   });
 }
-export function saveSession(tokens) {
-  return withSessionStorage(async () =>
-    storeSession(tokens, Platform.OS === "web" ? null : await readMobileRecord())
-  );
+export function saveSession(tokens, signal) {
+  return withSessionStorage(async () => {
+    const previous = Platform.OS === "web" ? null : await readMobileRecord();
+    if (signal?.aborted) return null;
+    return storeSession(tokens, previous);
+  });
 }
 export function replaceSession(expectedRevision, tokens) {
   return withSessionStorage(async () => {
