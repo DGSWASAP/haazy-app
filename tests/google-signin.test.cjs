@@ -66,7 +66,7 @@ test("Android development builds accept storeClient when running outside Expo Go
 
 test("Expo Go is rejected before config or native SDK loading even when constants report bare", async () => {
   const h = setup({ expoGo: true });
-  await assert.rejects(h.signIn(), /개발 빌드/);
+  await assert.rejects(h.signIn(), /Expo Go.*Haazy 개발 앱/);
   assert.deepEqual(h.calls, []);
   assert.equal(h.sdkLoads(), 0);
 });

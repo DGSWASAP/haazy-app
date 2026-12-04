@@ -4,7 +4,9 @@ import { getGoogleConfig } from "./api/auth/auth";
 
 export async function getGoogleIdToken(signal) {
   if (isRunningInExpoGo()) {
-    throw new Error("Google 로그인은 개발 빌드 또는 설치된 앱에서 사용할 수 있습니다.");
+    throw new Error(
+      "Expo Go에서 실행 중입니다. Google 로그인을 사용하려면 설치된 Haazy 개발 앱을 열어주세요."
+    );
   }
   const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
   if (Platform.OS === "ios" && !iosClientId) {
