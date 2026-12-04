@@ -4,6 +4,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
 import { PrimaryButton } from "../../components/PrimaryButton";
+import OpenChatButton from "../../components/chat/OpenChatButton";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import { ROUTES } from "../../routes/routes";
@@ -288,7 +289,9 @@ export default function LostItemDetailScreen() {
                   <Text style={styles.error}>{deleting ? "삭제 중..." : "게시글 삭제"}</Text>
                 </Pressable>
               </View>
-            ) : null}
+            ) : (
+              <OpenChatButton key={item.id} kind="LOST_ITEM" targetId={item.id} />
+            )}
           </>
         ) : null}
       </ScrollView>

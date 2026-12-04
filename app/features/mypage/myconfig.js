@@ -14,7 +14,6 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -26,8 +25,6 @@ import {
 } from "react-native";
 
 import HaazyWordmark from "../../../assets/images/wordmark.svg";
-
-const PRIVACY_POLICY_URL = "https://dgswasap.github.io/haazy-privacy/index.html";
 
 function showMessage(title, message) {
   if (Platform.OS === "web") window.alert(`${title}\n${message}`);
@@ -142,17 +139,11 @@ export default function MyConfig() {
     }
   };
 
-  const handleOpenNotice = () => showMessage("공지사항", "공지사항 연결은 준비 중입니다.");
-  const handleOpenTerms = () => showMessage("이용약관", "이용약관 문서 연결은 준비 중입니다.");
-  const handleOpenPrivacy = async () => {
-    try {
-      await Linking.openURL(PRIVACY_POLICY_URL);
-    } catch {
-      showMessage("개인정보 처리방침", "개인정보 처리방침 페이지를 열지 못했습니다.");
-    }
-  };
-  const handleWithdraw = () =>
-    showMessage("회원 탈퇴", "회원 탈퇴는 준비 중입니다. 현재는 탈퇴나 문의가 접수되지 않습니다.");
+  const openGuide = kind => router.push({ pathname: ROUTES.GUIDES, params: { kind } });
+  const handleOpenNotice = () => router.push(ROUTES.NOTICES);
+  const handleOpenTerms = () => openGuide("terms");
+  const handleOpenPrivacy = () => openGuide("privacy");
+  const handleWithdraw = () => router.push(ROUTES.WITHDRAWAL);
 
   const showUnavailable = title =>
     showMessage(title, "서비스 준비 중입니다. 지원되면 이용할 수 있습니다.");
@@ -247,7 +238,7 @@ export default function MyConfig() {
           <Shift
             icon={<Ionicons name="ban" size={23} color="#659BFA" />}
             title="차단한 사용자"
-            onPress={() => showUnavailable("차단한 사용자")}
+            onPress={() => router.push(ROUTES.BLOCKS)}
           />
           <Shift
             icon={<Ionicons name="eye-off" size={23} color={PALETTE.green} />}
@@ -323,6 +314,8 @@ export default function MyConfig() {
           />
           <Shift title="서비스 이용약관" onPress={handleOpenTerms} />
           <Shift title="개인정보 처리방침" onPress={handleOpenPrivacy} />
+          <Shift title="문의하기·내 문의" onPress={() => router.push(ROUTES.INQUIRIES)} />
+          <Shift title="내 신고" onPress={() => router.push(ROUTES.REPORTS)} />
         </View>
       </ScrollView>
 

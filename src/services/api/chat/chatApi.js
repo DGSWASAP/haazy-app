@@ -1,36 +1,31 @@
-import { LosslessNumber, parse, stringify } from "lossless-json";
+import { LosslessNumber } from "lossless-json";
+import { integerJson } from "../integerJson";
+import { positiveId } from "../id";
 import { BASE_URL } from "../../../constants/api";
 import { request } from "../api";
+import { stripServerWhitespace } from "../wireText";
 
 export const CHAT_MESSAGE_LIMIT = 1000;
 export const CHAT_REFRESH_INTERVAL_MS = 10000;
 export const CHAT_LOOKUP_LIMIT = 100;
-const MAX_CHAT_ID = "9223372036854775807";
+const CHAT_REQUEST_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-export function parseChatJson(text) {
-  return parse(text, undefined, {
-    parseNumber(source) {
-      const number = Number(source);
-      return !Number.isSafeInteger(number) && /^\d+$/.test(source) ? source : number;
-    },
-  });
+export { parseIntegerJson as parseChatJson } from "../integerJson";
+
+export function normalizeChatRequestId(value) {
+  return typeof value === "string" && CHAT_REQUEST_ID.test(value) ? value.toLowerCase() : null;
 }
 
-const chatJson = { parse: parseChatJson, stringify };
-
 function requestChat(path, token, options) {
-  return request(path, token, { ...options, json: chatJson });
+  return request(path, token, { ...options, json: integerJson });
 }
 
 function roomId(value) {
-  const id = String(value);
-  if (
-    (typeof value === "number" && !Number.isSafeInteger(value)) ||
-    !/^[1-9]\d{0,18}$/.test(id) ||
-    compareChatIds(id, MAX_CHAT_ID) > 0
-  )
+  try {
+    return positiveId(value);
+  } catch {
     throw new Error("채팅방 정보를 확인해주세요.");
-  return id;
+  }
 }
 export function compareChatIds(left, right) {
   if (left.length !== right.length) return left.length - right.length;
@@ -51,11 +46,14 @@ function toConversation(raw) {
       (!Array.isArray(raw.participants) ||
         raw.participants.some(
           value => typeof value !== "string" || !value.trim() || value.length > 254
-        )))
+        ))) ||
+    (raw.members != null && !Array.isArray(raw.members))
   )
     throw new Error("채팅방 응답이 올바르지 않습니다.");
   return {
     id: roomId(raw.id),
+    kind: raw.kind ?? null,
+    contextId: raw.contextId == null ? null : roomId(raw.contextId),
     name: raw.name || "채팅방",
     participants: raw.participants == null ? null : [...raw.participants],
     createdAt: timestamp(raw.createdAt),
@@ -68,7 +66,21 @@ function toConversation(raw) {
     unread: Number.isSafeInteger(raw.unreadCount) ? raw.unreadCount > 0 : null,
     updatedAt: timestamp(raw.lastMessage?.createdAt),
     lastReadMessageId: raw.lastReadMessageId ? roomId(raw.lastReadMessageId) : "0",
-    members: Array.isArray(raw.members) ? raw.members : [],
+    members: (raw.members ?? []).map(member => ({
+      id: roomId(member?.id),
+      nickname:
+        member.available === false
+          ? "탈퇴한 사용자"
+          : typeof member.nickname === "string" && member.nickname.trim()
+            ? member.nickname
+            : "참가자 정보 미제공",
+      avatarId: typeof member.avatarId === "string" ? member.avatarId : "default",
+      available: typeof member.available === "boolean" ? member.available : null,
+      lastReadMessageId:
+        member.lastReadMessageId == null || String(member.lastReadMessageId) === "0"
+          ? "0"
+          : roomId(member.lastReadMessageId),
+    })),
   };
 }
 export function toMessage(raw, conversationId) {
@@ -79,6 +91,14 @@ export function toMessage(raw, conversationId) {
     (raw.kind !== "PHOTO" && typeof raw.content !== "string")
   )
     throw new Error("메시지 응답이 올바르지 않습니다.");
+  let photo = null;
+  if (raw.kind === "PHOTO") {
+    const deletedAt = timestamp(raw.photo?.deletedAt);
+    const path = `/api/chat/rooms/${conversationId}/messages/${roomId(raw.id)}/photo`;
+    if (!raw.photo || (!deletedAt && raw.photo.url !== path))
+      throw new Error("채팅 사진 정보가 올바르지 않습니다.");
+    photo = { ...raw.photo, deletedAt, url: deletedAt ? null : path };
+  }
   return {
     id: roomId(raw.id),
     chatRoomId: conversationId,
@@ -87,6 +107,9 @@ export function toMessage(raw, conversationId) {
     senderUsername: raw.username || "",
     senderId: raw.senderId == null ? null : roomId(raw.senderId),
     senderNickname: raw.senderNickname || null,
+    senderAvatarId: raw.senderAvatarId || "default",
+    senderAvailable: typeof raw.senderAvailable === "boolean" ? raw.senderAvailable : null,
+    photo,
     revision: raw.revision ?? 0,
     from: "unknown",
     createdAt: timestamp(raw.createdAt),
@@ -104,6 +127,61 @@ export async function fetchConversations({ accessToken, signal } = {}) {
   if (!Array.isArray(response)) throw new Error("채팅방 목록 응답이 올바르지 않습니다.");
   return response.map(toConversation);
 }
+export async function fetchConversationPage({ accessToken, signal, page = 0, size = 20 } = {}) {
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 0 ||
+    !Number.isSafeInteger(size) ||
+    size < 1 ||
+    size > 100
+  )
+    throw new Error("대화 목록 페이지를 확인해주세요.");
+  const value = await requestChat("/api/chat/rooms/my/page", accessToken, {
+    query: { page, size },
+    signal,
+  });
+  if (
+    !Array.isArray(value?.content) ||
+    value.page !== page ||
+    value.size !== size ||
+    !Number.isSafeInteger(value.totalElements) ||
+    value.totalElements < 0 ||
+    !Number.isSafeInteger(value.totalPages) ||
+    value.totalPages < 0 ||
+    typeof value.hasNext !== "boolean"
+  )
+    throw new Error("대화 목록을 확인하지 못했습니다.");
+  return { ...value, content: value.content.map(toConversation) };
+}
+
+export async function openDirectChat(recipientId, token, signal) {
+  const id = roomId(recipientId);
+  const room = toConversation(
+    await requestChat("/api/chat/rooms/direct", token, {
+      method: "POST",
+      body: { recipientId: new LosslessNumber(id) },
+      signal,
+    })
+  );
+  if (room.kind !== "DIRECT" || !room.members.some(member => String(member.id) === id))
+    throw new Error("대화 상대를 확인하지 못했습니다.");
+  return room;
+}
+
+async function openInquiry(route, kind, contextId, token, signal) {
+  const id = roomId(contextId);
+  const room = toConversation(
+    await requestChat(`/api/chat/rooms/inquiries/${route}/${id}`, token, { method: "POST", signal })
+  );
+  if (room.kind !== kind || room.contextId !== id)
+    throw new Error("문의 대상 게시글을 확인하지 못했습니다.");
+  return room;
+}
+
+export const openErrandInquiry = (id, token, signal) =>
+  openInquiry("errands", "ERRAND", id, token, signal);
+export const openLostItemInquiry = (id, token, signal) =>
+  openInquiry("lost-items", "LOST_ITEM", id, token, signal);
 export async function getChatRoom(conversationId, accessToken, signal) {
   const id = roomId(conversationId);
   const room = toConversation(await requestChat(`/api/chat/rooms/${id}`, accessToken, { signal }));
@@ -201,20 +279,22 @@ export async function lookupChatMessages(conversationId, messageIds, signal) {
 
 export async function createChatMessage({ conversationId, content, requestId, signal }) {
   const id = roomId(conversationId);
-  if (typeof content !== "string" || !content.trim() || content.length > CHAT_MESSAGE_LIMIT)
+  const text = stripServerWhitespace(
+    typeof content === "string"
+      ? content.replace(/\p{Cc}/gu, char => ("\n\t".includes(char) ? char : ""))
+      : ""
+  );
+  if (!text || text.length > CHAT_MESSAGE_LIMIT)
     throw new Error("메시지를 1~1000자로 입력해주세요.");
-  if (
-    typeof requestId !== "string" ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
-  )
-    throw new Error("메시지 요청 ID를 확인해주세요.");
+  const key = normalizeChatRequestId(requestId);
+  if (!key) throw new Error("메시지 요청 ID를 확인해주세요.");
   const response = await requestChat(`/api/chat/rooms/${id}/messages`, undefined, {
     method: "POST",
-    body: { content, requestId },
+    body: { content: text, requestId: key },
     signal,
   });
   const message = toMessage(response, id);
-  if (message.text !== content || response.requestId !== requestId)
+  if (message.text !== text || response.requestId !== key)
     throw new Error("전송한 메시지의 응답을 확인하지 못했습니다.");
   return message;
 }

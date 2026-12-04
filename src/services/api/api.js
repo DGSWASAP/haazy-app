@@ -21,7 +21,7 @@ export class ApiError extends Error {
 export function apiUrl(path, query = {}) {
   if (!BASE_URL) {
     throw new ApiError(
-      "API 서버 주소(EXPO_PUBLIC_API_BASE_URL)가 설정되지 않았습니다. .env 파일을 확인해주세요.",
+      "API 서버 주소(EXPO_PUBLIC_API_BASE_URL)에 올바른 HTTP 또는 HTTPS 주소를 설정해주세요.",
       0
     );
   }
@@ -98,6 +98,17 @@ export async function getValidAccessToken() {
   return snapshot.accessToken;
 }
 
+async function sendForSession(path, snapshot, options) {
+  const result = await sendRequest(path, snapshot.accessToken, options);
+  try {
+    await assertCurrent(snapshot);
+  } catch (error) {
+    if (options.responseType === "blob") result?.close?.();
+    throw error;
+  }
+  return result;
+}
+
 export async function request(path, token, options = {}) {
   if (options.authenticated === false) return sendRequest(path, null, options);
   let snapshot = await getSession(token);
@@ -109,18 +120,14 @@ export async function request(path, token, options = {}) {
   }
   await assertCurrent(snapshot);
   try {
-    const result = await sendRequest(path, snapshot.accessToken, options);
-    await assertCurrent(snapshot);
-    return result;
+    return await sendForSession(path, snapshot, options);
   } catch (error) {
     if (!isSessionUnauthorized(error)) throw error;
     if (!refreshed && canRefresh(snapshot)) {
       const next = await refreshSession(snapshot);
       await assertCurrent(next);
       try {
-        const result = await sendRequest(path, next.accessToken, options);
-        await assertCurrent(next);
-        return result;
+        return await sendForSession(path, next, options);
       } catch (retryError) {
         if (isSessionUnauthorized(retryError)) await clearSessionIfCurrent(next.revision);
         throw retryError;

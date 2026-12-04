@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 import { validateDraftImage } from "../ai/postDraftApi";
 import { apiUrl, getValidAccessToken, request } from "../api";
 import { appendPhoto } from "../photoFormData";
+import { integerJson } from "../integerJson";
 
 const LOCATION_MARKER = "\u2063";
 const LOCATION_HEADER = /^\u2063장소: ([^\r\n]{1,255})\n\n/;
@@ -193,7 +194,7 @@ function readApplicationPage(response, requestedPage) {
 
 export async function getErrandWorkflow(errandId, token, signal) {
   return normalizeWorkflow(
-    await request(`/api/errands/${pathId(errandId)}/workflow`, token, { signal })
+    await request(`/api/errands/${pathId(errandId)}/workflow`, token, { signal, json: integerJson })
   );
 }
 export async function listErrandApplications(

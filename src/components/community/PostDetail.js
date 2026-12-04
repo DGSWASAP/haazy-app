@@ -16,7 +16,7 @@ import {
   updateComment,
 } from "../../services/api/community/communityApi";
 import { Action, Icon } from "./CommunityUI";
-export default function PostDetail({ post, token, currentUserId, onProfile }) {
+export default function PostDetail({ post, token, currentUserId, onProfile, onReport }) {
   const isAuthor = item =>
     Number.isSafeInteger(currentUserId) && currentUserId > 0 && item?.authorId === currentUserId;
   const [comments, setComments] = useState([]);
@@ -296,6 +296,15 @@ export default function PostDetail({ post, token, currentUserId, onProfile }) {
             </Pressable>
           )}
           {ownComment && commentMenu(comment, parent, menuOpen)}
+          {!ownComment && onReport ? (
+            <Action
+              label="댓글 신고"
+              disabled={busy}
+              onPress={() => onReport("COMMUNITY_COMMENT", comment.id)}
+            >
+              <Text style={detailStyles.meta}>신고</Text>
+            </Action>
+          ) : null}
         </View>
         {expanded && (
           <>

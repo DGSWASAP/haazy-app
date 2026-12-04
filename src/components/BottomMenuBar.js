@@ -75,10 +75,7 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
   const itemWidth = visibleRoutes.length ? rowWidth / visibleRoutes.length : 0;
 
   return (
-    <View
-      pointerEvents="box-none"
-      style={[styles.container, currentRoute === "home/Home" && styles.overlay]}
-    >
+    <View pointerEvents="box-none" style={styles.container}>
       <View style={[styles.bar, !hasNativeLiquidGlass && styles.fallbackGlass]}>
         <LiquidGlassBackdrop style={styles.glass} />
         <View style={styles.items} onLayout={event => setRowWidth(event.nativeEvent.layout.width)}>
@@ -165,17 +162,15 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
 
 const styles = StyleSheet.create({
   container: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: "transparent",
     paddingHorizontal: 20,
     paddingTop: 4,
     paddingBottom: Platform.OS === "ios" ? 14 : 12,
     alignItems: "center",
-  },
-  overlay: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
   },
   bar: {
     width: "100%",

@@ -140,6 +140,7 @@ test("native multipart passes a readable Expo file, with a separate AI timeout",
   assert.equal(bodies[0].value.uri, "file:///photo.jpg");
   assert.equal(bodies[0].value.type, "image/jpeg");
   assert.equal(bodies[0].value.name, "photo.jpg");
+  assert.equal(typeof bodies[0].value.bytes, "function");
   assert.equal(calls[0].headers["Content-Type"], undefined);
   assert.deepEqual(waits, [65000, 10000]);
 });

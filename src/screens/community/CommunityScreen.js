@@ -397,6 +397,20 @@ function CommunityContent({ profile }) {
             {menuOpen && (
               <View style={detailStyles.menu}>
                 <Text style={detailStyles.meta}>{selected.category}</Text>
+                {!canManageSelected && selected.authorId != null ? (
+                  <Action
+                    label="게시글 신고"
+                    disabled={busy}
+                    onPress={() =>
+                      router.push({
+                        pathname: ROUTES.REPORT,
+                        params: { targetType: "COMMUNITY_POST", targetId: selected.id },
+                      })
+                    }
+                  >
+                    <Text style={styles.link}>신고</Text>
+                  </Action>
+                ) : null}
                 {canManageSelected && (
                   <>
                     {confirmDelete ? (
@@ -451,6 +465,12 @@ function CommunityContent({ profile }) {
               post={selected}
               token={token}
               currentUserId={profile?.id}
+              onReport={(targetType, targetId) =>
+                router.push({
+                  pathname: ROUTES.REPORT,
+                  params: { targetType, targetId: String(targetId) },
+                })
+              }
               onProfile={userId =>
                 router.push({ pathname: ROUTES.PUBLIC_PROFILE, params: { userId: String(userId) } })
               }

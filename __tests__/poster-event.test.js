@@ -47,3 +47,30 @@ test("click advances posters and HYPE selects the visible poster without submitt
     if (tree) await act(async () => tree.unmount());
   }
 });
+
+test("home notice card opens the existing notice board", async () => {
+  const push = jest.fn();
+  const load = createLoader({
+    "react-native": {
+      View: "View",
+      Text: "Text",
+      Image: "Image",
+      Pressable: "Pressable",
+      StyleSheet: { create: value => value },
+    },
+    "expo-router": { useRouter: () => ({ push }) },
+  });
+  const HomeHighlights = load("src/components/home/HomeHighlights.js").default;
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(React.createElement(HomeHighlights));
+    });
+    await act(async () =>
+      tree.root.findByProps({ accessibilityLabel: "공지사항 보기" }).props.onPress()
+    );
+    expect(push).toHaveBeenCalledWith("/features/mypage/notices");
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});

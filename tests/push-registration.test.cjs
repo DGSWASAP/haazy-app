@@ -5,6 +5,7 @@ const createLoader = require("./helpers/load-module.cjs");
 function harness({
   platform = "android",
   executionEnvironment = "bare",
+  expoGo = false,
   androidNotificationsInstalled = true,
   androidNotificationsLoaded = true,
   androidGranted = false,
@@ -52,10 +53,12 @@ function harness({
     },
     getDevicePushTokenAsync: async () => ({ data: fcmToken }),
     setNotificationHandler: () => {},
-    addPushTokenListener: listener =>
-      listen(fn => {
+    addPushTokenListener: listener => {
+      if (expoGo) throw new Error("Android remote push is unavailable in Expo Go");
+      return listen(fn => {
         onTokenRefreshListener = fn;
-      }, listener),
+      }, listener);
+    },
     addNotificationReceivedListener: listener =>
       listen(fn => {
         onMessageListener = fn;
@@ -131,6 +134,7 @@ function harness({
       notificationsLoads += 1;
       return androidNotificationsLoaded ? expoNotifications : undefined;
     },
+    expo: { isRunningInExpoGo: () => expoGo },
     "expo-constants": { executionEnvironment },
     "expo-modules-core": {
       uuid: { v4: require("node:crypto").randomUUID },
@@ -198,8 +202,8 @@ function harness({
   };
 }
 
-test("Android explicit action requests permission then registers native Firebase FCM token with a stable installation ID", async () => {
-  const h = harness({ platform: "android" });
+test("Android development build registers a native FCM token with a stable installation ID", async () => {
+  const h = harness({ executionEnvironment: "storeClient" });
   await assert.rejects(() => h.api.registerThisDevice(7, "token"), /권한/);
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0])), ["channel", "haazy_updates"]);
   assert.equal(h.calls[1], "android:requestPermission");
@@ -244,7 +248,7 @@ test("iOS registers for remote messages and submits IOS platform FCM token", asy
   assert.equal(reg.body.token, "fcm-native-token");
 });
 
-test("background silent refresh never prompts; web and Expo Go never reach FCM registration", async () => {
+test("background silent refresh never prompts and web never reaches FCM registration", async () => {
   const h = harness({ platform: "android" });
   await assert.rejects(() => h.api.registerThisDevice(7, "token", undefined, false), /권한/);
   assert.equal(h.calls.includes("android:requestPermission"), false);
@@ -253,10 +257,14 @@ test("background silent refresh never prompts; web and Expo Go never reach FCM r
   const web = harness({ platform: "web" });
   await assert.rejects(() => web.api.registerThisDevice(7, "token"), /웹/);
   assert.equal(web.calls.length, 0);
+});
 
-  const expoGo = harness({ platform: "android", executionEnvironment: "storeClient" });
-  await assert.rejects(() => expoGo.api.registerThisDevice(7, "token"), /개발 빌드/);
-  assert.equal(expoGo.calls.length, 0);
+test("Android Expo Go skips the push lifecycle even if constants report a bare environment", async () => {
+  const h = harness({ expoGo: true });
+  const stop = h.api.startPushLifecycle({ userId: 7, identityRevision: 1, freshLogin: true });
+  stop();
+  await assert.rejects(() => h.api.registerThisDevice(7, "token"), /개발 빌드/);
+  assert.equal(h.notificationsLoads(), 0);
 });
 
 test("cancelled requests and account switches during FCM token resolution cannot register for either account", async () => {

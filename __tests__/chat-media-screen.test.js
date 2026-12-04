@@ -1,0 +1,235 @@
+const React = require("react");
+const { create, act } = require("react-test-renderer");
+const createLoader = require("../tests/helpers/load-module.cjs");
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+async function mount(props = {}, platform = "web") {
+  let photo = null,
+    sequence = 0,
+    messages = props.initialMessages || [];
+  const router = { push: jest.fn(), back: jest.fn() };
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  const setStringAsync = jest.fn().mockResolvedValue(true);
+  const clear = jest.fn(() => {
+    photo = null;
+  });
+  const load = createLoader(
+    {
+      "react-native": {
+        ...Object.fromEntries(
+          [
+            "View",
+            "Text",
+            "TextInput",
+            "Pressable",
+            "Image",
+            "Modal",
+            "KeyboardAvoidingView",
+            "ScrollView",
+          ].map(x => [x, x])
+        ),
+        StyleSheet: { create: v => v },
+        BackHandler: { addEventListener: () => ({ remove() {} }) },
+        Platform: { OS: platform, select: v => v[platform] || v.native || v.default },
+        FlatList: p =>
+          React.createElement(
+            "FlatList",
+            p,
+            p.data.map((item, index) =>
+              React.createElement(React.Fragment, { key: item.id }, p.renderItem({ item, index }))
+            )
+          ),
+      },
+      "react-native-safe-area-context": {
+        SafeAreaView: "SafeAreaView",
+        useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+      },
+      "expo-router": { useRouter: () => router, useFocusEffect: cb => React.useEffect(cb, [cb]) },
+      "expo-modules-core": { uuid: { v4: () => `request-${++sequence}` } },
+      "expo-status-bar": { StatusBar: "StatusBar" },
+      "@expo/vector-icons": { Ionicons: "Ionicons" },
+      "expo-blur": {},
+      "expo-clipboard": { setStringAsync },
+      "expo-linear-gradient": {},
+      "@react-native-masked-view/masked-view": {},
+      "../../hooks/useChatPhoto": {
+        default: () => ({ photo, clear, select: jest.fn(), picking: false, error: "" }),
+        __esModule: true,
+      },
+      "../../components/chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
+    },
+    { navigator: { clipboard: { writeText } } }
+  );
+  const Component = load("src/screens/chat/ChatScreen.js").default;
+  let tree;
+  const render = () =>
+    React.createElement(Component, {
+      conversationId: "15",
+      photoOwnerId: "8",
+      ...props,
+      initialMessages: messages,
+    });
+  await act(async () => {
+    tree = create(render(), {
+      createNodeMock(node) {
+        if (node.type === "SafeAreaView") return { measureInWindow: cb => cb(0, 60, 400, 720) };
+        if (node.props.testID?.startsWith("message-"))
+          return { measureInWindow: cb => cb(45, 650, 180, 42) };
+        return null;
+      },
+    });
+  });
+  return {
+    tree,
+    router,
+    writeText,
+    setStringAsync,
+    clear,
+    async photo(value) {
+      photo = value;
+      await act(async () => tree.update(render()));
+    },
+    async messages(value) {
+      messages = value;
+      await act(async () => tree.update(render()));
+    },
+    async close() {
+      await act(async () => tree.unmount());
+    },
+  };
+}
+
+test("photos send alone, failed sends keep the asset and UUID, and the text stays for a separate send", async () => {
+  const send = jest.fn().mockRejectedValueOnce(new Error("전송 실패")).mockResolvedValue(true);
+  const h = await mount({ onSendMessage: send });
+  try {
+    await act(async () => h.tree.root.findByType("TextInput").props.onChangeText("따로 보낼 글"));
+    const asset = { uri: "blob:photo", file: {}, fileSize: 4, width: 10, height: 10 };
+    await h.photo(asset);
+    const press = () =>
+      h.tree.root.findByProps({ accessibilityLabel: "메시지 보내기" }).props.onPress();
+    await act(async () => {
+      press();
+      press();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].text).toBe("");
+    expect(send.mock.calls[0][0].attachment).toBe(asset);
+    expect(h.clear).not.toHaveBeenCalled();
+    await act(async () => press());
+    expect(send.mock.calls[1][0].requestId).toBe(send.mock.calls[0][0].requestId);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(h.tree.root.findByType("TextInput").props.value).toBe("따로 보낼 글");
+    await act(async () => press());
+    expect(send.mock.calls[2][0]).toMatchObject({ text: "따로 보낼 글", attachment: null });
+    expect(h.tree.root.findByType("TextInput").props.value).toBe("");
+  } finally {
+    await h.close();
+  }
+});
+
+test("long press opens the anchored icon menu; copy and report target the selected text", async () => {
+  const h = await mount({
+    initialMessages: [
+      { id: "9007199254740993", from: "other", text: "신고할 메시지\n원문", kind: "TEXT" },
+      { id: "41", from: "user", text: "내가 보낸 글", kind: "TEXT" },
+    ],
+  });
+  const bubble = id => h.tree.root.findByProps({ testID: `message-${id}` }).props;
+  const menu = () => h.tree.root.findAllByProps({ accessibilityRole: "menu" });
+  try {
+    const target = bubble("9007199254740993");
+    const reportViewability = h.tree.root.findByType("FlatList").props.onViewableItemsChanged;
+    expect(target.accessibilityLabel).toBe("상대방: 신고할 메시지\n원문");
+    expect(target.delayLongPress).toBe(1100);
+    await act(async () => target.onPress?.());
+    expect(menu()).toHaveLength(0);
+    await act(async () => target.onLongPress());
+    expect(menu()).toHaveLength(1);
+    expect(h.tree.root.findByType("FlatList").props.onViewableItemsChanged).toBe(reportViewability);
+    expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
+    await act(async () => menu()[0].props.onLayout({ nativeEvent: { layout: { height: 100 } } }));
+    expect(menu()[0].props.style[1]).toMatchObject({ left: 45, top: 484, opacity: 1 });
+    const action = label =>
+      h.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel === label);
+    expect(action("복사").findByType("Ionicons").props.name).toBe("copy-outline");
+    expect(action("메시지 신고").findByType("Ionicons").props.name).toBe("flag-outline");
+    await act(async () => action("복사").props.onPress());
+    expect(h.writeText).toHaveBeenCalledWith("신고할 메시지\n원문");
+    expect(menu()).toHaveLength(0);
+    await act(async () => target.onLongPress());
+    await act(async () => action("메시지 신고").props.onPress());
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/features/mypage/report",
+      params: { targetType: "CHAT_MESSAGE", targetId: "9007199254740993" },
+    });
+    await act(async () =>
+      bubble("41").onAccessibilityAction({ nativeEvent: { actionName: "showMenu" } })
+    );
+    expect(action("메시지 신고")).toBeUndefined();
+    expect(action("복사")).toBeDefined();
+    await act(async () => action("메시지 메뉴 닫기").props.onPress());
+    expect(menu()).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test.each(["android", "ios"])(
+  "%s chat copy retries until the clipboard accepts the original text",
+  async platform => {
+    const text = "채팅 메시지\n원문";
+    const h = await mount(
+      { initialMessages: [{ id: "41", from: "user", text, kind: "TEXT" }] },
+      platform
+    );
+    const menu = () => h.tree.root.findAllByProps({ accessibilityRole: "menu" });
+    const copy = () => h.tree.root.findByProps({ accessibilityLabel: "복사" }).props.onPress();
+    try {
+      h.setStringAsync.mockResolvedValueOnce(false);
+      await act(async () => h.tree.root.findByProps({ testID: "message-41" }).props.onLongPress());
+      await act(async () => copy());
+      expect(h.setStringAsync).toHaveBeenLastCalledWith(text);
+      expect(JSON.stringify(h.tree.toJSON())).toContain("메시지를 복사하지 못했습니다");
+      expect(menu()).toHaveLength(1);
+      await act(async () => copy());
+      expect(menu()).toHaveLength(0);
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+test("the photo dropdown requires confirmation and server success to delete a live photo", async () => {
+  const remove = jest.fn().mockRejectedValueOnce(new Error("삭제 실패")).mockResolvedValue(true);
+  const h = await mount({
+    onDeletePhoto: remove,
+    initialMessages: [
+      { id: "42", from: "user", kind: "PHOTO", photo: { deletedAt: null } },
+      { id: "43", from: "user", kind: "PHOTO", photo: { deletedAt: "2026-12-03" } },
+    ],
+  });
+  try {
+    const menu = () => h.tree.root.findAllByProps({ accessibilityRole: "menu" });
+    const action = label =>
+      h.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel === label);
+    expect(h.tree.root.findByProps({ testID: "message-42" }).props.accessibilityLabel).toBe(
+      "나: 사진"
+    );
+    const deleted = h.tree.root.findByProps({ testID: "message-43" }).props;
+    expect(deleted.accessibilityLabel).toBe("나: 삭제된 사진");
+    expect(deleted.onLongPress).toBeUndefined();
+    await act(async () => h.tree.root.findByProps({ testID: "message-42" }).props.onLongPress());
+    expect(action("복사")).toBeUndefined();
+    await act(async () => action("사진 삭제").props.onPress());
+    expect(remove).not.toHaveBeenCalled();
+    await act(async () => action("사진 삭제 확인").props.onPress());
+    expect(JSON.stringify(h.tree.toJSON())).toContain("삭제 실패");
+    expect(menu()).toHaveLength(1);
+    await act(async () => action("사진 삭제 확인").props.onPress());
+    expect(remove).toHaveBeenLastCalledWith("42");
+    expect(menu()).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
