@@ -194,6 +194,31 @@ function readApplicationPage(response, requestedPage) {
   };
 }
 
+export async function randomMatchErrand(errandId, token, signal) {
+  const id = pathId(errandId);
+  const value = await request(`/api/errands/${id}/random-match`, token, {
+    method: "POST",
+    signal,
+    json: integerJson,
+  });
+  if (
+    pathId(value?.errandId) !== id ||
+    typeof value.status !== "string" ||
+    ![
+      "IN_PROGRESS",
+      "COMPLETION_PENDING",
+      "CANCELLATION_PENDING",
+      "UNDER_REVIEW",
+      "COMPLETED",
+      "CANCELLED",
+    ].includes(value.workflowStatus) ||
+    typeof value.newlyMatched !== "boolean" ||
+    typeof value.nickname !== "string"
+  )
+    throw new Error("매칭 결과를 확인하지 못했습니다. 최신 상태를 다시 조회해주세요.");
+  return { ...value, errandId: id, performerId: pathId(value.performerId) };
+}
+
 export async function getErrandWorkflow(errandId, token, signal) {
   return normalizeWorkflow(
     await request(`/api/errands/${pathId(errandId)}/workflow`, token, { signal, json: integerJson })
