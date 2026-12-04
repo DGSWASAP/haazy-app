@@ -11,6 +11,7 @@ import {
   requestErrandCompletion,
   respondToErrandAction,
   selectErrandApplication,
+  randomMatchErrand,
   submitErrandActionOpinion,
   withdrawErrandApplication,
 } from "@services/api/errand/errandApi";
@@ -97,6 +98,7 @@ function useAction(onDone, onReviewRequired) {
 export function ErrandApplicants({ errandId, onChanged }) {
   const [state, setState] = useState({ loading: true, error: "", applicants: [] });
   const [confirmId, setConfirmId] = useState(null);
+  const [confirmRandom, setConfirmRandom] = useState(false);
   const { run, busy, error } = useAction(onChanged);
 
   const load = useCallback(
@@ -188,6 +190,36 @@ export function ErrandApplicants({ errandId, onChanged }) {
           </View>
         ))
       )}
+      {!state.loading && !state.error && state.applicants.length > 0 ? (
+        <>
+          {confirmRandom ? (
+            <Text style={styles.muted}>
+              신청자 중 한 명을 무작위로 선정합니다. 선정하면 다른 신청은 거절됩니다.
+            </Text>
+          ) : null}
+          <MainButton
+            label={
+              busy === "random" ? "선정 중…" : confirmRandom ? "무작위 선정 확인" : "무작위로 선정"
+            }
+            disabled={Boolean(busy)}
+            onPress={() => {
+              if (confirmRandom) run("random", (_, token) => randomMatchErrand(errandId, token));
+              else {
+                setConfirmId(null);
+                setConfirmRandom(true);
+              }
+            }}
+          />
+          {confirmRandom ? (
+            <MainButton
+              label="무작위 선정 취소"
+              secondary
+              disabled={Boolean(busy)}
+              onPress={() => setConfirmRandom(false)}
+            />
+          ) : null}
+        </>
+      ) : null}
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}

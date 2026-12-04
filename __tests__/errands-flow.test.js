@@ -1290,3 +1290,36 @@ test("registration_tab_opens_each_existing_registration_form", async () => {
     await h.dispose();
   }
 });
+
+test("owner confirms random selection and can retry a failed selection", async () => {
+  const randomMatchErrand = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("후보가 없습니다."))
+    .mockResolvedValueOnce({ errandId: "15", performerId: "2", newlyMatched: false });
+  const getErrand = jest.fn(async () => errand(15));
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    {
+      getErrand,
+      listErrandApplications: async () =>
+        applicationPage([{ id: "7", errandId: "15", nickname: "도우미", status: "APPLIED" }]),
+      randomMatchErrand,
+    },
+    { id: "15" }
+  );
+  try {
+    await pressLabel(h, "무작위로 선정");
+    expect(randomMatchErrand).not.toHaveBeenCalled();
+    await pressLabel(h, "무작위 선정 취소");
+    expect(randomMatchErrand).not.toHaveBeenCalled();
+    await pressLabel(h, "무작위로 선정");
+    await pressLabel(h, "무작위 선정 확인");
+    expect(texts(h.tree)).toContain("후보가 없습니다.");
+    await pressLabel(h, "무작위 선정 확인");
+    expect(randomMatchErrand).toHaveBeenCalledTimes(2);
+    expect(randomMatchErrand).toHaveBeenLastCalledWith("15", "token");
+    expect(getErrand.mock.calls.length).toBeGreaterThan(1);
+  } finally {
+    await h.dispose();
+  }
+});
