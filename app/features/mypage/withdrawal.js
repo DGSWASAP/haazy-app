@@ -79,30 +79,26 @@ function WithdrawalContent({ identityRevision }) {
       remoteConfirmed = false;
     try {
       scope = await capture();
+      if (scope.signal.aborted) return;
+      // Once submitted, use the server receipt to clear this login even if the screen closes.
       await confirmWithdrawal(
         { consent: true, confirmationToken: preview.confirmationToken },
-        scope.token,
-        scope.signal
+        scope.token
       );
       remoteConfirmed = true;
-      if (scope.signal.aborted) return;
       setConfirmed(true);
       await clearSessionForIdentity(identityRevision);
     } catch (error) {
-      if (!scope?.signal.aborted) {
-        if (remoteConfirmed)
-          setError(
-            "탈퇴는 완료됐지만 로그인 정보 정리에 실패했습니다. 아래에서 다시 정리해주세요."
-          );
-        else {
-          setPreview(null);
-          setConsent(false);
-          setError(
-            error.status === 409
-              ? "탈퇴 조건이나 잔액이 변경되었습니다. 다시 조회하고 동의해주세요."
-              : "탈퇴 완료를 확인하지 못했습니다. 상태를 다시 조회해주세요."
-          );
-        }
+      if (remoteConfirmed) {
+        setError("탈퇴는 완료됐지만 로그인 정보 정리에 실패했습니다. 아래에서 다시 정리해주세요.");
+      } else if (!scope?.signal.aborted) {
+        setPreview(null);
+        setConsent(false);
+        setError(
+          error.status === 409
+            ? "탈퇴 조건이나 잔액이 변경되었습니다. 다시 조회하고 동의해주세요."
+            : "탈퇴 완료를 확인하지 못했습니다. 상태를 다시 조회해주세요."
+        );
       }
     } finally {
       writing.current = false;

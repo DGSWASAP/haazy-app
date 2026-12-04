@@ -107,6 +107,39 @@ test("withdrawal displays blockers and never offers a destructive submit", async
   }
 });
 
+test("a confirmed withdrawal clears only its original login even after the screen unmounts", async () => {
+  let finishRequest;
+  const h = setup([], async (path, token, { method, signal }) => {
+    if (method !== "POST")
+      return { pointBalance: 100, blockers: [], confirmationToken: "preview-a" };
+    return new Promise((resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      finishRequest = () => resolve(null);
+    });
+  });
+  let tree;
+  let submitting;
+  try {
+    await act(async () => {
+      tree = create(React.createElement(h.Component));
+    });
+    await act(async () => tree.root.findByProps({ accessibilityRole: "checkbox" }).props.onPress());
+    await act(async () => {
+      submitting = tree.root.findByProps({ title: "회원 탈퇴 확정" }).props.onPress();
+    });
+    await act(async () => tree.unmount());
+    tree = null;
+    await act(async () => {
+      finishRequest();
+      await submitting;
+    });
+    expect(h.cleanup).toHaveBeenCalledTimes(1);
+    expect(h.cleanup).toHaveBeenCalledWith(1);
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
 test("a changed preview requires fresh consent; session cleanup only follows confirmed withdrawal", async () => {
   const h = setup();
   let tree;
