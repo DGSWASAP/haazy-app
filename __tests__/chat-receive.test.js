@@ -23,6 +23,87 @@ const room = id => ({
   members: [],
 });
 
+test("room pages retain older rooms on refresh and retry a failed next page without dropping the list", async () => {
+  let failed = false;
+  const pages = jest.fn(async ({ page }) => {
+    if (page === 1 && !failed) {
+      failed = true;
+      throw new Error("다음 페이지 실패");
+    }
+    return { content: [room(page === 0 ? 15 : 16)], page, hasNext: page === 0 };
+  });
+  const h = await mount("src/screens/chat/ConversationListScreen.js", {
+    fetchConversationPage: pages,
+  });
+  try {
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "대화 더 불러오기" }).props.onPress()
+    );
+    expect(h.tree.root.findByType("FlatList").props.data.map(item => item.id)).toEqual(["15"]);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "채팅방 다시 불러오기" }).props.onPress()
+    );
+    expect(pages.mock.calls.map(([value]) => value.page)).toEqual([0, 1, 1]);
+    await h.tick();
+    expect(h.tree.root.findByType("FlatList").props.data.map(item => item.id)).toEqual([
+      "15",
+      "16",
+    ]);
+    expect(pages.mock.calls.slice(-2).map(([value]) => value.page)).toEqual([0, 1]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("photo acknowledgement and deletion are merged once and an older live event cannot restore the image", async () => {
+  const photo = {
+    id: "42",
+    chatRoomId: "15",
+    kind: "PHOTO",
+    senderId: "8",
+    revision: 1,
+    photo: { deletedAt: null },
+    text: "사진",
+  };
+  const send = jest.fn(async () => photo),
+    remove = jest.fn(async () => ({
+      ...photo,
+      revision: 2,
+      photo: { deletedAt: "2026-12-02T00:00:00Z" },
+      text: "삭제된 사진",
+    }));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages: async () => ({ messages: [], nextCursor: "0", hasMore: false }),
+    sendChatPhoto: send,
+    deleteChatPhoto: remove,
+  });
+  try {
+    const screen = () => h.tree.root.findByProps({ photoOwnerId: "8" });
+    await act(async () =>
+      expect(
+        screen().props.onSendMessage({
+          attachment: { uri: "file:///photo.jpg" },
+          text: "",
+          requestId: "request",
+        })
+      ).resolves.toBe(true)
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findByType("FlatList").props.data[0].from).toBe("user");
+    await expect(
+      screen().props.onSendMessage({ attachment: {}, text: "내용", requestId: "request" })
+    ).rejects.toThrow(/별도/);
+    await act(async () => screen().props.onDeletePhoto("42"));
+    await act(async () => h.sockets[0].onUpdate("15", photo));
+    const latest = h.tree.root.findByType("FlatList").props.data[0];
+    expect(latest.revision).toBe(2);
+    expect(latest.photo.deletedAt).toBeTruthy();
+  } finally {
+    await h.dispose();
+  }
+});
+
 async function mount(
   file,
   api = {},
@@ -52,6 +133,7 @@ async function mount(
             "ScrollView",
             "ActivityIndicator",
             "KeyboardAvoidingView",
+            "Modal",
           ].map(type => [type, type])
         ),
         FlatList: props =>
@@ -67,7 +149,8 @@ async function mount(
                     props.renderItem({ item, index })
                   )
                 )
-              : props.ListEmptyComponent
+              : props.ListEmptyComponent,
+            props.ListFooterComponent
           ),
         StyleSheet: {
           create: styles => styles,
@@ -88,6 +171,13 @@ async function mount(
         useSafeAreaInsets: () => ({ top: 24, bottom: 34 }),
       },
       "expo-modules-core": { uuid: { v4: makeUuid } },
+      "../services/requestId": { createRequestId: makeUuid },
+      "../../services/api/chat/chatPhotoApi": {
+        sendChatPhoto: api.sendChatPhoto,
+        deleteChatPhoto: api.deleteChatPhoto,
+        getChatPhoto: api.getChatPhoto,
+      },
+      "../../components/chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
       "../../providers/CurrentUserProvider": {
         useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
       },
@@ -102,6 +192,10 @@ async function mount(
           React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       },
       "../../services/api/chat/chatApi": {
+        fetchConversationPage: async options => {
+          const content = await (api.fetchConversations ?? (async () => []))(options);
+          return { content, page: options.page, size: 20, totalPages: 1, hasNext: false };
+        },
         getChatApiConfigError: () => null,
         CHAT_MESSAGE_LIMIT: 1000,
         CHAT_LOOKUP_LIMIT: 100,
@@ -111,6 +205,7 @@ async function mount(
         lookupChatMessages: async () => [],
         ...api,
       },
+      "../../services/session": { getAccessToken: async () => "token" },
       "@callstack/liquid-glass": {
         LiquidGlassView: "LiquidGlassView",
         isLiquidGlassSupported: glassSupported,
@@ -597,7 +692,7 @@ test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_
 test.each([
   ["ios", true, "padding"],
   ["ios", false, "padding"],
-  ["android", true, "height"],
+  ["android", true, undefined],
   ["web", true, undefined],
 ])(
   "keyboard avoidance contains the composer and its correct backdrop on %s (glass support: %s)",
@@ -627,7 +722,7 @@ test.each([
       expect(overlay.props.pointerEvents).toBe("box-none");
       expect(Object.assign({}, ...overlay.props.style)).toMatchObject({
         position: "absolute",
-        bottom: 34,
+        bottom: platform === "android" ? 0 : 34,
       });
       await act(async () => overlay.props.onLayout({ nativeEvent: { layout: { height: 105 } } }));
       expect(listPadding().paddingTop).toBe(105);

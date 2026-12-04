@@ -262,7 +262,8 @@ for (const canDismiss of [false, true]) {
     assert.equal(ui.navigations.length, 0);
     fail = false;
     await act(async () => button(ui, "로그인").props.onPress());
-    assert.deepEqual(calls.at(-1), ["user@dgsw.hs.kr", "Password1!"]);
+    assert.deepEqual(calls.at(-1).slice(0, 2), ["user@dgsw.hs.kr", "Password1!"]);
+    assert.equal(calls.at(-1)[2].aborted, false);
     assert.deepEqual(ui.navigations, []);
     assert.equal(ui.tree.root.findAllByType("Redirect").length, 0);
     assert.equal(button(ui, "로그인").props.loading, true);

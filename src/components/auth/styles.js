@@ -20,6 +20,7 @@ export const styles = StyleSheet.create({
   logo_container: {
     alignItems: "center",
     justifyContent: "center",
+    marginVertical: 45,
   },
   logo: {
     width: 200,
@@ -28,7 +29,7 @@ export const styles = StyleSheet.create({
   scroll: {
     padding: LAYOUT.spacing.lg,
     paddingTop: LAYOUT.spacing.md,
-    gap: 24,
+    gap: 50,
   },
   title_container: {
     alignSelf: "flex-start",

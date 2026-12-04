@@ -92,6 +92,14 @@ test("profile_and_device_settings_are_connected", () =>
     expect(push).toHaveBeenCalledWith("/features/mypage/profile-edit");
     await act(async () => root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress());
     expect(push).toHaveBeenCalledWith("/features/mypage/notifications");
+    for (const [label, path] of [
+      ["차단한 사용자", "blocks"],
+      ["내 신고", "reports"],
+      ["문의하기·내 문의", "inquiries"],
+    ]) {
+      await act(async () => root.findByProps({ accessibilityLabel: label }).props.onPress());
+      expect(push).toHaveBeenCalledWith(`/features/mypage/${path}`);
+    }
   }));
 
 test("web_settings_and_version_show_real_dialogs", () =>
@@ -106,17 +114,13 @@ test("web_settings_and_version_show_real_dialogs", () =>
     undefined,
     "web"
   ));
-test.each([
-  "haazyPAY 등록",
-  "방해금지 시간",
-  "연이 닿은 사람 모아보기",
-  "차단한 사용자",
-  "숨긴 사용자",
-])("unsupported_api_is_honest (%s)", title =>
-  screen(async (root, alerts) => {
-    await act(async () => root.findByProps({ accessibilityLabel: title }).props.onPress());
-    expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
-  })
+test.each(["haazyPAY 등록", "방해금지 시간", "연이 닿은 사람 모아보기", "숨긴 사용자"])(
+  "unsupported_api_is_honest (%s)",
+  title =>
+    screen(async (root, alerts) => {
+      await act(async () => root.findByProps({ accessibilityLabel: title }).props.onPress());
+      expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
+    })
 );
 test("cache_requires_confirmation_and_reports_failure", () =>
   screen(async (root, alerts, openURL, { clearLocalCache }) => {
@@ -130,41 +134,28 @@ test("cache_requires_confirmation_and_reports_failure", () =>
     await act(async () => remove());
     expect(alerts.mock.calls.at(-1)[0]).toBe("캐시 삭제 실패");
   }));
-test("withdrawal_does_not_fake_support_submission_or_deletion", () =>
-  screen(async (root, alerts) => {
+test("withdrawal_opens_preview_without_submitting_or_claiming_deletion", () =>
+  screen(async (root, alerts, openURL, { push }) => {
     await act(async () => root.findByProps({ accessibilityLabel: "회원 탈퇴" }).props.onPress());
-    expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
-    expect(alerts.mock.calls.at(-1)[2]).toBeUndefined();
-    expect(JSON.stringify(alerts.mock.calls)).not.toMatch(/접수되었|모든 활동 데이터|support@/);
-  }));
-test.each(["공지사항", "서비스 이용약관"])("unavailable_document_is_honest (%s)", title =>
-  screen(async (root, alerts) => {
-    await act(async () => root.findByProps({ accessibilityLabel: title }).props.onPress());
-    expect(alerts.mock.calls.at(-1)[1]).toMatch(/준비 중/);
-  })
-);
-test("privacy_policy_opens_the_requested_url", () =>
-  screen(async (root, alerts, openURL) => {
-    await act(async () =>
-      root.findByProps({ accessibilityLabel: "개인정보 처리방침" }).props.onPress()
-    );
-    expect(openURL).toHaveBeenCalledWith("https://dgswasap.github.io/haazy-privacy/index.html");
+    expect(push).toHaveBeenCalledWith("/features/mypage/withdrawal");
     expect(alerts).not.toHaveBeenCalled();
   }));
-
-test("privacy_policy_shows_an_error_only_when_opening_fails", () =>
-  screen(
-    async (root, alerts) => {
-      await act(async () =>
-        root.findByProps({ accessibilityLabel: "개인정보 처리방침" }).props.onPress()
-      );
-      expect(alerts).toHaveBeenCalledWith(
-        "개인정보 처리방침",
-        "개인정보 처리방침 페이지를 열지 못했습니다."
-      );
-    },
-    jest.fn().mockRejectedValue(new Error("Cannot open URL"))
-  ));
+test("notices open the member notice board", () =>
+  screen(async (root, alerts, openURL, { push }) => {
+    await act(async () => root.findByProps({ accessibilityLabel: "공지사항" }).props.onPress());
+    expect(push).toHaveBeenCalledWith("/features/mypage/notices");
+    expect(openURL).not.toHaveBeenCalled();
+  }));
+test.each([
+  ["서비스 이용약관", "terms"],
+  ["개인정보 처리방침", "privacy"],
+])("documents use server guide screen (%s)", (title, kind) =>
+  screen(async (root, alerts, openURL, { push }) => {
+    await act(async () => root.findByProps({ accessibilityLabel: title }).props.onPress());
+    expect(push).toHaveBeenCalledWith({ pathname: "/features/guides", params: { kind } });
+    expect(openURL).not.toHaveBeenCalled();
+  })
+);
 
 test("version_is_configured_version_without_latest_claim", () =>
   screen(root => {

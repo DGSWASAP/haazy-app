@@ -3,6 +3,58 @@ const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
 const authContract = require("./fixtures/contracts/auth.openapi.json");
 
+test("API configuration rejects placeholder URLs and still accepts a local backend", () => {
+  function apiUrl(baseUrl) {
+    return createLoader(
+      {},
+      { process: { env: { EXPO_PUBLIC_API_BASE_URL: baseUrl } } }
+    )("src/services/api/api.js").apiUrl;
+  }
+  assert.throws(() => apiUrl("example")("/api/info/public"), /EXPO_PUBLIC_API_BASE_URL/);
+  assert.throws(() => apiUrl("http://")("/api/info/public"), /EXPO_PUBLIC_API_BASE_URL/);
+  assert.throws(
+    () => apiUrl("https://backend.example.com/?")("/api/info/public"),
+    /EXPO_PUBLIC_API_BASE_URL/
+  );
+  assert.equal(
+    apiUrl("  HTTP://127.0.0.1:43275/  ")("/api/info/public"),
+    "http://127.0.0.1:43275/api/info/public"
+  );
+});
+
+test("an authenticated binary response is released when its login changes before delivery", async () => {
+  let owner = { accessToken: "owner", identityRevision: 1, revision: 1 };
+  let closed = false;
+  const blob = {
+    close() {
+      closed = true;
+    },
+  };
+  const request = createLoader(
+    {
+      "../session": { getSession: async () => owner },
+      "react-native": { Platform: { OS: "web" } },
+    },
+    {
+      process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://example.com" } },
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        blob: async () => {
+          owner = { accessToken: "other", identityRevision: 2, revision: 2 };
+          return blob;
+        },
+      }),
+    }
+  )("src/services/api/api.js").request;
+  await assert.rejects(
+    request("/photo", undefined, { responseType: "blob" }),
+    error => error.code === "SESSION_CHANGED"
+  );
+  assert.equal(closed, true);
+  assert.equal(owner.accessToken, "other");
+});
+
 function harness(fetch) {
   let timeout,
     cleared = false;
@@ -108,6 +160,32 @@ async function mobileHarness(fetch, platform = "ios") {
   await session.saveSession({ accessToken: "original", refreshToken: refreshA, expiresIn: 3600 });
   return { ...load("src/services/api/api.js"), session, calls, load };
 }
+
+test("a refreshed binary response is released if another account logs in during delivery", async () => {
+  let closed = false;
+  const h = await mobileHarness(async (url, options) => {
+    if (url.endsWith("/refresh"))
+      return reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 });
+    if (options.headers.Authorization === "Bearer original") return reply(401, {});
+    return {
+      ok: true,
+      blob: async () => {
+        await h.session.saveSession({ accessToken: "other" });
+        return {
+          close: () => {
+            closed = true;
+          },
+        };
+      },
+    };
+  });
+  await assert.rejects(
+    h.request("/photo", undefined, { responseType: "blob" }),
+    error => error.code === "SESSION_CHANGED"
+  );
+  assert.equal(closed, true);
+  assert.equal((await h.session.getSession()).accessToken, "other");
+});
 
 test("concurrent_401_refreshes_once_and_retries_with_rotated_access", async () => {
   const started = deferred(),
@@ -461,3 +539,27 @@ test("a new mobile login survives failed revocation and retries only the previou
   assert.equal((await h.session.getPendingSessionLogouts()).length, 0);
   await h.session.clearSession();
 });
+
+for (const method of ["login", "googleLogin"]) {
+  test(`${method} cannot replace a session after leaving the login screen`, async () => {
+    const started = deferred();
+    const response = deferred();
+    const controller = new AbortController();
+    const h = await mobileHarness(async () => {
+      started.resolve();
+      return response.promise;
+    });
+    const auth = h.load("src/services/api/auth/auth.js");
+    const pending =
+      method === "login"
+        ? auth.login("a@example.com", "test-password", controller.signal)
+        : auth.googleLogin("google-id-token", controller.signal);
+    await started.promise;
+    controller.abort();
+    response.resolve(reply(200, { accessToken: "late", refreshToken: refreshB, expiresIn: 3600 }));
+    await pending;
+    assert.equal((await h.session.getSession()).accessToken, "original");
+    assert.equal(h.calls[0].signal.aborted, true);
+    await h.session.clearSession();
+  });
+}

@@ -142,6 +142,7 @@ module.exports = function createLoader(mocks = {}, globals = {}) {
         console,
         process,
         Date,
+        URL,
         AbortController,
         setTimeout,
         clearTimeout,

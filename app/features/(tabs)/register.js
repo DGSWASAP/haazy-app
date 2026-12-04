@@ -39,7 +39,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     paddingHorizontal: 24,
     paddingTop: 32,
-    paddingBottom: 32,
+    paddingBottom: 120,
     gap: 24,
   },
   title: { fontSize: 28, fontWeight: "700", color: SEMANTIC.textPrimary },

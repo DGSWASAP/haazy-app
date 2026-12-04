@@ -23,6 +23,7 @@ function harness() {
     Error,
     Number,
     JSON,
+    URL,
     encodeURIComponent,
     process: { env: { EXPO_PUBLIC_API_BASE_URL: spec.servers[0].url } },
     globalThis: {
@@ -406,6 +407,7 @@ test("implemented APIs match deployed methods, authentication and request fields
   );
   // 이 테스트에 포함되지 않은 호출 중 일부는 기능별 테스트에서 검증한다.
   assert.deepEqual(expected.filter(operation => !covered.has(operation)).sort(), [
+    "DELETE /api/admin/notices/{id}",
     "DELETE /api/chat/rooms/{id}/messages/{messageId}/photo",
     "DELETE /api/errands/{errandId}/photos/{photoId}",
     "DELETE /api/push/devices/{installationId}",
@@ -426,6 +428,8 @@ test("implemented APIs match deployed methods, authentication and request fields
     "GET /api/errands/{id}/workflow",
     "GET /api/info/member",
     "GET /api/info/public",
+    "GET /api/notices",
+    "GET /api/notices/{id}",
     "GET /api/points/me/summary",
     "GET /api/push/devices",
     "GET /api/users/me/blocks",
@@ -443,6 +447,7 @@ test("implemented APIs match deployed methods, authentication and request fields
     "PATCH /api/push/devices/{installationId}",
     "PATCH /api/users/me/notification-settings",
     "PATCH /lost/items/{id}/complete",
+    "POST /api/admin/notices",
     "POST /api/ai/post-drafts",
     "POST /api/chat/rooms/direct",
     "POST /api/chat/rooms/inquiries/errands/{id}",
@@ -464,6 +469,7 @@ test("implemented APIs match deployed methods, authentication and request fields
     "POST /api/users/me/withdrawal",
     "POST /auth/admin/errand-reviews/{actionId}/resolve",
     "POST /lost/items/{itemId}/photos",
+    "PUT /api/admin/notices/{id}",
     "PUT /api/chat/rooms/{id}/read",
     "PUT /api/push/devices/{installationId}",
     "PUT /api/users/me/blocks/{userId}",

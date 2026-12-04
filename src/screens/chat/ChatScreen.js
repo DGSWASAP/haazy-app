@@ -4,9 +4,9 @@ import BackIcon from "../../components/BackIcon";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../../components/LiquidGlassBackdrop";
 import { uuid } from "expo-modules-core";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  Alert,
+  BackHandler,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -18,9 +18,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { ROUTES } from "../../routes/routes";
 import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
+import useChatPhoto from "../../hooks/useChatPhoto";
+import ChatMessageMenu from "../../components/chat/ChatMessageMenu";
+import ChatPhoto from "../../components/chat/ChatPhoto";
 
 const BLUE = "#4BA5FF";
 const OTHER_BUBBLE = "rgba(231, 231, 231, 0.70)";
@@ -30,23 +33,64 @@ const COMPOSER_MIN_HEIGHT = 48;
 const COMPOSER_PADDING = { paddingTop: 7, paddingBottom: 10 };
 const INITIAL_COMPOSER_HEIGHT =
   COMPOSER_MIN_HEIGHT + COMPOSER_PADDING.paddingTop + COMPOSER_PADDING.paddingBottom;
+const MESSAGE_MENU_ACTION = { name: "showMenu", label: "메시지 메뉴 열기" };
+
+function messageActions(message, onDeletePhoto) {
+  return {
+    text: message.kind === "PHOTO" ? "" : message.text || "",
+    canReport: message.from !== "user",
+    canDelete: Boolean(
+      onDeletePhoto &&
+      message.from === "user" &&
+      message.kind === "PHOTO" &&
+      !message.photo?.deletedAt
+    ),
+  };
+}
+
+function MessageBubble({ id, label, style, onOpen, children }) {
+  const bubble = useRef(null);
+  const open = () => onOpen?.(bubble.current);
+  return (
+    <Pressable
+      ref={bubble}
+      testID={`message-${id}`}
+      accessibilityRole={onOpen ? "button" : "text"}
+      accessibilityLabel={label}
+      accessibilityActions={onOpen ? [MESSAGE_MENU_ACTION] : undefined}
+      onAccessibilityAction={event => {
+        if (event.nativeEvent.actionName === MESSAGE_MENU_ACTION.name) open();
+      }}
+      onAccessibilityTap={onOpen ? open : undefined}
+      onKeyDown={
+        Platform.OS === "web" && onOpen
+          ? event => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                open();
+              }
+            }
+          : undefined
+      }
+      delayLongPress={1100}
+      onLongPress={onOpen ? open : undefined}
+      style={style}
+    >
+      {children}
+    </Pressable>
+  );
+}
 
 // A running dev client may predate these native modules. Do not crash the whole
 // chat screen; a rebuilt client transparently switches these fallbacks to native.
 let NativeBlurView = null;
 let NativeBlurTargetView = null;
-let ImagePicker = null;
 let NativeLinearGradient = null;
 let NativeMaskedView = null;
 try {
   ({ BlurView: NativeBlurView, BlurTargetView: NativeBlurTargetView } = require("expo-blur"));
 } catch {
   // A dev client may predate the native modules.
-}
-try {
-  ImagePicker = require("expo-image-picker");
-} catch {
-  // The action handler explains how to enable photo picking after a rebuild.
 }
 try {
   NativeLinearGradient = require("expo-linear-gradient").LinearGradient;
@@ -127,6 +171,8 @@ export default function ChatScreen({
   initialMessages: messages = [],
   onViewableItemsChanged,
   onSendMessage,
+  photoOwnerId,
+  onDeletePhoto,
   canSendPhoto = true,
   isLoading = false,
   isSending = false,
@@ -137,33 +183,69 @@ export default function ChatScreen({
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // Android's root layout already accounts for the bottom inset, including the IME.
+  const bottomInset = Platform.OS === "android" ? 0 : insets.bottom;
   const blurTarget = useRef(null);
   const MessageListSurface =
     Platform.OS === "android" && NativeBlurTargetView ? NativeBlurTargetView : View;
   const [input, setInput] = useState("");
-  const [attachment, setAttachment] = useState(null);
+  const {
+    photo: attachment,
+    select: selectPhoto,
+    clear: clearPhoto,
+    error: photoError,
+    picking,
+  } = useChatPhoto(photoOwnerId, conversationId);
   const [composerHeight, setComposerHeight] = useState(INITIAL_COMPOSER_HEIGHT);
   const rowLayouts = useRef(new Map());
   const visibility = useRef({ offset: 0, covered: INITIAL_COMPOSER_HEIGHT, items: [] });
+  const reportViewableItems = useRef(onViewableItemsChanged);
+  useLayoutEffect(() => {
+    reportViewableItems.current = onViewableItemsChanged;
+  }, [onViewableItemsChanged]);
   const flatListRef = useRef(null);
   const sendPending = useRef(false);
   const attempt = useRef(null);
   const [submitting, setSubmitting] = useState(false);
   const [sendError, setSendError] = useState("");
+  const frame = useRef(null);
+  const openingMenu = useRef(null);
+  const [menu, setMenu] = useState(null);
+  const selected = menu && messages.find(message => message.id === menu.id);
+  const selectedActions = selected && messageActions(selected, onDeletePhoto);
+  const closeMenu = useCallback(() => {
+    openingMenu.current = null;
+    setMenu(null);
+  }, []);
+  useFocusEffect(useCallback(() => closeMenu, [closeMenu]));
+  useEffect(() => {
+    if (!menu || Platform.OS !== "android") return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeMenu();
+      return true;
+    });
+    return () => back.remove();
+  }, [closeMenu, menu]);
   const sending = isSending || submitting;
   const newestFirst = [...messages].reverse();
   const latestReadMessage = newestFirst.find(message => message.from === "user" && message.isRead);
 
   const reportVisibleMessages = useCallback(() => {
-    if (!onViewableItemsChanged) return;
     const { offset, covered, items } = visibility.current;
     // The inverted list's leading edge scrolls behind the composer.
     const viewableItems = items.filter(({ item }) => {
       const row = rowLayouts.current.get(item.id);
       return row && row.y + row.height / 2 > offset + covered;
     });
-    if (viewableItems.length) onViewableItemsChanged({ viewableItems });
-  }, [onViewableItemsChanged]);
+    if (viewableItems.length) reportViewableItems.current?.({ viewableItems });
+  }, []);
+  const handleViewableItemsChanged = useCallback(
+    ({ viewableItems }) => {
+      visibility.current.items = viewableItems;
+      reportVisibleMessages();
+    },
+    [reportVisibleMessages]
+  );
 
   const MessageCell = useCallback(
     function MessageCell({ item, onLayout, onFocusCapture, style, children }) {
@@ -192,34 +274,13 @@ export default function ChatScreen({
   );
 
   async function pickPhoto() {
-    if (!onSendMessage || !canSendPhoto || sending) return;
-    if (!ImagePicker) {
-      Alert.alert("사진 첨부 준비 중", "사진 첨부 기능을 이용할 수 없습니다.");
-      return;
-    }
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) return;
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsEditing: false,
-      quality: 0.85,
-      selectionLimit: 1,
-    });
-
-    if (!result.canceled) {
-      const asset = result.assets[0];
-      setAttachment({
-        uri: asset.uri,
-        mimeType: asset.mimeType || "image/jpeg",
-        name: asset.fileName || "photo.jpg",
-      });
-    }
+    if (!onSendMessage || !canSendPhoto || sending || picking) return;
+    await selectPhoto();
   }
 
   async function handleSend() {
     if (!onSendMessage || sending || sendPending.current) return;
-    const text = input.trim();
+    const text = attachment ? "" : input.trim();
     if (!text && !attachment) return;
     sendPending.current = true;
     setSubmitting(true);
@@ -233,8 +294,8 @@ export default function ChatScreen({
         return;
       }
       attempt.current = null;
-      setInput("");
-      setAttachment(null);
+      if (!attachment) setInput("");
+      clearPhoto();
       onMessageSent?.(newMessage);
     } catch (error) {
       setSendError(error.message || "메시지를 보내지 못했습니다.");
@@ -242,6 +303,29 @@ export default function ChatScreen({
       sendPending.current = false;
       setSubmitting(false);
     }
+  }
+
+  function showMessageMenu(id, bubble) {
+    const request = {};
+    openingMenu.current = request;
+    frame.current?.measureInWindow((x, y, frameWidth, frameHeight) => {
+      bubble?.measureInWindow((left, top, width, height) => {
+        if (openingMenu.current !== request) return;
+        openingMenu.current = null;
+        if (!width || !height || frameWidth <= 24 || frameHeight <= 24) return;
+        setMenu({
+          id,
+          anchor: {
+            left: left - x,
+            top: top - y,
+            right: left - x + width,
+            bottom: top - y + height,
+            frameWidth,
+            frameHeight,
+          },
+        });
+      });
+    });
   }
 
   function renderAvatar(size) {
@@ -264,6 +348,8 @@ export default function ChatScreen({
 
   function renderMessage({ item, index }) {
     const isMine = item.from === "user";
+    const { text, canReport, canDelete } = messageActions(item, onDeletePhoto);
+    const hasActions = Boolean(text || canReport || canDelete);
     // inverted list에서는 앞 항목이 시간상 더 최신(화면상 아래) 메시지입니다.
     const newerMessage = newestFirst[index - 1];
     const olderMessage = newestFirst[index + 1];
@@ -276,6 +362,12 @@ export default function ChatScreen({
     const connectsToOlder = sameSender(olderMessage);
     const showAvatar = !isMine && !connectsToNewer;
     const imageUrl = item.imageUrl || item.attachment?.uri;
+    const description =
+      item.kind === "PHOTO"
+        ? item.photo?.deletedAt
+          ? "삭제된 사진"
+          : "사진"
+        : item.text || "사진";
     const showReadReceipt = item.id === latestReadMessage?.id;
     const connectedCornerStyle = isMine
       ? {
@@ -300,20 +392,27 @@ export default function ChatScreen({
           {!isMine && !connectsToOlder ? (
             <Text style={styles.readReceipt}>{item.senderNickname || "발신자 정보 없음"}</Text>
           ) : null}
-          <View
+          <MessageBubble
+            id={item.id}
+            label={`${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`}
+            onOpen={hasActions ? bubble => showMessageMenu(item.id, bubble) : undefined}
             style={[
               styles.bubble,
               isMine ? styles.mineBubble : styles.otherBubble,
               connectedCornerStyle,
             ]}
           >
-            {!!imageUrl && <Image source={{ uri: imageUrl }} style={styles.messageImage} />}
-            {!!item.text && (
+            {item.kind === "PHOTO" && !item.photo?.deletedAt ? (
+              <ChatPhoto key={item.id} message={item} style={styles.messageImage} />
+            ) : imageUrl ? (
+              <Image source={{ uri: imageUrl }} style={styles.messageImage} />
+            ) : null}
+            {!!item.text && (item.kind !== "PHOTO" || !!item.photo?.deletedAt) && (
               <Text style={[styles.messageText, { color: isMine ? "#FFFFFF" : "#000000" }]}>
                 {item.text}
               </Text>
             )}
-          </View>
+          </MessageBubble>
           {showReadReceipt && <Text style={styles.readReceipt}>읽음</Text>}
         </View>
       </View>
@@ -323,21 +422,36 @@ export default function ChatScreen({
   return (
     <KeyboardAvoidingView
       style={styles.root}
-      behavior={Platform.select({ ios: "padding", android: "height" })}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={insets.top}
     >
       <StatusBar style="dark" />
-      <SafeAreaView edges={["bottom"]} style={styles.safeArea}>
+      <SafeAreaView
+        ref={frame}
+        collapsable={false}
+        edges={Platform.OS === "android" ? [] : ["bottom"]}
+        style={styles.safeArea}
+        onLayout={closeMenu}
+        onKeyDown={
+          Platform.OS === "web" && menu
+            ? event => {
+                if (event.key === "Escape") closeMenu();
+              }
+            : undefined
+        }
+      >
         <MessageListSurface ref={blurTarget} style={styles.blurTarget}>
           <FlatList
             ref={flatListRef}
             data={newestFirst}
             CellRendererComponent={onViewableItemsChanged ? MessageCell : undefined}
-            onViewableItemsChanged={({ viewableItems }) => {
-              visibility.current.items = viewableItems;
-              reportVisibleMessages();
-            }}
+            onViewableItemsChanged={handleViewableItemsChanged}
             onScroll={({ nativeEvent }) => {
+              if (
+                visibility.current.offset !== nativeEvent.contentOffset.y &&
+                (menu || openingMenu.current)
+              )
+                closeMenu();
               visibility.current.offset = nativeEvent.contentOffset.y;
               reportVisibleMessages();
             }}
@@ -407,7 +521,7 @@ export default function ChatScreen({
 
         <View
           pointerEvents="box-none"
-          style={[styles.composerWrap, { bottom: insets.bottom }]}
+          style={[styles.composerWrap, { bottom: bottomInset }]}
           onLayout={event => {
             const height = event.nativeEvent.layout.height;
             visibility.current.covered = height;
@@ -418,6 +532,19 @@ export default function ChatScreen({
           {!onSendMessage ? (
             <Text style={{ padding: 12, textAlign: "center", color: "#64748B" }}>
               {sendUnavailableReason}
+            </Text>
+          ) : null}
+          {photoError ? (
+            <Text accessibilityRole="alert" style={styles.photoNote}>
+              {photoError}
+            </Text>
+          ) : null}
+          {attachment ? (
+            <Text style={styles.photoNote}>
+              {attachment.recovered
+                ? "복구된 사진입니다. 이 대화로 보낼 사진인지 확인해주세요. "
+                : ""}
+              사진만 전송합니다. 입력한 글은 초안으로 유지됩니다.
             </Text>
           ) : null}
           {!!sendError && (
@@ -448,7 +575,8 @@ export default function ChatScreen({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="첨부 사진 제거"
-                  onPress={() => setAttachment(null)}
+                  disabled={sending}
+                  onPress={clearPhoto}
                   style={styles.removeAttachment}
                 >
                   <Ionicons name="close-circle" size={16} color="#555555" />
@@ -456,7 +584,7 @@ export default function ChatScreen({
               </View>
             )}
             <TextInput
-              editable={Boolean(onSendMessage) && !sending}
+              editable={Boolean(onSendMessage) && !sending && !attachment}
               accessibilityLabel="메시지 입력"
               style={[styles.input, styles.composerForeground]}
               value={input}
@@ -464,7 +592,7 @@ export default function ChatScreen({
                 setInput(value);
                 setSendError("");
               }}
-              placeholder={attachment ? "사진에 메시지 추가" : "메시지를 입력하세요"}
+              placeholder={attachment ? "사진 전송 후 글을 따로 보내주세요" : "메시지를 입력하세요"}
               placeholderTextColor="#696969"
               multiline
               maxLength={CHAT_MESSAGE_LIMIT}
@@ -473,7 +601,7 @@ export default function ChatScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="사진 첨부"
-              disabled={!onSendMessage || !canSendPhoto || sending}
+              disabled={!onSendMessage || !canSendPhoto || !photoOwnerId || sending || picking}
               hitSlop={10}
               onPress={pickPhoto}
               style={styles.iconButton}
@@ -502,6 +630,28 @@ export default function ChatScreen({
             </Pressable>
           </View>
         </View>
+        {selectedActions &&
+        (selectedActions.text || selectedActions.canReport || selectedActions.canDelete) ? (
+          <ChatMessageMenu
+            key={selected.id}
+            anchor={menu.anchor}
+            alignRight={selected.from === "user"}
+            text={selectedActions.text}
+            onClose={() => setMenu(current => (current === menu ? null : current))}
+            onReport={
+              selectedActions.canReport
+                ? () => {
+                    closeMenu();
+                    router.push({
+                      pathname: ROUTES.REPORT,
+                      params: { targetType: "CHAT_MESSAGE", targetId: selected.id },
+                    });
+                  }
+                : undefined
+            }
+            onDelete={selectedActions.canDelete ? () => onDeletePhoto(selected.id) : undefined}
+          />
+        ) : null}
       </SafeAreaView>
     </KeyboardAvoidingView>
   );
@@ -510,6 +660,12 @@ export default function ChatScreen({
 const CHAT_HEADER_HEIGHT = 72;
 
 const styles = StyleSheet.create({
+  photoNote: {
+    paddingHorizontal: 20,
+    paddingVertical: 6,
+    color: SEMANTIC.textPrimary,
+    fontSize: 13,
+  },
   root: { flex: 1, backgroundColor: SEMANTIC.background },
   safeArea: { flex: 1 },
   topBlur: { position: "absolute", top: 0, left: 0, right: 0, height: 196, zIndex: 10 },
