@@ -3,6 +3,7 @@ import { listPosts } from "./community/communityApi";
 import { getErrandRole, normalizeErrand } from "./errand/errandApi";
 import { REGEX } from "../../constants/regex";
 import { AVATAR_PRESETS } from "../../constants/profile";
+import { isPageRequest, matchesPage } from "./pagination";
 
 /**
  * 1. 마이페이지 내 정보 조회 (GET /api/users/me)
@@ -75,15 +76,7 @@ export async function updateProfile({ name, nickname, avatarId, introduction } =
 }
 
 export async function getPublicProfile(userId, { page = 0, size = 20 } = {}, token, signal) {
-  if (
-    !Number.isSafeInteger(userId) ||
-    userId <= 0 ||
-    !Number.isSafeInteger(page) ||
-    page < 0 ||
-    !Number.isSafeInteger(size) ||
-    size < 1 ||
-    size > 100
-  )
+  if (!Number.isSafeInteger(userId) || userId <= 0 || !isPageRequest(page, size))
     throw new Error("회원 또는 페이지 정보를 확인해주세요.");
   const res = await request(`/api/users/${userId}/profile`, token, {
     query: { page, size },
@@ -91,17 +84,7 @@ export async function getPublicProfile(userId, { page = 0, size = 20 } = {}, tok
   });
   const profile = normalizeProfile(res, true);
   const list = res.recruitingErrands;
-  if (
-    profile.id !== userId ||
-    !Array.isArray(list?.content) ||
-    list.page !== page ||
-    list.size !== size ||
-    !Number.isSafeInteger(list.totalPages) ||
-    list.totalPages < 0 ||
-    !Number.isSafeInteger(list.totalElements) ||
-    list.totalElements < 0 ||
-    typeof list.hasNext !== "boolean"
-  )
+  if (profile.id !== userId || !matchesPage(list, page, size) || typeof list.hasNext !== "boolean")
     throw new Error("공개 프로필 응답이 올바르지 않습니다.");
   return { ...profile, recruitingErrands: { ...list, content: list.content.map(normalizeErrand) } };
 }

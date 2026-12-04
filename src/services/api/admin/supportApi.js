@@ -1,6 +1,7 @@
 import { request } from "../api";
 import { integerJson } from "../integerJson";
 import { positiveId } from "../id";
+import { isPageRequest, matchesPage } from "../pagination";
 
 export const REPORT_STATUSES = { PENDING: "대기", RESOLVED: "해결", DISMISSED: "기각" };
 export const INQUIRY_STATUSES = { OPEN: "접수", ANSWERED: "답변 완료", CLOSED: "종료" };
@@ -41,11 +42,7 @@ function report(value) {
 }
 async function list(kind, { page = 0, size = 20, status } = {}, token, signal) {
   if (
-    !Number.isSafeInteger(page) ||
-    page < 0 ||
-    !Number.isSafeInteger(size) ||
-    size < 1 ||
-    size > 100 ||
+    !isPageRequest(page, size) ||
     (status && (kind !== "reports" || !Object.hasOwn(REPORT_STATUSES, status)))
   )
     invalid();
@@ -54,16 +51,7 @@ async function list(kind, { page = 0, size = 20, status } = {}, token, signal) {
     query: { page, size, status: status || undefined },
     signal,
   });
-  if (
-    !Array.isArray(result?.content) ||
-    result.page !== page ||
-    result.size !== size ||
-    !Number.isSafeInteger(result.totalPages) ||
-    result.totalPages < 0 ||
-    !Number.isSafeInteger(result.totalElements) ||
-    result.totalElements < 0
-  )
-    invalid();
+  if (!matchesPage(result, page, size)) invalid();
   return { ...result, content: result.content.map(kind === "reports" ? report : inquiry) };
 }
 export const listAdminReports = (options, token, signal) => list("reports", options, token, signal);
