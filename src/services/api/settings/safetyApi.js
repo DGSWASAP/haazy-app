@@ -2,6 +2,7 @@ import { LosslessNumber } from "lossless-json";
 import { request } from "../api";
 import { integerJson } from "../integerJson";
 import { positiveId as safetyId } from "../id";
+import { isPageRequest, matchesPage } from "../pagination";
 export { positiveId as safetyId } from "../id";
 
 export const REPORT_LABELS = { PENDING: "대기", RESOLVED: "해결", DISMISSED: "기각" };
@@ -37,29 +38,13 @@ function blocked(value) {
 }
 
 async function list(kind, normalize, { page = 0, size = 20 } = {}, token, signal) {
-  if (
-    !Number.isSafeInteger(page) ||
-    page < 0 ||
-    !Number.isSafeInteger(size) ||
-    size < 1 ||
-    size > 100
-  )
-    throw new Error("조회할 페이지를 확인해주세요.");
+  if (!isPageRequest(page, size)) throw new Error("조회할 페이지를 확인해주세요.");
   const value = await request(`${member}/${kind}`, token, {
     query: { page, size },
     signal,
     json: integerJson,
   });
-  if (
-    !Array.isArray(value?.content) ||
-    value.page !== page ||
-    value.size !== size ||
-    !Number.isSafeInteger(value.totalElements) ||
-    value.totalElements < 0 ||
-    !Number.isSafeInteger(value.totalPages) ||
-    value.totalPages < 0 ||
-    typeof value.hasNext !== "boolean"
-  )
+  if (!matchesPage(value, page, size) || typeof value.hasNext !== "boolean")
     throw new Error("목록 정보를 확인하지 못했습니다.");
   return { ...value, content: value.content.map(normalize) };
 }

@@ -2,31 +2,16 @@ import { request } from "../api";
 import { positiveId } from "../id";
 import { integerJson } from "../integerJson";
 import { normalizeWorkflow } from "../errand/errandApi";
+import { isPageRequest, matchesPage } from "../pagination";
 
 export async function listErrandReviews({ page = 0, size = 20 } = {}, token, signal) {
-  if (
-    !Number.isSafeInteger(page) ||
-    page < 0 ||
-    !Number.isSafeInteger(size) ||
-    size < 1 ||
-    size > 100
-  )
-    throw new Error("검토 목록 페이지를 확인해주세요.");
+  if (!isPageRequest(page, size)) throw new Error("검토 목록 페이지를 확인해주세요.");
   const value = await request("/auth/admin/errand-reviews", token, {
     query: { page, size },
     signal,
     json: integerJson,
   });
-  if (
-    !Array.isArray(value?.content) ||
-    value.page !== page ||
-    value.size !== size ||
-    !Number.isSafeInteger(value.totalPages) ||
-    value.totalPages < 0 ||
-    !Number.isSafeInteger(value.totalElements) ||
-    value.totalElements < 0 ||
-    typeof value.hasNext !== "boolean"
-  )
+  if (!matchesPage(value, page, size) || typeof value.hasNext !== "boolean")
     throw new Error("검토 목록을 확인하지 못했습니다.");
   return {
     ...value,
