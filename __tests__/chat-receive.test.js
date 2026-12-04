@@ -692,7 +692,7 @@ test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_
 test.each([
   ["ios", true, "padding"],
   ["ios", false, "padding"],
-  ["android", true, "height"],
+  ["android", true, undefined],
   ["web", true, undefined],
 ])(
   "keyboard avoidance contains the composer and its correct backdrop on %s (glass support: %s)",
@@ -722,7 +722,7 @@ test.each([
       expect(overlay.props.pointerEvents).toBe("box-none");
       expect(Object.assign({}, ...overlay.props.style)).toMatchObject({
         position: "absolute",
-        bottom: 34,
+        bottom: platform === "android" ? 0 : 34,
       });
       await act(async () => overlay.props.onLayout({ nativeEvent: { layout: { height: 105 } } }));
       expect(listPadding().paddingTop).toBe(105);

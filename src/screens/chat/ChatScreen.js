@@ -183,6 +183,8 @@ export default function ChatScreen({
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // Android's root layout already accounts for the bottom inset, including the IME.
+  const bottomInset = Platform.OS === "android" ? 0 : insets.bottom;
   const blurTarget = useRef(null);
   const MessageListSurface =
     Platform.OS === "android" && NativeBlurTargetView ? NativeBlurTargetView : View;
@@ -420,14 +422,14 @@ export default function ChatScreen({
   return (
     <KeyboardAvoidingView
       style={styles.root}
-      behavior={Platform.select({ ios: "padding", android: "height" })}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={insets.top}
     >
       <StatusBar style="dark" />
       <SafeAreaView
         ref={frame}
         collapsable={false}
-        edges={["bottom"]}
+        edges={Platform.OS === "android" ? [] : ["bottom"]}
         style={styles.safeArea}
         onLayout={closeMenu}
         onKeyDown={
@@ -519,7 +521,7 @@ export default function ChatScreen({
 
         <View
           pointerEvents="box-none"
-          style={[styles.composerWrap, { bottom: insets.bottom }]}
+          style={[styles.composerWrap, { bottom: bottomInset }]}
           onLayout={event => {
             const height = event.nativeEvent.layout.height;
             visibility.current.covered = height;
