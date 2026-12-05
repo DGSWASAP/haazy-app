@@ -1323,3 +1323,93 @@ test("owner confirms random selection and can retry a failed selection", async (
     await h.dispose();
   }
 });
+
+test.each(["COMPLETION", "CANCELLATION"])(
+  "parties can request review of a pending %s action",
+  async kind => {
+    const flight = deferred();
+    const requestErrandReview = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("서버 연결 실패"))
+      .mockReturnValueOnce(flight.promise);
+    const pending = workflowOf({
+      workflowStatus: kind === "COMPLETION" ? "COMPLETION_PENDING" : "CANCELLATION_PENDING",
+      currentAction: { id: 5, kind, status: "PENDING" },
+      permissions: { ...workflowOf().permissions, canRespond: false },
+    });
+    let serverWorkflow = pending;
+    const h = await mount(
+      "app/features/(tabs)/errand-detail.js",
+      {
+        getErrand: async () => errand(15, { status: "IN_PROGRESS" }),
+        getErrandWorkflow: async () => serverWorkflow,
+        listErrandActionOpinions: async () => applicationPage([]),
+        requestErrandReview,
+      },
+      { id: "15" }
+    );
+    try {
+      await pressLabel(h, "운영자 검토 요청");
+      expect(requestErrandReview).not.toHaveBeenCalled();
+      expect(
+        h.tree.root.findByProps({ accessibilityLabel: "운영자 검토 요청 보내기" }).props.disabled
+      ).toBe(true);
+      await act(async () =>
+        h.tree.root
+          .findByProps({ accessibilityLabel: "검토 요청 사유" })
+          .props.onChangeText(" 확인이 필요해요 ")
+      );
+      await pressLabel(h, "운영자 검토 요청 보내기");
+      expect(texts(h.tree)).toContain("서버 연결 실패");
+      expect(h.tree.root.findByProps({ accessibilityLabel: "검토 요청 사유" }).props.value).toBe(
+        " 확인이 필요해요 "
+      );
+      let sending;
+      await act(async () => {
+        const submit = h.tree.root.findByProps({ accessibilityLabel: "운영자 검토 요청 보내기" });
+        sending = submit.props.onPress();
+        submit.props.onPress();
+      });
+      expect(requestErrandReview).toHaveBeenCalledTimes(2);
+      expect(requestErrandReview).toHaveBeenLastCalledWith(
+        "15",
+        5,
+        { reason: "확인이 필요해요" },
+        "token"
+      );
+      await act(async () => {
+        serverWorkflow = workflowOf({
+          workflowStatus: "UNDER_REVIEW",
+          currentAction: { id: 5, kind, status: "UNDER_REVIEW" },
+        });
+        flight.resolve(serverWorkflow);
+        await sending;
+      });
+      expect(texts(h.tree)).toContain("운영자가 검토하고 있어요");
+      expect(h.tree.root.findAllByProps({ accessibilityLabel: "검토 요청 사유" })).toHaveLength(0);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
+test.each(["IN_PROGRESS", "UNDER_REVIEW", "COMPLETED", "CANCELLED"])(
+  "review request is hidden outside a pending completion or cancellation (%s)",
+  async workflowStatus => {
+    const h = await mount(
+      "app/features/(tabs)/errand-detail.js",
+      {
+        getErrand: async () => errand(15, { status: "IN_PROGRESS" }),
+        getErrandWorkflow: async () => workflowOf({ workflowStatus }),
+      },
+      { id: "15" }
+    );
+    try {
+      expect(h.tree.root.findAllByProps({ accessibilityLabel: "운영자 검토 요청" })).toHaveLength(
+        0
+      );
+    } finally {
+      await h.dispose();
+    }
+  }
+);
