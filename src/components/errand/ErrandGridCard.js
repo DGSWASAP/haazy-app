@@ -3,11 +3,12 @@ import { IMAGES } from "../../constants/images";
 import { getErrandStatusLabel } from "../../constants/errands";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { getErrandPhotos } from "../../services/api/errand/errandApi";
+import LostPhoto from "../lostFound/LostPhoto";
 import { ErrandPhoto } from "./ErrandPhoto";
 
 export default function ErrandGridCard({ item, onPress }) {
   const lost = item.board === "lost";
-  const [photo] = lost ? [] : getErrandPhotos(item);
+  const photo = lost ? item.photos?.[0] : getErrandPhotos(item)[0];
   const status = lost ? getLostStatusLabel(item) : getErrandStatusLabel(item.status);
   const closed = ["COMPLETED", "CANCELLED", "CLOSED"].includes(item.status);
   const reward = lost
@@ -24,7 +25,9 @@ export default function ErrandGridCard({ item, onPress }) {
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
       <View style={[styles.artwork, closed && styles.closed]}>
-        {photo ? (
+        {lost && photo ? (
+          <LostPhoto key={photo.id} itemId={item.id} photo={photo} thumbnailStyle={styles.image} />
+        ) : photo ? (
           <ErrandPhoto
             photo={photo}
             fallbackSource={IMAGES.LOGO}

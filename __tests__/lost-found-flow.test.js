@@ -210,6 +210,47 @@ test("lost_board_tab_includes_lost_and_found_items_and_routes_with_only_the_item
   }
 });
 
+test("lost and found cards use the first attachment after the board regains focus", async () => {
+  const photo = (itemId, id) => ({ id, url: `/lost/items/${itemId}/photos/${id}` });
+  const getLostPhoto = jest.fn(async () => "jpeg-bytes");
+  const listLostItems = jest
+    .fn()
+    .mockResolvedValueOnce([
+      lostItem(15),
+      lostItem(16, { type: "FOUND", status: "KEEPING" }),
+      lostItem(17),
+    ])
+    .mockResolvedValueOnce([
+      lostItem(15, { photos: [photo(15, "1"), photo(15, "2")] }),
+      lostItem(16, { type: "FOUND", status: "KEEPING", photos: [photo(16, "3")] }),
+      lostItem(17),
+    ]);
+  const h = await mount("src/screens/lostFound/LostFoundScreen.js", {
+    listLostItems,
+    getLostPhoto,
+  });
+  try {
+    const image = label => button(h, label).findByType("Image").props.source;
+    const logo = image("물건 17, 분실물, 찾는 중");
+    expect(image("물건 15, 분실물, 찾는 중")).toEqual(logo);
+    expect(getLostPhoto).not.toHaveBeenCalled();
+
+    await h.focus(false);
+    await h.focus(true);
+
+    expect(getLostPhoto.mock.calls.map(([itemId, photoId]) => [itemId, photoId])).toEqual([
+      ["15", "1"],
+      ["16", "3"],
+    ]);
+    const thumbnail = { uri: "data:image/jpeg;base64,dGVzdA==" };
+    expect(image("물건 15, 분실물, 찾는 중")).toEqual(thumbnail);
+    expect(image("물건 16, 습득물, 주인 찾는 중")).toEqual(thumbnail);
+    expect(image("물건 17, 분실물, 찾는 중")).toEqual(logo);
+  } finally {
+    await h.dispose();
+  }
+});
+
 const createCases = [
   ["LOST", "ios", true],
   ["FOUND", "android", true],
