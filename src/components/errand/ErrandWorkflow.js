@@ -9,6 +9,7 @@ import {
   listMyErrandApplications,
   requestErrandCancellation,
   requestErrandCompletion,
+  requestErrandReview,
   respondToErrandAction,
   selectErrandApplication,
   randomMatchErrand,
@@ -307,7 +308,7 @@ function ApplyAction({ errandId, onChanged }) {
 function WorkflowActions({ errandId, onChanged }) {
   const [workflow, setWorkflow] = useState(null);
   const [loadError, setLoadError] = useState("");
-  const [input, setInput] = useState(null); // { kind: "cancel" | "disagree", text }
+  const [input, setInput] = useState(null); // { kind: "cancel" | "disagree" | "review", text }
   const load = useCallback(
     signal =>
       getAccessToken()
@@ -357,7 +358,29 @@ function WorkflowActions({ errandId, onChanged }) {
   const { permissions, currentAction } = workflow;
   const pendingAction =
     permissions.canRespond && currentAction?.status === "PENDING" ? currentAction : null;
+  const reviewAction =
+    ["COMPLETION_PENDING", "CANCELLATION_PENDING"].includes(workflow.workflowStatus) &&
+    currentAction?.status === "PENDING"
+      ? currentAction
+      : null;
   const submitText = input?.text?.trim();
+  const inputLabels = {
+    cancel: {
+      field: "취소 사유",
+      placeholder: "취소하려는 이유를 적어주세요",
+      submit: "취소 요청 보내기",
+    },
+    disagree: {
+      field: "이견 사유",
+      placeholder: "동의하지 않는 이유를 적어주세요",
+      submit: "이견 보내기",
+    },
+    review: {
+      field: "검토 요청 사유",
+      placeholder: "운영자 검토가 필요한 이유를 적어주세요",
+      submit: "운영자 검토 요청 보내기",
+    },
+  };
 
   return (
     <>
@@ -390,17 +413,13 @@ function WorkflowActions({ errandId, onChanged }) {
             <Text style={styles.muted}>보내면 심부름이 취소되고 보관된 포인트가 반환돼요.</Text>
           ) : null}
           <TextInput
-            accessibilityLabel={input.kind === "cancel" ? "취소 사유" : "이견 사유"}
-            placeholder={
-              input.kind === "cancel"
-                ? "취소하려는 이유를 적어주세요"
-                : "동의하지 않는 이유를 적어주세요"
-            }
+            accessibilityLabel={inputLabels[input.kind].field}
+            placeholder={inputLabels[input.kind].placeholder}
             value={input.text}
             maxLength={1000}
             multiline
             onChangeText={text => {
-              forget(input.kind === "cancel" ? "cancel" : "respond");
+              forget(input.kind === "disagree" ? "respond" : input.kind);
               setInput(previous => ({ ...previous, text }));
             }}
             style={styles.input}
@@ -415,7 +434,7 @@ function WorkflowActions({ errandId, onChanged }) {
             />
             <MainButton
               label={busy ? "보내는 중…" : "보내기"}
-              accessibilityLabel={input.kind === "cancel" ? "취소 요청 보내기" : "이견 보내기"}
+              accessibilityLabel={inputLabels[input.kind].submit}
               disabled={Boolean(busy) || !submitText}
               flex
               onPress={() =>
@@ -423,14 +442,23 @@ function WorkflowActions({ errandId, onChanged }) {
                   ? run("cancel", (requestId, token) =>
                       requestErrandCancellation(errandId, { requestId, reason: submitText }, token)
                     )
-                  : run("respond", (_, token) =>
-                      respondToErrandAction(
-                        errandId,
-                        pendingAction.id,
-                        { decision: "DISAGREE", reason: submitText },
-                        token
+                  : input.kind === "review"
+                    ? run("review", (_, token) =>
+                        requestErrandReview(
+                          errandId,
+                          reviewAction.id,
+                          { reason: submitText },
+                          token
+                        )
                       )
-                    )
+                    : run("respond", (_, token) =>
+                        respondToErrandAction(
+                          errandId,
+                          pendingAction.id,
+                          { decision: "DISAGREE", reason: submitText },
+                          token
+                        )
+                      )
               }
             />
           </View>
@@ -464,6 +492,15 @@ function WorkflowActions({ errandId, onChanged }) {
                 }
               />
             </>
+          ) : null}
+          {reviewAction ? (
+            <MainButton
+              label="운영자 검토 요청"
+              secondary
+              flex
+              disabled={Boolean(busy)}
+              onPress={() => setInput({ kind: "review", text: "" })}
+            />
           ) : null}
           {permissions.canRequestCancellation ? (
             <MainButton
