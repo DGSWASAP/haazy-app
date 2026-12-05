@@ -53,6 +53,7 @@ async function mount(
     },
   };
   const alerts = jest.fn();
+  const share = jest.fn(async () => ({}));
   const loadLocation = jest.fn();
   const load = createLoader(
     {
@@ -60,6 +61,10 @@ async function mount(
       "expo-image-picker": {
         launchImageLibraryAsync: pick,
         getPendingResultAsync: native.recover ?? (async () => null),
+      },
+      "expo-linking": {
+        createURL: (path, { queryParams }) =>
+          `haazyrn://${path}?${new URLSearchParams(queryParams)}`,
       },
       ...(native.storage ? { "@react-native-async-storage/async-storage": native.storage } : {}),
       "expo-modules-core": {
@@ -102,6 +107,7 @@ async function mount(
         useWindowDimensions: () => ({ width: 390, height: 844 }),
         Dimensions: { get: () => ({ width: 390, height: 844 }) },
         Alert: { alert: alerts },
+        Share: { share },
       },
       "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
@@ -164,6 +170,7 @@ async function mount(
     tree,
     router,
     alerts,
+    share,
     loadLocation,
     async params(value) {
       params = value;
@@ -458,6 +465,8 @@ test("other_authors_cannot_edit_or_complete_and_own_delete_waits_for_server", as
   );
   try {
     expect(button(h, "찾았어요").props.disabled).toBe(false);
+    expect(button(h, "게시글 삭제")).toBeUndefined();
+    await act(async () => button(h, "게시글 더보기").props.onPress());
     await act(async () => button(h, "게시글 삭제").props.onPress());
     const confirm = h.alerts.mock.calls.at(-1)[2].find(button => button.text === "삭제");
     let deleting;
@@ -764,6 +773,36 @@ test("an_old_items_pending_save_cannot_navigate_or_overwrite_the_new_editor", as
   }
 });
 
+test("lost detail tools share the post, open its board and report another author's item", async () => {
+  const h = await mount(
+    "src/screens/lostFound/LostItemDetailScreen.js",
+    { getLostItem: async () => lostItem(15, { type: "FOUND", authorId: 2 }) },
+    { id: "15" }
+  );
+  try {
+    await act(async () => button(h, "게시글 공유").props.onPress());
+    expect(h.share).toHaveBeenCalledWith({
+      title: "물건 15",
+      url: "haazyrn:///features/lost-found/detail?id=15",
+    });
+    await act(async () => button(h, "분실물·습득물 홈").props.onPress());
+    expect(h.router.navigate).toHaveBeenCalledWith({
+      pathname: "/features/(tabs)/lost-found",
+      params: { board: "lost" },
+    });
+    await act(async () => button(h, "게시글 더보기").props.onPress());
+    expect(button(h, "게시글 수정")).toBeUndefined();
+    expect(button(h, "게시글 삭제")).toBeUndefined();
+    await act(async () => button(h, "게시글 신고").props.onPress());
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/features/mypage/report",
+      params: { targetType: "LOST_ITEM", targetId: "15" },
+    });
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("failed_lost_delete_keeps_item_and_cancel_does_not_contact_server", async () => {
   let failed = true;
   const deleteLostItem = jest.fn(async () => {
@@ -776,6 +815,7 @@ test("failed_lost_delete_keeps_item_and_cancel_does_not_contact_server", async (
     { id: "15" }
   );
   try {
+    await act(async () => button(h, "게시글 더보기").props.onPress());
     await act(async () => button(h, "게시글 삭제").props.onPress());
     h.alerts.mock.calls
       .at(-1)[2]

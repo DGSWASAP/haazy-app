@@ -1,4 +1,3 @@
-import * as Linking from "expo-linking";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -6,12 +5,12 @@ import {
   BackHandler,
   KeyboardAvoidingView,
   Platform,
-  Share,
   Text,
   View,
 } from "react-native";
 import BackIcon from "../../components/BackIcon";
-import { Action, BLUE, Icon, styles } from "../../components/community/CommunityUI";
+import PostDetailHeader, { PostDetailMenu } from "../../components/PostDetailHeader";
+import { Action, BLUE, styles } from "../../components/community/CommunityUI";
 import detailStyles from "../../components/community/detailStyles";
 import PostDetail from "../../components/community/PostDetail";
 import PostEditor from "../../components/community/PostEditor";
@@ -261,19 +260,6 @@ function CommunityContent({ profile }) {
       setBusy(false);
     }
   }
-  async function share() {
-    if (!selected) return;
-    try {
-      const url = Linking.createURL(ROUTES.HOME, { queryParams: { postId: selected.id } });
-      await Share.share(
-        Platform.OS === "ios"
-          ? { title: selected.title, url }
-          : { title: selected.title, message: url }
-      );
-    } catch (e) {
-      setError(e.message);
-    }
-  }
   return (
     <KeyboardAvoidingView
       style={boardLayout.root}
@@ -281,32 +267,23 @@ function CommunityContent({ profile }) {
       enabled={Platform.OS === "ios" || screen !== "feed"}
     >
       {screen === "detail" ? (
-        <View style={detailStyles.header}>
-          <Action
-            label="게시글 목록으로 돌아가기"
-            disabled={busy}
-            onPress={back}
-            style={detailStyles.glass}
-          >
-            <BackIcon />
-          </Action>
-          <View style={[detailStyles.glass, detailStyles.tools]}>
-            <Action label="커뮤니티 홈" disabled={busy} onPress={back}>
-              <Icon name="home-outline" size={25} color="#737373" />
-            </Action>
-            <Action label="게시글 공유" disabled={!selected || busy} onPress={share}>
-              <Icon name="share-outline" size={25} color="#737373" />
-            </Action>
-            <Action
-              label="게시글 더보기"
-              disabled={!selected || busy}
-              selected={menuOpen}
-              onPress={() => setMenuOpen(!menuOpen)}
-            >
-              <Icon name="ellipsis-vertical" size={23} color="#737373" />
-            </Action>
-          </View>
-        </View>
+        <PostDetailHeader
+          key={selected?.id}
+          backLabel="게시글 목록으로 돌아가기"
+          homeLabel="커뮤니티 홈"
+          onBack={back}
+          onHome={back}
+          onMore={selected ? () => setMenuOpen(!menuOpen) : undefined}
+          menuOpen={menuOpen}
+          busy={busy}
+          post={
+            selected && {
+              path: ROUTES.HOME,
+              params: { postId: selected.id },
+              title: selected.title,
+            }
+          }
+        />
       ) : screen === "compose" ? (
         <View style={styles.detailHeader}>
           <Action
@@ -395,7 +372,7 @@ function CommunityContent({ profile }) {
         selected && (
           <>
             {menuOpen && (
-              <View style={detailStyles.menu}>
+              <PostDetailMenu>
                 <Text style={detailStyles.meta}>{selected.category}</Text>
                 {!canManageSelected && selected.authorId != null ? (
                   <Action
@@ -458,7 +435,7 @@ function CommunityContent({ profile }) {
                     )}
                   </>
                 )}
-              </View>
+              </PostDetailMenu>
             )}
             <PostDetail
               key={selected.id}
