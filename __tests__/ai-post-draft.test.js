@@ -105,6 +105,30 @@ const select = "AI 초안 사진 선택",
   createDraft = "초안 생성",
   consent = "동의하고 생성",
   apply = "초안 적용";
+test("selected attachments reach the form and respect its photo limit", async () => {
+  const onPhotosChange = jest.fn();
+  const h = await mount("ERRAND", { onPhotosChange, maxPhotos: 5 });
+  try {
+    await h.press(select);
+    expect(onPhotosChange).toHaveBeenCalledWith((await h.pick.mock.results[0].value).assets);
+    expect(h.pick).toHaveBeenCalledWith(expect.objectContaining({ selectionLimit: 5 }));
+    h.pick.mockResolvedValueOnce({
+      canceled: false,
+      assets: Array.from({ length: 6 }, (_, index) => ({
+        uri: `file:///${index}.png`,
+        mimeType: "image/png",
+        fileSize: 100,
+      })),
+    });
+    await h.press("AI 초안 사진 변경");
+    expect(onPhotosChange).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toMatch(/5장/);
+    await h.session(null);
+    expect(onPhotosChange).toHaveBeenLastCalledWith([]);
+  } finally {
+    await h.dispose();
+  }
+});
 test.each(["ERRAND", "LOST", "FOUND", "COMMUNITY"])(
   "%s shows the camera, selected photos and one draft action in the form",
   async postType => {

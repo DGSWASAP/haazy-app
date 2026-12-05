@@ -37,6 +37,7 @@ export async function sendRequest(
   } = {}
 ) {
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  const binary = responseType === "blob" || responseType === "bytes";
   const url = apiUrl(path, query);
   const requestBody = body === undefined || isFormData ? body : json.stringify(body);
   const controller = new AbortController();
@@ -51,7 +52,7 @@ export async function sendRequest(
   try {
     const response = await fetch(url, {
       method,
-      ...(responseType === "blob" ? { redirect: "error" } : {}),
+      ...(binary ? { redirect: "error" } : {}),
       signal: controller.signal,
       headers: {
         ...(authenticated ? { Authorization: `Bearer ${token}` } : {}),
@@ -60,6 +61,11 @@ export async function sendRequest(
       ...(body !== undefined ? { body: requestBody } : {}),
     });
     if (response.ok && responseType === "blob") return await response.blob();
+    if (response.ok && responseType === "bytes") {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const type = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      return { bytes, type, size: bytes.byteLength };
+    }
     const text = await response.text();
     let payload = null;
     if (text) {

@@ -30,6 +30,7 @@ const categories = [
   { id: 9, name: "지갑" },
   { id: 12, name: "전자기기" },
 ];
+const photoResponse = { bytes: Uint8Array.of(116, 101, 115, 116), type: "image/jpeg", size: 4 };
 
 async function mount(
   file,
@@ -53,6 +54,7 @@ async function mount(
     },
   };
   const alerts = jest.fn();
+  const share = jest.fn(async () => ({}));
   const loadLocation = jest.fn();
   const load = createLoader(
     {
@@ -60,6 +62,10 @@ async function mount(
       "expo-image-picker": {
         launchImageLibraryAsync: pick,
         getPendingResultAsync: native.recover ?? (async () => null),
+      },
+      "expo-linking": {
+        createURL: (path, { queryParams }) =>
+          `haazyrn://${path}?${new URLSearchParams(queryParams)}`,
       },
       ...(native.storage ? { "@react-native-async-storage/async-storage": native.storage } : {}),
       "expo-modules-core": {
@@ -102,6 +108,7 @@ async function mount(
         useWindowDimensions: () => ({ width: 390, height: 844 }),
         Dimensions: { get: () => ({ width: 390, height: 844 }) },
         Alert: { alert: alerts },
+        Share: { share },
       },
       "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
@@ -122,6 +129,12 @@ async function mount(
           }
         : {}),
       "@services/requestId": { createRequestId: () => "request-1" },
+      "../services/requestId": {
+        createRequestId: (() => {
+          let next = 0;
+          return () => `photo-${++next}`;
+        })(),
+      },
       "../../services/api/errand/errandApi": {
         listErrands: async () => ({ content: [], totalPages: 0 }),
         getErrandPhotos: () => [],
@@ -137,7 +150,7 @@ async function mount(
       },
       "../../services/api/lostFound/lostFoundApi": {
         getLostCategories: async () => categories,
-        getLostPhoto: async () => "jpeg-bytes",
+        getLostPhoto: async () => photoResponse,
         ...api,
       },
       "../../providers/CurrentUserProvider": {
@@ -164,6 +177,7 @@ async function mount(
     tree,
     router,
     alerts,
+    share,
     loadLocation,
     async params(value) {
       params = value;
@@ -210,6 +224,47 @@ test("lost_board_tab_includes_lost_and_found_items_and_routes_with_only_the_item
   }
 });
 
+test("lost and found cards use the first attachment after the board regains focus", async () => {
+  const photo = (itemId, id) => ({ id, url: `/lost/items/${itemId}/photos/${id}` });
+  const getLostPhoto = jest.fn(async () => photoResponse);
+  const listLostItems = jest
+    .fn()
+    .mockResolvedValueOnce([
+      lostItem(15),
+      lostItem(16, { type: "FOUND", status: "KEEPING" }),
+      lostItem(17),
+    ])
+    .mockResolvedValueOnce([
+      lostItem(15, { photos: [photo(15, "1"), photo(15, "2")] }),
+      lostItem(16, { type: "FOUND", status: "KEEPING", photos: [photo(16, "3")] }),
+      lostItem(17),
+    ]);
+  const h = await mount("src/screens/lostFound/LostFoundScreen.js", {
+    listLostItems,
+    getLostPhoto,
+  });
+  try {
+    const image = label => button(h, label).findByType("Image").props.source;
+    const logo = image("물건 17, 분실물, 찾는 중");
+    expect(image("물건 15, 분실물, 찾는 중")).toEqual(logo);
+    expect(getLostPhoto).not.toHaveBeenCalled();
+
+    await h.focus(false);
+    await h.focus(true);
+
+    expect(getLostPhoto.mock.calls.map(([itemId, photoId]) => [itemId, photoId])).toEqual([
+      ["15", "1"],
+      ["16", "3"],
+    ]);
+    const thumbnail = { uri: "data:image/jpeg;base64,dGVzdA==" };
+    expect(image("물건 15, 분실물, 찾는 중")).toEqual(thumbnail);
+    expect(image("물건 16, 습득물, 주인 찾는 중")).toEqual(thumbnail);
+    expect(image("물건 17, 분실물, 찾는 중")).toEqual(logo);
+  } finally {
+    await h.dispose();
+  }
+});
+
 const createCases = [
   ["LOST", "ios", true],
   ["FOUND", "android", true],
@@ -217,6 +272,65 @@ const createCases = [
   ["FOUND", "android", false],
   ["LOST", "web", false],
 ];
+test.each(["LOST", "FOUND"])(
+  "%s creation uploads every selected photo and resumes after failure",
+  async type => {
+    const createLostItem = jest.fn(async () => lostItem(20, { type }));
+    const uploadLostPhoto = jest
+      .fn()
+      .mockResolvedValueOnce({ id: "1" })
+      .mockRejectedValueOnce(new Error("통신 오류"))
+      .mockResolvedValueOnce({ id: "2" });
+    const assets = [1, 2].map(index => ({
+      uri: `file:///${index}.png`,
+      mimeType: "image/png",
+      fileSize: 100,
+      width: 100,
+      height: 100,
+    }));
+    const h = await mount(
+      "app/features/(tabs)/lost-found/write.js",
+      { createLostItem, uploadLostPhoto },
+      {},
+      "light",
+      jest.fn(async () => ({ canceled: false, assets })),
+      {
+        pickerAvailable: false,
+        picker: { __esModule: true, default: "NativeDateTimePicker" },
+      }
+    );
+    try {
+      await act(async () => button(h, "AI 초안 사진 선택").props.onPress());
+      await act(async () => {
+        if (type === "FOUND") button(h, "습득물").props.onPress();
+        button(h, "지갑").props.onPress();
+        field(h, "제목").props.onChangeText("지갑");
+        field(h, "설명").props.onChangeText("검은 지갑");
+        field(h, "장소").props.onChangeText("본관");
+        field(h, "날짜").props.onChangeText("2026-11-07");
+      });
+      await act(async () => button(h, "게시글 저장").props.onPress());
+      expect(createLostItem).toHaveBeenCalledTimes(1);
+      expect(uploadLostPhoto.mock.calls).toEqual([
+        ["20", assets[0], "photo-1", "token-a"],
+        ["20", assets[1], "photo-2", "token-a"],
+      ]);
+      expect(
+        texts(h).some(value => typeof value === "string" && value.includes("게시글은 등록"))
+      ).toBe(true);
+      expect(h.alerts).not.toHaveBeenCalled();
+      await h.focus(false);
+      await h.focus(true);
+      await act(async () => button(h, "게시글 저장").props.onPress());
+      expect(createLostItem).toHaveBeenCalledTimes(1);
+      expect(uploadLostPhoto).toHaveBeenCalledTimes(3);
+      expect(uploadLostPhoto.mock.calls[2]).toEqual(uploadLostPhoto.mock.calls[1]);
+      expect(h.alerts.mock.calls.at(-1)[0]).toBe("작성 완료");
+    } finally {
+      await h.dispose();
+    }
+  }
+);
 test.each(createCases)(
   "lost_editor_saves_required_fields_once_and_returns_after_confirmation (%s, %s, native picker: %s)",
   async (type, platform, pickerAvailable) => {
@@ -237,7 +351,12 @@ test.each(createCases)(
       {},
       "light",
       undefined,
-      { platform, picker, pickerAvailable, locationUnavailable: platform !== "web" && !pickerAvailable }
+      {
+        platform,
+        picker,
+        pickerAvailable,
+        locationUnavailable: platform !== "web" && !pickerAvailable,
+      }
     );
     try {
       await act(async () => {
@@ -412,6 +531,8 @@ test("other_authors_cannot_edit_or_complete_and_own_delete_waits_for_server", as
   );
   try {
     expect(button(h, "찾았어요").props.disabled).toBe(false);
+    expect(button(h, "게시글 삭제")).toBeUndefined();
+    await act(async () => button(h, "게시글 더보기").props.onPress());
     await act(async () => button(h, "게시글 삭제").props.onPress());
     const confirm = h.alerts.mock.calls.at(-1)[2].find(button => button.text === "삭제");
     let deleting;
@@ -491,7 +612,7 @@ test("completed type is locked and other authors have no photo or completion con
     { id: "15" }
   );
   expect(button(h, "찾았어요")).toBeUndefined();
-  expect(button(h, "사진 선택 및 첨부")).toBeUndefined();
+  expect(button(h, "사진 추가")).toBeUndefined();
   await h.dispose();
 });
 
@@ -516,7 +637,7 @@ test("failed photo upload retries the same selection and adds the photo to the g
     pick
   );
   try {
-    await act(async () => button(h, "사진 선택 및 첨부").props.onPress());
+    await act(async () => button(h, "사진 추가").props.onPress());
     await act(async () => button(h, "같은 사진 첨부 재시도").props.onPress());
     expect(pick).toHaveBeenCalledTimes(1);
     expect(uploadLostPhoto).toHaveBeenCalledTimes(2);
@@ -526,7 +647,7 @@ test("failed photo upload retries the same selection and adds the photo to the g
     expect(h.tree.root.findAllByType("Image")).toHaveLength(1);
     expect(button(h, "사진 1 삭제")).toBeDefined();
     expect(button(h, "같은 사진 첨부 재시도")).toBeUndefined();
-    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(false);
+    expect(button(h, "사진 추가").props.disabled).toBe(false);
   } finally {
     await h.dispose();
   }
@@ -546,7 +667,8 @@ test("gallery displays authenticated photos, enforces five and confirms deletion
   );
   try {
     expect(h.tree.root.findAllByType("Image")).toHaveLength(5);
-    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(true);
+    expect(texts(h)).toContain("사진 5/5");
+    expect(button(h, "사진 추가")).toBeUndefined();
     await act(async () => button(h, "사진 1 삭제").props.onPress());
     await act(async () => button(h, "사진 삭제 취소").props.onPress());
     expect(deleteLostPhoto).not.toHaveBeenCalled();
@@ -563,9 +685,41 @@ test("gallery displays authenticated photos, enforces five and confirms deletion
       await removing;
     });
     expect(h.tree.root.findAllByType("Image")).toHaveLength(4);
-    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(false);
+    expect(texts(h)).toContain("사진 4/5");
+    expect(button(h, "사진 추가").props.disabled).toBe(false);
   } finally {
     deletion.resolve(null);
+    await h.dispose();
+  }
+});
+
+test("a reader can retry and enlarge an attachment with no editing controls", async () => {
+  const photo = { id: "3", url: "/lost/items/15/photos/3" };
+  const getLostPhoto = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue(photoResponse);
+  const h = await mount(
+    "src/screens/lostFound/LostItemDetailScreen.js",
+    { getLostItem: async () => lostItem(15, { authorId: 2, photos: [photo] }), getLostPhoto },
+    { id: "15" }
+  );
+  try {
+    expect(button(h, "사진 추가")).toBeUndefined();
+    expect(button(h, "사진 1 삭제")).toBeUndefined();
+    await act(async () => button(h, "사진 1 다시 불러오기").props.onPress());
+    await act(async () => button(h, "첨부 사진 1 크게 보기").props.onPress());
+    expect(h.tree.root.findByType("Modal").findByType("Image").props.resizeMode).toBe("contain");
+    await act(async () => button(h, "사진 닫기").props.onPress());
+    expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
+    await act(async () => button(h, "첨부 사진 1 크게 보기").props.onPress());
+    expect(h.tree.root.findAllByType("Modal")).toHaveLength(1);
+    await h.focus(false);
+    await h.focus(true);
+    expect(button(h, "첨부 사진 1 크게 보기")).toBeDefined();
+    expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
+    expect(getLostPhoto).toHaveBeenCalledTimes(4);
+  } finally {
     await h.dispose();
   }
 });
@@ -655,7 +809,7 @@ test("Android serializes pending recovery and keeps another item's native result
     { platform: "android", storage, recover }
   );
   try {
-    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(true);
+    expect(button(h, "사진 추가").props.disabled).toBe(true);
     expect(pick).not.toHaveBeenCalled();
     await act(async () => recovery.resolve({ canceled: true }));
     await h.params({ id: "16" });
@@ -691,6 +845,36 @@ test("an_old_items_pending_save_cannot_navigate_or_overwrite_the_new_editor", as
   }
 });
 
+test("lost detail tools share the post, open its board and report another author's item", async () => {
+  const h = await mount(
+    "src/screens/lostFound/LostItemDetailScreen.js",
+    { getLostItem: async () => lostItem(15, { type: "FOUND", authorId: 2 }) },
+    { id: "15" }
+  );
+  try {
+    await act(async () => button(h, "게시글 공유").props.onPress());
+    expect(h.share).toHaveBeenCalledWith({
+      title: "물건 15",
+      url: "haazyrn:///features/lost-found/detail?id=15",
+    });
+    await act(async () => button(h, "분실물·습득물 홈").props.onPress());
+    expect(h.router.navigate).toHaveBeenCalledWith({
+      pathname: "/features/(tabs)/lost-found",
+      params: { board: "lost" },
+    });
+    await act(async () => button(h, "게시글 더보기").props.onPress());
+    expect(button(h, "게시글 수정")).toBeUndefined();
+    expect(button(h, "게시글 삭제")).toBeUndefined();
+    await act(async () => button(h, "게시글 신고").props.onPress());
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/features/mypage/report",
+      params: { targetType: "LOST_ITEM", targetId: "15" },
+    });
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("failed_lost_delete_keeps_item_and_cancel_does_not_contact_server", async () => {
   let failed = true;
   const deleteLostItem = jest.fn(async () => {
@@ -703,6 +887,7 @@ test("failed_lost_delete_keeps_item_and_cancel_does_not_contact_server", async (
     { id: "15" }
   );
   try {
+    await act(async () => button(h, "게시글 더보기").props.onPress());
     await act(async () => button(h, "게시글 삭제").props.onPress());
     h.alerts.mock.calls
       .at(-1)[2]
