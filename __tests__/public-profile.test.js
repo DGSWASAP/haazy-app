@@ -3,7 +3,7 @@ const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const fixture = (id = 7, page = 0) => ({
-  id,
+  id: Number.isSafeInteger(Number(id)) ? Number(id) : id,
   nickname: `회원${id}`,
   introduction: "소개",
   tier: "브론즈",
@@ -96,9 +96,10 @@ test("public profile pagination and errand navigation", async () => {
 
 test("profile identity opens a direct chat and the separate kebab menu routes reports", async () => {
   const h = await mount();
-  const action = accessibilityLabel => h.tree.root.findByProps({ accessibilityLabel });
+  const action = label =>
+    h.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel === label);
   try {
-    const identity = action("대화하기");
+    const identity = action("회원7님과 대화하기");
     expect(identity.findByType("Avatar")).toBeDefined();
     expect(identity.findAllByType("Text").some(n => n.props.children === "회원7")).toBe(true);
     expect(shows(h, "대화하기")).toBe(false);
@@ -125,7 +126,7 @@ test("profile identity opens a direct chat and the separate kebab menu routes re
     expect(h.openDirectChat).toHaveBeenCalledTimes(1);
     await h.change("1");
     expect(shows(h, "회원1")).toBe(true);
-    expect(h.tree.root.findAllByProps({ accessibilityLabel: "대화하기" })).toHaveLength(0);
+    expect(action("회원1님과 대화하기")).toBeUndefined();
     expect(h.tree.root.findAllByProps({ accessibilityLabel: "사용자 메뉴" })).toHaveLength(0);
   } finally {
     await h.close();
@@ -150,7 +151,7 @@ test("failed request is retryable without showing empty success", async () => {
 test("late profile response cannot overwrite a different member", async () => {
   let finish;
   const h = await mount(id =>
-    id === 7
+    id === "7"
       ? new Promise(r => {
           finish = r;
         })
@@ -178,6 +179,18 @@ test("retry repeats the failed next page instead of resetting to the last succes
     fail = false;
     await act(async () => button(h, "다시 시도").props.onPress());
     expect(h.getPublicProfile.mock.calls.map(call => call[1].page)).toEqual([0, 1, 1]);
+  } finally {
+    await h.close();
+  }
+});
+
+test("the public profile route preserves a 64-bit member ID from chat", async () => {
+  const h = await mount();
+  const id = "9007199254740993";
+  try {
+    await h.change(id);
+    expect(h.getPublicProfile.mock.calls.at(-1)[0]).toBe(id);
+    expect(shows(h, `회원${id}`)).toBe(true);
   } finally {
     await h.close();
   }

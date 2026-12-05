@@ -42,7 +42,7 @@ function ProfileContent({ userId }) {
           throw new Error("회원 정보를 확인해주세요.");
         const token = await getAccessToken();
         if (controller.signal.aborted) return;
-        const result = await getPublicProfile(Number(userId), { page }, token, controller.signal);
+        const result = await getPublicProfile(userId, { page }, token, controller.signal);
         if (!controller.signal.aborted) setProfile(result);
       } catch (e) {
         if (!controller.signal.aborted) setError(e.message || "프로필을 불러오지 못했습니다.");
@@ -80,6 +80,7 @@ function ProfileContent({ userId }) {
                   key={profile.id}
                   kind="DIRECT"
                   targetId={profile.id}
+                  accessibilityLabel={`${profile.nickname}님과 대화하기`}
                   style={styles.profileHeader}
                 >
                   <ProfileAvatar avatarId={profile.avatarId} />
