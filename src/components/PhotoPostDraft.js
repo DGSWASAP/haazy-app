@@ -174,8 +174,6 @@ export default function PhotoPostDraft({
           return;
         latest.current.onApply({ title: draft.title, content: draft.content });
         cancel();
-        setPhotos([]);
-        setSelectedIndex(0);
       });
     } catch (error) {
       cancel();
