@@ -37,6 +37,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     },
   };
   const alerts = jest.fn();
+  const share = jest.fn(async () => ({}));
   const launchImageLibraryAsync = jest.fn();
   const { getErrandRole, getErrandPhotos, validateErrandPhoto, MAX_ERRAND_PHOTOS } = createLoader()(
     "src/services/api/errand/errandApi.js"
@@ -82,6 +83,10 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
       Platform: { OS: platform, select: values => values[platform] || values.default },
       useWindowDimensions: () => ({ width: 390, height: 844 }),
       Alert: { alert: alerts },
+      Share: { share },
+    },
+    "expo-linking": {
+      createURL: (path, { queryParams }) => `haazyrn://${path}?${new URLSearchParams(queryParams)}`,
     },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
@@ -138,6 +143,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     tree,
     router,
     alerts,
+    share,
     launchImageLibraryAsync,
     async params(next) {
       params = next;
@@ -378,6 +384,9 @@ test("detail_route_change_ignores_old_result_and_requester_cannot_apply", async 
     expect(texts(h.tree)).toContain("심부름 16");
     expect(texts(h.tree)).not.toContain("심부름 15");
     expect(h.tree.root.findAllByProps({ accessibilityLabel: "심부름 도움 신청" })).toHaveLength(0);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "게시글 더보기" }).props.onPress()
+    );
     expect(h.tree.root.findByProps({ accessibilityLabel: "심부름 수정" })).toBeDefined();
   } finally {
     old.resolve(errand(15));
@@ -396,6 +405,8 @@ test("owner_can_open_the_editor_and_confirm_deletion_for_a_matching_errand", asy
     const press = label =>
       act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
     expect(texts(h.tree)).toContain("내 닉네임");
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "심부름 수정" })).toHaveLength(0);
+    await press("게시글 더보기");
     await press("심부름 수정");
     expect(h.router.push).toHaveBeenCalledWith({
       pathname: "/features/(tabs)/errands-write",
@@ -406,6 +417,35 @@ test("owner_can_open_the_editor_and_confirm_deletion_for_a_matching_errand", asy
     await press("심부름 삭제 확인");
     expect(deleteErrand).toHaveBeenCalledWith("15", "token");
     expect(h.router.back).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("errand detail tools share the post, open its board and report another author's errand", async () => {
+  const h = await mount(
+    "app/features/(tabs)/errand-detail.js",
+    { getErrand: async () => errand(15, { requesterId: 2, performerId: null }) },
+    { id: "15" },
+    "android"
+  );
+  try {
+    await pressLabel(h, "게시글 공유");
+    expect(h.share).toHaveBeenCalledWith({
+      title: "심부름 15",
+      message: "haazyrn:///features/errand-detail?id=15",
+    });
+    await pressLabel(h, "심부름 홈");
+    expect(h.router.navigate).toHaveBeenCalledWith({
+      pathname: "/features/(tabs)/lost-found",
+      params: { board: "errand" },
+    });
+    await pressLabel(h, "게시글 더보기");
+    await pressLabel(h, "게시글 신고");
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/features/mypage/report",
+      params: { targetType: "ERRAND", targetId: "15" },
+    });
   } finally {
     await h.dispose();
   }

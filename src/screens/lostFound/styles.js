@@ -17,6 +17,8 @@ function createLostStyles(palette) {
     },
     heading: { fontSize: 25, lineHeight: 33, fontWeight: "700", color: palette.textPrimary },
     label: { fontSize: 15, fontWeight: "600", color: palette.textSecondary },
+    photoHeading: { fontSize: 14, fontWeight: "700", color: palette.textPrimary },
+    photoAdd: { backgroundColor: palette.surfaceElevated },
     row: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
     chip: {
       paddingHorizontal: 14,
