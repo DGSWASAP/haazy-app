@@ -42,7 +42,9 @@ function setup(grade = "ADMIN", permitted = true, request) {
       Text: "Text",
       Pressable: "Pressable",
       ActivityIndicator: "ActivityIndicator",
+      StyleSheet: { create: value => value },
     },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
     "expo-router": { useFocusEffect: cb => React.useEffect(cb, [cb]) },
     "../../../src/components/PrimaryButton": { PrimaryButton: "Button" },
     "../../../src/components/mypage/OperationsUI": {
@@ -160,6 +162,7 @@ test("review settlement requires workflow permission, a reason and final confirm
     });
     await act(async () => tree.root.findByProps({ testID: "review-7" }).props.onPress());
     expect(JSON.stringify(tree.toJSON())).toContain("당사자 의견");
+    expect(tree.root.findAllByProps({ title: "최신 사건 내용 조회" })).toHaveLength(0);
     await act(async () => press("완료 및 포인트 지급 선택"));
     await act(async () => tree.root.findByType("Field").props.onChangeText("증빙 확인"));
     await act(async () => press("판정 내용 확인"));

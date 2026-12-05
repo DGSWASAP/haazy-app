@@ -164,6 +164,11 @@ export default function NotificationsScreen() {
             <Text accessibilityRole="alert" style={styles.errorText}>
               {errorMessage}
             </Text>
+            {!prefs ? (
+              <Pressable accessibilityRole="button" onPress={load} style={styles.secondaryBtn}>
+                <Text style={styles.secondaryBtnText}>다시 불러오기</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -174,28 +179,14 @@ export default function NotificationsScreen() {
         ) : null}
 
         <View style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <Text style={styles.sectionHeading}>계정 알림 수신 설정</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="새로고침"
-              disabled={busy}
-              onPress={load}
-              style={({ pressed }) => [
-                styles.secondarySmallBtn,
-                (pressed || busy) && styles.disabledBtn,
-              ]}
-            >
-              <Text style={styles.secondarySmallBtnText}>새로고침</Text>
-            </Pressable>
-          </View>
+          <Text style={styles.sectionHeading}>계정 알림 수신 설정</Text>
 
           {busy && !prefs ? (
             <ActivityIndicator color={PALETTE.green} style={styles.loader} />
           ) : null}
 
           {prefs &&
-            GLOBAL_PREF_LABELS.map(([key, label]) => (
+            GLOBAL_PREF_LABELS.filter(([key]) => key in prefs).map(([key, label]) => (
               <View key={key} style={styles.switchRow}>
                 <Text style={styles.switchLabel}>{label}</Text>
                 <Switch
@@ -349,11 +340,6 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 3,
   },
-  cardHeaderRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
   sectionHeading: {
     fontSize: 16,
     fontWeight: "700",
@@ -410,17 +396,6 @@ const styles = StyleSheet.create({
   },
   secondaryBtnText: {
     fontSize: 14,
-    fontWeight: "600",
-    color: "#334155",
-  },
-  secondarySmallBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: "#F1F5F9",
-  },
-  secondarySmallBtnText: {
-    fontSize: 13,
     fontWeight: "600",
     color: "#334155",
   },
