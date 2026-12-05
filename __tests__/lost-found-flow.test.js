@@ -237,7 +237,12 @@ test.each(createCases)(
       {},
       "light",
       undefined,
-      { platform, picker, pickerAvailable, locationUnavailable: platform !== "web" && !pickerAvailable }
+      {
+        platform,
+        picker,
+        pickerAvailable,
+        locationUnavailable: platform !== "web" && !pickerAvailable,
+      }
     );
     try {
       await act(async () => {
@@ -491,7 +496,7 @@ test("completed type is locked and other authors have no photo or completion con
     { id: "15" }
   );
   expect(button(h, "찾았어요")).toBeUndefined();
-  expect(button(h, "사진 선택 및 첨부")).toBeUndefined();
+  expect(button(h, "사진 추가")).toBeUndefined();
   await h.dispose();
 });
 
@@ -516,7 +521,7 @@ test("failed photo upload retries the same selection and adds the photo to the g
     pick
   );
   try {
-    await act(async () => button(h, "사진 선택 및 첨부").props.onPress());
+    await act(async () => button(h, "사진 추가").props.onPress());
     await act(async () => button(h, "같은 사진 첨부 재시도").props.onPress());
     expect(pick).toHaveBeenCalledTimes(1);
     expect(uploadLostPhoto).toHaveBeenCalledTimes(2);
@@ -526,7 +531,7 @@ test("failed photo upload retries the same selection and adds the photo to the g
     expect(h.tree.root.findAllByType("Image")).toHaveLength(1);
     expect(button(h, "사진 1 삭제")).toBeDefined();
     expect(button(h, "같은 사진 첨부 재시도")).toBeUndefined();
-    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(false);
+    expect(button(h, "사진 추가").props.disabled).toBe(false);
   } finally {
     await h.dispose();
   }
@@ -546,7 +551,8 @@ test("gallery displays authenticated photos, enforces five and confirms deletion
   );
   try {
     expect(h.tree.root.findAllByType("Image")).toHaveLength(5);
-    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(true);
+    expect(texts(h)).toContain("사진 5/5");
+    expect(button(h, "사진 추가")).toBeUndefined();
     await act(async () => button(h, "사진 1 삭제").props.onPress());
     await act(async () => button(h, "사진 삭제 취소").props.onPress());
     expect(deleteLostPhoto).not.toHaveBeenCalled();
@@ -563,9 +569,35 @@ test("gallery displays authenticated photos, enforces five and confirms deletion
       await removing;
     });
     expect(h.tree.root.findAllByType("Image")).toHaveLength(4);
-    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(false);
+    expect(texts(h)).toContain("사진 4/5");
+    expect(button(h, "사진 추가").props.disabled).toBe(false);
   } finally {
     deletion.resolve(null);
+    await h.dispose();
+  }
+});
+
+test("a reader can retry and enlarge an attachment with no editing controls", async () => {
+  const photo = { id: "3", url: "/lost/items/15/photos/3" };
+  const getLostPhoto = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce("jpeg-bytes");
+  const h = await mount(
+    "src/screens/lostFound/LostItemDetailScreen.js",
+    { getLostItem: async () => lostItem(15, { authorId: 2, photos: [photo] }), getLostPhoto },
+    { id: "15" }
+  );
+  try {
+    expect(button(h, "사진 추가")).toBeUndefined();
+    expect(button(h, "사진 1 삭제")).toBeUndefined();
+    await act(async () => button(h, "사진 1 다시 불러오기").props.onPress());
+    await act(async () => button(h, "첨부 사진 1 크게 보기").props.onPress());
+    expect(h.tree.root.findByType("Modal").findByType("Image").props.resizeMode).toBe("contain");
+    await act(async () => button(h, "사진 닫기").props.onPress());
+    expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
+    expect(getLostPhoto).toHaveBeenCalledTimes(2);
+  } finally {
     await h.dispose();
   }
 });
@@ -655,7 +687,7 @@ test("Android serializes pending recovery and keeps another item's native result
     { platform: "android", storage, recover }
   );
   try {
-    expect(button(h, "사진 선택 및 첨부").props.disabled).toBe(true);
+    expect(button(h, "사진 추가").props.disabled).toBe(true);
     expect(pick).not.toHaveBeenCalled();
     await act(async () => recovery.resolve({ canceled: true }));
     await h.params({ id: "16" });
