@@ -29,6 +29,11 @@ const FILTERS = [
   { id: "spend", label: "사용 (-)" },
 ];
 
+function showChargeAlert(title, message) {
+  if (Platform.OS === "web") window.alert(`${title}\n${message}`);
+  else Alert.alert(title, message);
+}
+
 export default function MyPoint() {
   const {
     status,
@@ -190,7 +195,7 @@ export default function MyPoint() {
       amount <= 0 ||
       (isAdmin ? amount > MAX_POINT_CHARGE : !Number.isSafeInteger(previewPointsDelta + amount))
     ) {
-      Alert.alert("알림", "올바른 금액을 입력해주세요.");
+      showChargeAlert("알림", "올바른 금액을 입력해주세요.");
       return;
     }
     savingAction.current = true;
@@ -214,7 +219,7 @@ export default function MyPoint() {
         if (signal.aborted) return;
         setModalOwner(null);
         if (String(recipient.id) === String(profile.id)) loadHistory();
-        Alert.alert(
+        showChargeAlert(
           "포인트 충전 완료",
           `${recipient.name}님에게 ${amount.toLocaleString()} P를 충전했습니다.`
         );
@@ -236,19 +241,19 @@ export default function MyPoint() {
         ],
       }));
       setModalOwner(null);
-      Alert.alert(
+      showChargeAlert(
         "충전 체험 완료",
         `${amount.toLocaleString()} P를 체험용으로 추가했습니다. 실제 사용 가능한 잔액에는 반영되지 않습니다.`
       );
     } catch (error) {
       if (chargeSignal?.aborted) return;
       if (chargeSignal && (!error.status || error.status >= 500)) {
-        Alert.alert(
+        showChargeAlert(
           "충전 결과 확인 필요",
           "같은 대상과 금액으로 다시 시도하면 중복 충전 없이 결과를 확인할 수 있습니다."
         );
       } else {
-        Alert.alert(isAdmin ? "충전 실패" : "저장 실패", error.message);
+        showChargeAlert(isAdmin ? "충전 실패" : "저장 실패", error.message);
       }
     } finally {
       savingAction.current = false;

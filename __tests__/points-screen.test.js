@@ -37,66 +37,69 @@ async function screen(
   let balance = null;
   let owner = 1,
     focused = true;
-  const load = createLoader({
-    "react-native": {
-      ...Object.fromEntries(
-        [
-          "View",
-          "Text",
-          "TextInput",
-          "Pressable",
-          "Modal",
-          "ActivityIndicator",
-          "ScrollView",
-          "KeyboardAvoidingView",
-        ].map(type => [type, type])
-      ),
-      StyleSheet: { create: x => x },
-      Platform: { OS: "ios" },
-      Alert: { alert: alerts },
-      FlatList: props =>
-        React.createElement(
-          "FlatList",
-          props,
-          props.ListHeaderComponent,
-          props.ListFooterComponent
+  const load = createLoader(
+    {
+      "react-native": {
+        ...Object.fromEntries(
+          [
+            "View",
+            "Text",
+            "TextInput",
+            "Pressable",
+            "Modal",
+            "ActivityIndicator",
+            "ScrollView",
+            "KeyboardAvoidingView",
+          ].map(type => [type, type])
         ),
-    },
-    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
-    "@expo/vector-icons": {
-      Ionicons: "Ionicons",
-      MaterialCommunityIcons: "MaterialCommunityIcons",
-    },
-    "expo-router": {
-      useRouter: () => ({}),
-      useFocusEffect: callback =>
-        React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
-    },
-    "@/hooks/useAccountScope": {
-      default: () => accountScope,
-      __esModule: true,
-    },
-    "@services/api/admin/adminApi": { MAX_POINT_CHARGE: 2_147_483_647, ...admin },
-    "@services/requestId": { createRequestId: () => "00000000-0000-4000-8000-000000000001" },
-    "@/providers/CurrentUserProvider": {
-      useCurrentUser: () => ({
-        status: "authenticated",
-        profile: { id: owner, grade: admin.searchUsers ? "ADMIN" : "BRONZE" },
-        stats: { points: balance },
-        refreshProfile,
-        previewPointsDelta: 0,
-        updatePreviewPoints,
-      }),
-    },
-    "@services/api/mypageApi": {
-      getMyPointSummary: summary,
-      listMyPointTransactions: (options, token, signal) => {
-        const result = deferred();
-        requests.push({ ...result, options, signal });
-        return result.promise;
+        StyleSheet: { create: x => x },
+        Platform: { OS: admin.platform ?? "ios" },
+        Alert: { alert: admin.platform === "web" ? () => {} : alerts },
+        FlatList: props =>
+          React.createElement(
+            "FlatList",
+            props,
+            props.ListHeaderComponent,
+            props.ListFooterComponent
+          ),
+      },
+      "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
+      "@expo/vector-icons": {
+        Ionicons: "Ionicons",
+        MaterialCommunityIcons: "MaterialCommunityIcons",
+      },
+      "expo-router": {
+        useRouter: () => ({}),
+        useFocusEffect: callback =>
+          React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
+      },
+      "@/hooks/useAccountScope": {
+        default: () => accountScope,
+        __esModule: true,
+      },
+      "@services/api/admin/adminApi": { MAX_POINT_CHARGE: 2_147_483_647, ...admin },
+      "@services/requestId": { createRequestId: () => "00000000-0000-4000-8000-000000000001" },
+      "@/providers/CurrentUserProvider": {
+        useCurrentUser: () => ({
+          status: "authenticated",
+          profile: { id: owner, grade: admin.searchUsers ? "ADMIN" : "BRONZE" },
+          stats: { points: balance },
+          refreshProfile,
+          previewPointsDelta: 0,
+          updatePreviewPoints,
+        }),
+      },
+      "@services/api/mypageApi": {
+        getMyPointSummary: summary,
+        listMyPointTransactions: (options, token, signal) => {
+          const result = deferred();
+          requests.push({ ...result, options, signal });
+          return result.promise;
+        },
       },
     },
-  });
+    { window: { alert: alerts } }
+  );
   const MyPoint = load("app/features/mypage/mypoint.js").default;
   let tree;
   try {
@@ -128,7 +131,7 @@ async function screen(
   }
 }
 
-test("admin selects an email result and retries the same real charge without changing preview points", () => {
+test.each(["ios", "web"])("admin selects and retries the same real charge on %s", platform => {
   const recipient = { id: 8, email: "student@example.com", name: "학생" };
   const searchUsers = jest.fn(async () => [recipient]);
   const chargeUserPoints = jest
@@ -148,8 +151,9 @@ test("admin selects an email result and retries the same real charge without cha
       await act(async () => control("학생, student@example.com").onPress());
       await act(async () => control("충전 금액").onChangeText("500"));
       await act(async () => control("포인트 금액 확인").onPress());
-      expect(alerts.mock.calls.at(-1)[0]).toBe("충전 결과 확인 필요");
+      expect(alerts.mock.calls.at(-1)?.[0]).toContain("충전 결과 확인 필요");
       await act(async () => control("포인트 금액 확인").onPress());
+      expect(alerts.mock.calls.at(-1)[0]).toContain("포인트 충전 완료");
       expect(chargeUserPoints).toHaveBeenCalledTimes(2);
       expect(chargeUserPoints.mock.calls[0].slice(0, 3)).toEqual([
         8,
@@ -162,7 +166,7 @@ test("admin selects an email result and retries the same real charge without cha
       expect(updatePreviewPoints).not.toHaveBeenCalled();
     },
     undefined,
-    { searchUsers, chargeUserPoints }
+    { searchUsers, chargeUserPoints, platform }
   );
 });
 
