@@ -26,24 +26,34 @@ async function screen(
     reservedPoints: 0,
     availableBalance: 0,
     pendingRewardPoints: 0,
-  })
+  }),
+  admin = {}
 ) {
   const requests = [];
+  const updatePreviewPoints = jest.fn();
+  const alerts = jest.fn();
   const refreshProfile = jest.fn(async () => {});
+  const accountScope = async () => ({ token: "admin-token", signal: new AbortController().signal });
   let balance = null;
   let owner = 1,
     focused = true;
   const load = createLoader({
     "react-native": {
       ...Object.fromEntries(
-        ["View", "Text", "TextInput", "Pressable", "Modal", "ActivityIndicator"].map(type => [
-          type,
-          type,
-        ])
+        [
+          "View",
+          "Text",
+          "TextInput",
+          "Pressable",
+          "Modal",
+          "ActivityIndicator",
+          "ScrollView",
+          "KeyboardAvoidingView",
+        ].map(type => [type, type])
       ),
       StyleSheet: { create: x => x },
       Platform: { OS: "ios" },
-      Alert: { alert: jest.fn() },
+      Alert: { alert: alerts },
       FlatList: props =>
         React.createElement(
           "FlatList",
@@ -62,13 +72,20 @@ async function screen(
       useFocusEffect: callback =>
         React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
     },
+    "@/hooks/useAccountScope": {
+      default: () => accountScope,
+      __esModule: true,
+    },
+    "@services/api/admin/adminApi": { MAX_POINT_CHARGE: 2_147_483_647, ...admin },
+    "@services/requestId": { createRequestId: () => "00000000-0000-4000-8000-000000000001" },
     "@/providers/CurrentUserProvider": {
       useCurrentUser: () => ({
-        profile: { id: owner },
+        status: "authenticated",
+        profile: { id: owner, grade: admin.searchUsers ? "ADMIN" : "BRONZE" },
         stats: { points: balance },
         refreshProfile,
         previewPointsDelta: 0,
-        updatePreviewPoints: jest.fn(),
+        updatePreviewPoints,
       }),
     },
     "@services/api/mypageApi": {
@@ -88,6 +105,8 @@ async function screen(
     });
     await check({
       requests,
+      alerts,
+      updatePreviewPoints,
       refreshProfile,
       setBalance: async value => {
         balance = value;
@@ -108,6 +127,44 @@ async function screen(
     if (tree) await act(async () => tree.unmount());
   }
 }
+
+test("admin selects an email result and retries the same real charge without changing preview points", () => {
+  const recipient = { id: 8, email: "student@example.com", name: "학생" };
+  const searchUsers = jest.fn(async () => [recipient]);
+  const chargeUserPoints = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("연결 끊김"))
+    .mockResolvedValue();
+  return screen(
+    async ({ root, alerts, updatePreviewPoints }) => {
+      const control = label => root().findByProps({ accessibilityLabel: label }).props;
+      await act(async () => control("포인트 충전하기").onPress());
+      expect(control("포인트 금액 확인").disabled).toBe(true);
+      await act(async () => control("충전 대상 이메일 검색").onChangeText("Stu"));
+      await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
+      expect(searchUsers).toHaveBeenCalledWith("Stu", "admin-token", expect.anything());
+      expect(allTexts(root())).toContain("학생");
+      expect(allTexts(root())).toContain("student@example.com");
+      await act(async () => control("학생, student@example.com").onPress());
+      await act(async () => control("충전 금액").onChangeText("500"));
+      await act(async () => control("포인트 금액 확인").onPress());
+      expect(alerts.mock.calls.at(-1)[0]).toBe("충전 결과 확인 필요");
+      await act(async () => control("포인트 금액 확인").onPress());
+      expect(chargeUserPoints).toHaveBeenCalledTimes(2);
+      expect(chargeUserPoints.mock.calls[0].slice(0, 3)).toEqual([
+        8,
+        { amount: 500, requestId: "00000000-0000-4000-8000-000000000001" },
+        "admin-token",
+      ]);
+      expect(chargeUserPoints.mock.calls[1].slice(0, 3)).toEqual(
+        chargeUserPoints.mock.calls[0].slice(0, 3)
+      );
+      expect(updatePreviewPoints).not.toHaveBeenCalled();
+    },
+    undefined,
+    { searchUsers, chargeUserPoints }
+  );
+});
 
 test("page_two_appends_once_and_deduplicates_repeated_server_rows", () =>
   screen(async ({ requests, root, list }) => {
