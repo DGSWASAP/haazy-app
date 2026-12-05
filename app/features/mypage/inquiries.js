@@ -1,14 +1,15 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import {
-  OperationAddButton,
   OperationField,
   OperationsPage,
   operationStyles as styles,
 } from "../../../src/components/mypage/OperationsUI";
+import { SEMANTIC } from "../../../src/constants/theme/color";
 import useAccountScope from "../../../src/hooks/useAccountScope";
 import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
 import {
@@ -29,7 +30,8 @@ function InquiryContent() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(null);
   const [data, setData] = useState(null);
-  const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const [composing, setComposing] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -43,7 +45,7 @@ function InquiryContent() {
     const controller = new AbortController();
     reading.current = controller;
     setData(null);
-    setError("");
+    setReadError("");
     (async () => {
       try {
         const { token, signal } = await capture();
@@ -55,22 +57,23 @@ function InquiryContent() {
         if (!controller.signal.aborted && !signal.aborted) setData(value);
       } catch (error) {
         if (!controller.signal.aborted)
-          setError(error.message || "문의 내역을 불러오지 못했습니다.");
+          setReadError(error.message || "문의 내역을 불러오지 못했습니다.");
       }
     })();
   }, [capture, selected, page]);
   useFocusEffect(
     useCallback(() => {
+      if (composing) return;
       load();
       return () => reading.current?.abort();
-    }, [load])
+    }, [composing, load])
   );
 
   const submit = async () => {
     if (pending.current || !title.trim() || !content.trim()) return;
     pending.current = true;
     setSaving(true);
-    setError("");
+    setSubmitError("");
     let scope;
     try {
       scope = await capture();
@@ -91,7 +94,7 @@ function InquiryContent() {
       setData(value);
     } catch (error) {
       if (!scope?.signal.aborted)
-        setError(
+        setSubmitError(
           error.status === 429
             ? "문의가 많습니다. 잠시 후 같은 내용으로 다시 시도해주세요."
             : error.message || "문의 접수에 실패했습니다."
@@ -102,18 +105,25 @@ function InquiryContent() {
     }
   };
 
+  const error = composing ? submitError : readError;
+
   return (
     <OperationsPage
       title="문의하기·내 문의"
       rightAction={
         !composing && selected == null ? (
-          <OperationAddButton
-            label="새 문의 작성"
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="새 문의 작성"
             onPress={() => {
+              reading.current?.abort();
               setComposing(true);
-              setError("");
+              setSubmitError("");
             }}
-          />
+            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="add" size={28} color={SEMANTIC.textPrimary} accessible={false} />
+          </Pressable>
         ) : null
       }
     >
@@ -140,15 +150,7 @@ function InquiryContent() {
             disabled={!title.trim() || !content.trim()}
             onPress={submit}
           />
-          <PrimaryButton
-            title="작성 닫기"
-            disabled={saving}
-            onPress={() => {
-              setComposing(false);
-              if (data) setError("");
-              else load();
-            }}
-          />
+          <PrimaryButton title="작성 닫기" disabled={saving} onPress={() => setComposing(false)} />
         </>
       ) : (
         <>

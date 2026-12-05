@@ -12,6 +12,7 @@ test("inquiry retries preserve drafts and UUIDs, answers are shown, and replacin
     status: "ANSWERED",
     answer: "확인했습니다",
   };
+  const list = jest.fn(async () => ({ content: [receipt], totalPages: 1 }));
   const submit = jest.fn().mockRejectedValueOnce(new Error("연결 실패")).mockResolvedValue(receipt);
   const load = createLoader({
     "react-native": {
@@ -38,7 +39,7 @@ test("inquiry retries preserve drafts and UUIDs, answers are shown, and replacin
     },
     "../../../src/services/requestId": { createRequestId: () => "same-uuid" },
     "../../../src/services/api/settings/memberApi": {
-      listMyInquiries: async () => ({ content: [receipt], totalPages: 1 }),
+      listMyInquiries: list,
       getMyInquiry: async () => receipt,
       createInquiry: submit,
       INQUIRY_LABELS: { ANSWERED: "답변 완료" },
@@ -79,8 +80,17 @@ test("inquiry retries preserve drafts and UUIDs, answers are shown, and replacin
     expect(submit.mock.calls[1][0].requestId).toBe(submit.mock.calls[0][0].requestId);
     expect(JSON.stringify(tree.toJSON())).toContain("확인했습니다");
     expect(tree.root.findAllByType("TextInput")).toHaveLength(0);
+    let failList;
+    list.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          failList = reject;
+        })
+    );
     await act(async () => press("문의 목록"));
     await act(async () => openComposer());
+    await act(async () => failList(new Error("이전 목록 조회 실패")));
+    expect(JSON.stringify(tree.toJSON())).not.toContain("이전 목록 조회 실패");
     await act(async () => {
       field("문의 제목").props.onChangeText("이전 계정의 비공개 제목");
       field("문의 내용").props.onChangeText("이전 계정의 비공개 내용");
