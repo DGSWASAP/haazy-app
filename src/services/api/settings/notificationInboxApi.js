@@ -25,6 +25,7 @@ export async function listNotifications({ page = 0, size = 20 } = {}, token, sig
       if (
         !sources.includes(item?.source) ||
         typeof item.type !== "string" ||
+        (item.title != null && typeof item.title !== "string") ||
         (item.source === "NOTICE") !== (item.type === "NOTICE") ||
         (item.type === "CHAT_INVITATION" &&
           !["PENDING", "ACCEPTED", "DECLINED"].includes(item.invitationStatus))

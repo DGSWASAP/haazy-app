@@ -180,3 +180,57 @@ test("red badge clears at the expiry and after the server reports all recent ale
     await h.close();
   }
 });
+
+test("refresh finds new alerts while the inbox is open and never ignores an alert tap", async () => {
+  const first = notify("20", { type: "CHAT_MESSAGE", targetId: "9" });
+  const next = notify("21", { source: "NOTICE", type: "NOTICE", title: "새 공지", targetId: "70" });
+  let poll, release;
+  const listNotifications = jest
+    .fn()
+    .mockResolvedValueOnce({ content: [first], page: 0, hasNext: false })
+    .mockResolvedValueOnce({ content: [next, first], page: 0, hasNext: true })
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        })
+    );
+  const markNotificationRead = jest.fn().mockResolvedValue(null);
+  const h = await mount(
+    "NotificationInboxScreen",
+    {
+      listNotifications,
+      markNotificationRead,
+      notificationTarget: entry => ({
+        pathname: "/features/mypage/notices",
+        params: { noticeId: entry.targetId },
+      }),
+    },
+    {},
+    {
+      setInterval: callback => {
+        poll = callback;
+        return 1;
+      },
+      clearInterval: () => {},
+    }
+  );
+  try {
+    await act(async () => poll());
+    expect(h.byLabel("새 공지, 읽지 않음")).toBeDefined();
+    expect(
+      h.tree.root.findAllByType("Text").some(node => node.props.children === "알림 더 보기")
+    ).toBe(true);
+    await act(async () => poll());
+    await act(async () => h.byLabel("새 공지, 읽지 않음").props.onPress());
+    expect(markNotificationRead).toHaveBeenCalledWith(next, undefined, expect.any(AbortSignal));
+    expect(h.push).toHaveBeenCalledWith({
+      pathname: "/features/mypage/notices",
+      params: { noticeId: "70" },
+    });
+    await act(async () => release({ content: [next, first], page: 0, hasNext: true }));
+    expect(h.byLabel("새 공지")).toBeDefined();
+  } finally {
+    await h.close();
+  }
+});

@@ -23,6 +23,7 @@ import {
   notificationTarget,
 } from "../../services/api/settings/notificationInboxApi";
 
+const REFRESH_INTERVAL_MS = 10000;
 const entryKey = entry => `${entry.source}:${entry.id}`;
 
 function titleOf(entry) {
@@ -38,8 +39,8 @@ export default function NotificationInboxScreen() {
   const [entries, setEntries] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(0);
-  const [hasNext, setHasNext] = useState(false);
+  const [{ page, hasNext }, setPagination] = useState({ page: 0, hasNext: false });
+  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
   const [working, setWorking] = useState(null);
@@ -47,34 +48,50 @@ export default function NotificationInboxScreen() {
   const action = useRef(null);
   const reading = useRef(null);
 
-  const load = useCallback(async (next = 0) => {
+  const load = useCallback(async (next = 0, quiet = false) => {
     const signal = scope.current?.signal;
-    if (!signal || signal.aborted || reading.current || action.current) return;
-    const request = {};
+    if (
+      !signal ||
+      signal.aborted ||
+      action.current ||
+      (reading.current && (quiet || !reading.current.quiet))
+    )
+      return;
+    const request = { quiet };
     reading.current = request;
-    setLoading(true);
-    setError("");
+    if (!quiet) {
+      setLoading(true);
+      setLoadError("");
+      setError("");
+    }
     try {
       const result = await listNotifications({ page: next }, undefined, signal);
-      if (signal.aborted) return;
-      setEntries(previous =>
-        next === 0
-          ? result.content
-          : [
-              ...new Map(
-                [...previous, ...result.content].map(entry => [entryKey(entry), entry])
-              ).values(),
-            ]
-      );
+      if (signal.aborted || reading.current !== request) return;
+      setEntries(previous => {
+        if (next === 0 && (!quiet || !result.hasNext)) return result.content;
+        if (next === 0) {
+          const refreshed = new Set(result.content.map(entryKey));
+          return [...result.content, ...previous.filter(entry => !refreshed.has(entryKey(entry)))];
+        }
+        return [
+          ...new Map(
+            [...previous, ...result.content].map(entry => [entryKey(entry), entry])
+          ).values(),
+        ];
+      });
       setLoaded(true);
-      setPage(result.page);
-      setHasNext(result.hasNext);
+      setLoadError("");
+      setPagination(current =>
+        quiet && current.page > 0 && result.hasNext
+          ? current
+          : { page: result.page, hasNext: result.hasNext }
+      );
     } catch (failure) {
-      if (!signal.aborted) setError(failure.message || "알림을 불러오지 못했습니다.");
+      if (!quiet && !signal.aborted) setLoadError(failure.message || "알림을 불러오지 못했습니다.");
     } finally {
       if (reading.current === request) {
         reading.current = null;
-        setLoading(false);
+        if (!quiet) setLoading(false);
       }
     }
   }, []);
@@ -84,7 +101,9 @@ export default function NotificationInboxScreen() {
       const controller = new AbortController();
       scope.current = controller;
       void load();
+      const timer = setInterval(() => void load(0, true), REFRESH_INTERVAL_MS);
       return () => {
+        clearInterval(timer);
         controller.abort();
         scope.current = null;
         reading.current = null;
@@ -97,7 +116,9 @@ export default function NotificationInboxScreen() {
 
   async function activate(entry, decision) {
     const signal = scope.current?.signal;
-    if (!signal || signal.aborted || action.current || reading.current) return;
+    if (!signal || signal.aborted || action.current || (reading.current && !reading.current.quiet))
+      return;
+    reading.current = null;
     const request = {};
     const key = entryKey(entry);
     action.current = request;
@@ -110,6 +131,8 @@ export default function NotificationInboxScreen() {
       if (decision) {
         const receipt = await decideChatInvitation(entry.id, decision, undefined, signal);
         if (signal.aborted) return;
+        if (receipt.roomId !== entry.targetId)
+          throw new Error("초대받은 채팅방을 확인하지 못했습니다.");
         setEntries(current =>
           current.map(item =>
             entryKey(item) === key
@@ -161,6 +184,7 @@ export default function NotificationInboxScreen() {
     }
   }
 
+  const visibleError = error || loadError;
   return (
     <View style={styles.screen}>
       <SubPageHeader
@@ -186,12 +210,12 @@ export default function NotificationInboxScreen() {
         refreshControl={<RefreshControl refreshing={loading && loaded} onRefresh={() => load()} />}
       >
         {loading && !loaded ? <ActivityIndicator accessibilityLabel="알림 불러오는 중" /> : null}
-        {error ? (
+        {visibleError ? (
           <Text accessibilityRole="alert" style={styles.error}>
-            {error}
+            {visibleError}
           </Text>
         ) : null}
-        {!loaded && error && !loading ? (
+        {!loaded && loadError && !loading ? (
           <Pressable accessibilityRole="button" style={styles.more} onPress={() => load()}>
             <Text style={styles.title}>다시 불러오기</Text>
           </Pressable>
