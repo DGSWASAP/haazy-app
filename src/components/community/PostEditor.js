@@ -1,4 +1,5 @@
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { COMMUNITY_CONTENT_LIMIT } from "../../services/api/community/communityApi";
 import PhotoPostDraft from "../PhotoPostDraft";
 import { styles } from "./CommunityUI";
 
@@ -65,10 +66,12 @@ export default function PostEditor({
         textAlignVertical="top"
         value={body}
         onChangeText={onBodyChange}
-        maxLength={3000}
+        maxLength={COMMUNITY_CONTENT_LIMIT}
         style={styles.bodyInput}
       />
-      <Text style={styles.counter}>{body.length} / 3,000</Text>
+      <Text style={styles.counter}>
+        {body.length} / {COMMUNITY_CONTENT_LIMIT.toLocaleString("en-US")}
+      </Text>
       <Text style={styles.editorNote}>
         로그인한 계정으로 게시글이 등록됩니다. 서로를 배려해주세요.
       </Text>
