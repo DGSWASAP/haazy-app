@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
+import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import {
   OperationField,
   OperationsPage,
@@ -80,30 +81,24 @@ function ReviewQueue() {
               style={styles.card}
             >
               <Text style={styles.label}>{item.title}</Text>
-              <Text>
+              <Text style={styles.muted}>
                 {item.kind === "COMPLETION" ? "완료 요청" : "취소 요청"} ·{" "}
                 {item.cause === "TIMEOUT" ? "48시간 미응답" : "당사자 이견"}
               </Text>
             </Pressable>
           ))}
-          {data && !data.content.length ? <Text>검토 대기 중인 사건이 없습니다.</Text> : null}
-          {data ? (
-            <View style={styles.row}>
-              <PrimaryButton
-                title="이전 페이지"
-                disabled={page === 0}
-                onPress={() => setPage(page - 1)}
-              />
-              <Text>{page + 1} 페이지</Text>
-              <PrimaryButton
-                title="다음 페이지"
-                disabled={!data.hasNext}
-                onPress={() => setPage(page + 1)}
-              />
-            </View>
+          {data && !data.content.length ? (
+            <Text style={styles.text}>검토 대기 중인 사건이 없습니다.</Text>
           ) : null}
-          {error ? <Text accessibilityRole="alert">{error}</Text> : null}
-          <PrimaryButton title="검토 목록 새로고침" onPress={load} />
+          {data ? (
+            <OperationPagination page={page} hasNext={data.hasNext} onPage={setPage} />
+          ) : null}
+          {error ? (
+            <>
+              <Text accessibilityRole="alert">{error}</Text>
+              <PrimaryButton title="다시 불러오기" onPress={load} />
+            </>
+          ) : null}
         </>
       )}
     </OperationsPage>
@@ -254,19 +249,12 @@ function ReviewCase({ item }) {
           ) : (
             <Text>등록된 의견이 없습니다.</Text>
           )}
-          <View style={styles.row}>
-            <PrimaryButton
-              title="이전 의견"
-              disabled={busy || opinionPage === 0}
-              onPress={() => setOpinionPage(opinionPage - 1)}
-            />
-            <Text>{opinionPage + 1} 페이지</Text>
-            <PrimaryButton
-              title="다음 의견"
-              disabled={busy || opinionPage + 1 >= opinions.totalPages}
-              onPress={() => setOpinionPage(opinionPage + 1)}
-            />
-          </View>
+          <OperationPagination
+            page={opinionPage}
+            hasNext={opinionPage + 1 < opinions.totalPages}
+            onPage={setOpinionPage}
+            disabled={busy}
+          />
         </View>
       ) : null}
       {canResolve && !uncertain ? (
@@ -306,8 +294,12 @@ function ReviewCase({ item }) {
       {data && !canResolve && data.workflowStatus === "UNDER_REVIEW" ? (
         <Text>현재 사건의 판정 권한 또는 보관 포인트를 확인할 수 없습니다.</Text>
       ) : null}
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
-      <PrimaryButton title="최신 사건 내용 조회" disabled={busy} onPress={load} />
+      {error ? (
+        <>
+          <Text accessibilityRole="alert">{error}</Text>
+          <PrimaryButton title="최신 사건 내용 조회" disabled={busy} onPress={load} />
+        </>
+      ) : null}
     </>
   );
 }
