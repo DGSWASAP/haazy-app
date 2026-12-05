@@ -16,7 +16,13 @@ export default function PostDetailHeader({
   palette,
 }) {
   const [feedback, setFeedback] = useState(null);
-  const glass = [styles.glass, palette && { backgroundColor: palette.surfaceElevated }];
+  const glass = [
+    styles.glass,
+    palette && {
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.surfaceElevated === "#FFFFFF" ? "#FFFFFF" : palette.border,
+    },
+  ];
   const tint = palette?.textSecondary ?? "#737373";
 
   async function share() {
@@ -37,7 +43,7 @@ export default function PostDetailHeader({
         );
       }
     } catch (error) {
-      if (error.name !== "AbortError")
+      if (error?.name !== "AbortError")
         setFeedback({ message: "게시글을 공유하지 못했습니다. 다시 시도해주세요.", error: true });
     }
   }

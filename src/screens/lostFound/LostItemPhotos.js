@@ -72,6 +72,7 @@ export default function LostItemPhotos({ item, editable, busy, onUpload, onDelet
     const revision = generation.current;
     pending.current = true;
     setWorking(true);
+    setDeleting(null);
     setError("");
     try {
       let next = selection;
@@ -142,7 +143,7 @@ export default function LostItemPhotos({ item, editable, busy, onUpload, onDelet
           JPEG·PNG, 5MiB·2천만 화소 이하. 사진의 위치 정보는 서버에서 제거합니다.
         </Text>
       ) : null}
-      {deleting ? (
+      {deleting && photos.some(photo => photo.id === deleting) ? (
         <View style={{ gap: 8 }}>
           <Text style={styles.text}>첨부 사진을 삭제할까요?</Text>
           <PrimaryButton
@@ -183,7 +184,10 @@ export default function LostItemPhotos({ item, editable, busy, onUpload, onDelet
             <PrimaryButton
               title="사진 선택 취소"
               disabled={busy}
-              onPress={() => setSelection(null)}
+              onPress={() => {
+                setSelection(null);
+                setError("");
+              }}
             />
           ) : null}
         </>

@@ -31,6 +31,7 @@ export default function LostPhoto({ itemId, photo, index, thumbnailStyle }) {
       controller.abort();
       if (reader?.readyState === 1) reader.abort();
     };
+    setPreview(false);
     setUri(null);
     setError("");
     getLostPhoto(itemId, photo.id, undefined, controller.signal)
@@ -56,7 +57,10 @@ export default function LostPhoto({ itemId, photo, index, thumbnailStyle }) {
   useFocusEffect(
     useCallback(() => {
       load();
-      return () => pending.current?.();
+      return () => {
+        pending.current?.();
+        setPreview(false);
+      };
     }, [load])
   );
   function displayError() {

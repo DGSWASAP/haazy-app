@@ -26,7 +26,12 @@ export default function ErrandGridCard({ item, onPress }) {
     >
       <View style={[styles.artwork, closed && styles.closed]}>
         {lost && photo ? (
-          <LostPhoto key={photo.id} itemId={item.id} photo={photo} thumbnailStyle={styles.image} />
+          <LostPhoto
+            key={`${item.id}:${photo.id}`}
+            itemId={item.id}
+            photo={photo}
+            thumbnailStyle={styles.image}
+          />
         ) : photo ? (
           <ErrandPhoto
             photo={photo}

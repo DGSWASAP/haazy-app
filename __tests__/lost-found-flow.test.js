@@ -698,7 +698,7 @@ test("a reader can retry and enlarge an attachment with no editing controls", as
   const getLostPhoto = jest
     .fn()
     .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce(photoResponse);
+    .mockResolvedValue(photoResponse);
   const h = await mount(
     "src/screens/lostFound/LostItemDetailScreen.js",
     { getLostItem: async () => lostItem(15, { authorId: 2, photos: [photo] }), getLostPhoto },
@@ -712,7 +712,13 @@ test("a reader can retry and enlarge an attachment with no editing controls", as
     expect(h.tree.root.findByType("Modal").findByType("Image").props.resizeMode).toBe("contain");
     await act(async () => button(h, "사진 닫기").props.onPress());
     expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
-    expect(getLostPhoto).toHaveBeenCalledTimes(2);
+    await act(async () => button(h, "첨부 사진 1 크게 보기").props.onPress());
+    expect(h.tree.root.findAllByType("Modal")).toHaveLength(1);
+    await h.focus(false);
+    await h.focus(true);
+    expect(button(h, "첨부 사진 1 크게 보기")).toBeDefined();
+    expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
+    expect(getLostPhoto).toHaveBeenCalledTimes(4);
   } finally {
     await h.dispose();
   }

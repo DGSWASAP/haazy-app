@@ -273,7 +273,14 @@ function CommunityContent({ profile }) {
           homeLabel="커뮤니티 홈"
           onBack={back}
           onHome={back}
-          onMore={selected ? () => setMenuOpen(!menuOpen) : undefined}
+          onMore={
+            selected
+              ? () => {
+                  setMenuOpen(open => !open);
+                  setConfirmDelete(false);
+                }
+              : undefined
+          }
           menuOpen={menuOpen}
           busy={busy}
           post={
