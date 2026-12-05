@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import PhotoPostDraft from "../../../src/components/PhotoPostDraft";
+import usePostPhotos from "../../../src/hooks/usePostPhotos";
 import PostLocationField from "../../../src/components/PostLocationField";
 import {
   PostFormField as FormField,
@@ -26,6 +27,8 @@ import {
   getErrand,
   getErrandRole,
   updateErrand,
+  uploadErrandPhoto,
+  MAX_ERRAND_PHOTOS,
 } from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
 
@@ -51,6 +54,7 @@ function ErrandForm({ id, userId }) {
   const focusedView = useRef(null);
   const [editItem, setEditItem] = useState(null);
   const [loadError, setLoadError] = useState("");
+  const { created, selectPhotos, saveWithPhotos, resetPhotos } = usePostPhotos();
 
   useFocusEffect(
     useCallback(() => {
@@ -120,12 +124,17 @@ function ErrandForm({ id, userId }) {
         await updateErrand(id, body, token);
         if (!view.signal.aborted) back();
       } else {
-        await createErrand(body, token);
-        if (view.signal.aborted) return;
+        const saved = await saveWithPhotos(
+          () => createErrand(body, token),
+          (postId, asset, requestId) => uploadErrandPhoto(postId, asset, { requestId }, token),
+          () => !view.signal.aborted
+        );
+        if (!saved) return;
         setTitle("");
         setDescription("");
         setPoint("");
         setLocation("");
+        resetPhotos();
         setDraftRevision(previous => previous + 1);
         showPostCreatedAlert(() => !view.signal.aborted && back());
       }
@@ -183,7 +192,9 @@ function ErrandForm({ id, userId }) {
                 postType="ERRAND"
                 title={title}
                 content={description}
-                disabled={busy}
+                disabled={busy || created}
+                maxPhotos={MAX_ERRAND_PHOTOS}
+                onPhotosChange={selectPhotos}
                 onFillBody={setDescription}
               />
             </View>
@@ -199,6 +210,7 @@ function ErrandForm({ id, userId }) {
               placeholderTextColor="#aaa"
               style={form.input}
               value={title}
+              editable={!created && !busy}
             />
           </FormField>
           <FormField label="자세한 설명">
@@ -215,6 +227,7 @@ function ErrandForm({ id, userId }) {
               style={[form.input, form.descriptionInput]}
               textAlignVertical="top"
               value={description}
+              editable={!created && !busy}
             />
           </FormField>
           <PostLocationField
@@ -222,7 +235,7 @@ function ErrandForm({ id, userId }) {
             onChange={setLocation}
             locating={locating}
             setLocating={setLocating}
-            disabled={busy}
+            disabled={busy || created}
             optional
           />
           <FormField label="가격">
@@ -237,6 +250,7 @@ function ErrandForm({ id, userId }) {
               placeholderTextColor="#aaa"
               style={[form.input, form.priceInput]}
               value={point}
+              editable={!created && !busy}
             />
           </FormField>
           <Pressable

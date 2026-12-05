@@ -122,6 +122,12 @@ async function mount(
           }
         : {}),
       "@services/requestId": { createRequestId: () => "request-1" },
+      "../services/requestId": {
+        createRequestId: (() => {
+          let next = 0;
+          return () => `photo-${++next}`;
+        })(),
+      },
       "../../services/api/errand/errandApi": {
         listErrands: async () => ({ content: [], totalPages: 0 }),
         getErrandPhotos: () => [],
@@ -217,6 +223,65 @@ const createCases = [
   ["FOUND", "android", false],
   ["LOST", "web", false],
 ];
+test.each(["LOST", "FOUND"])(
+  "%s creation uploads every selected photo and resumes after failure",
+  async type => {
+    const createLostItem = jest.fn(async () => lostItem(20, { type }));
+    const uploadLostPhoto = jest
+      .fn()
+      .mockResolvedValueOnce({ id: "1" })
+      .mockRejectedValueOnce(new Error("통신 오류"))
+      .mockResolvedValueOnce({ id: "2" });
+    const assets = [1, 2].map(index => ({
+      uri: `file:///${index}.png`,
+      mimeType: "image/png",
+      fileSize: 100,
+      width: 100,
+      height: 100,
+    }));
+    const h = await mount(
+      "app/features/(tabs)/lost-found/write.js",
+      { createLostItem, uploadLostPhoto },
+      {},
+      "light",
+      jest.fn(async () => ({ canceled: false, assets })),
+      {
+        pickerAvailable: false,
+        picker: { __esModule: true, default: "NativeDateTimePicker" },
+      }
+    );
+    try {
+      await act(async () => button(h, "AI 초안 사진 선택").props.onPress());
+      await act(async () => {
+        if (type === "FOUND") button(h, "습득물").props.onPress();
+        button(h, "지갑").props.onPress();
+        field(h, "제목").props.onChangeText("지갑");
+        field(h, "설명").props.onChangeText("검은 지갑");
+        field(h, "장소").props.onChangeText("본관");
+        field(h, "날짜").props.onChangeText("2026-11-07");
+      });
+      await act(async () => button(h, "게시글 저장").props.onPress());
+      expect(createLostItem).toHaveBeenCalledTimes(1);
+      expect(uploadLostPhoto.mock.calls).toEqual([
+        ["20", assets[0], "photo-1", "token-a"],
+        ["20", assets[1], "photo-2", "token-a"],
+      ]);
+      expect(
+        texts(h).some(value => typeof value === "string" && value.includes("게시글은 등록"))
+      ).toBe(true);
+      expect(h.alerts).not.toHaveBeenCalled();
+      await h.focus(false);
+      await h.focus(true);
+      await act(async () => button(h, "게시글 저장").props.onPress());
+      expect(createLostItem).toHaveBeenCalledTimes(1);
+      expect(uploadLostPhoto).toHaveBeenCalledTimes(3);
+      expect(uploadLostPhoto.mock.calls[2]).toEqual(uploadLostPhoto.mock.calls[1]);
+      expect(h.alerts.mock.calls.at(-1)[0]).toBe("작성 완료");
+    } finally {
+      await h.dispose();
+    }
+  }
+);
 test.each(createCases)(
   "lost_editor_saves_required_fields_once_and_returns_after_confirmation (%s, %s, native picker: %s)",
   async (type, platform, pickerAvailable) => {
@@ -237,7 +302,12 @@ test.each(createCases)(
       {},
       "light",
       undefined,
-      { platform, picker, pickerAvailable, locationUnavailable: platform !== "web" && !pickerAvailable }
+      {
+        platform,
+        picker,
+        pickerAvailable,
+        locationUnavailable: platform !== "web" && !pickerAvailable,
+      }
     );
     try {
       await act(async () => {
