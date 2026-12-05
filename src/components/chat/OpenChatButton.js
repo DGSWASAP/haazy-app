@@ -17,7 +17,13 @@ const openers = {
   LOST_ITEM: openLostItemInquiry,
 };
 
-export default function OpenChatButton({ kind, targetId, children, style }) {
+export default function OpenChatButton({
+  kind,
+  targetId,
+  children,
+  style,
+  accessibilityLabel = "대화하기",
+}) {
   const router = useRouter(),
     capture = useAccountScope();
   const { profile } = useCurrentUser();
@@ -54,7 +60,7 @@ export default function OpenChatButton({ kind, targetId, children, style }) {
       {children ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="대화하기"
+          accessibilityLabel={accessibilityLabel}
           accessibilityHint="이 회원과의 대화를 엽니다"
           accessibilityState={{ busy, disabled: busy }}
           disabled={busy}

@@ -60,6 +60,7 @@ test("public profile uses authenticated paged endpoint without exposing private 
   expect(request).toHaveBeenCalledWith("/api/users/7/profile", "token", {
     query: { page: 0, size: 20 },
     signal: controller.signal,
+    json: expect.objectContaining({ parse: expect.any(Function) }),
   });
   expect(result).not.toHaveProperty("email");
   expect(result).not.toHaveProperty("name");
@@ -92,4 +93,15 @@ test("optional fields do not prevent session recovery or public profile display"
   };
   expect(await api.getMyProfile()).toMatchObject(fields);
   expect(await api.getPublicProfile(7)).toMatchObject(fields);
+});
+
+test("public profile preserves large wire IDs and verifies the selected member", async () => {
+  const id = "9007199254740993";
+  const { api, request } = setup();
+  request.mockImplementationOnce(async (_path, _token, { json }) =>
+    json.parse(JSON.stringify(profile).replace('"id":7', `"id":${id}`))
+  );
+  expect((await api.getPublicProfile(id)).id).toBe(id);
+  expect(request.mock.calls[0][0]).toBe(`/api/users/${id}/profile`);
+  await expect(api.getPublicProfile("9007199254740994")).rejects.toThrow();
 });

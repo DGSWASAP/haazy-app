@@ -48,7 +48,7 @@ test("public_profile_rejects_mismatched_or_invalid_responses", async () => {
     harness({ ...profile, nickname: " " }).api.getPublicProfile(3, { size: 1 }, "t")
   );
   const { api, calls } = harness(profile);
-  await assert.rejects(() => api.getPublicProfile("3", { size: 1 }, "t"));
+  await assert.rejects(() => api.getPublicProfile("03", { size: 1 }, "t"));
   await assert.rejects(() => api.getPublicProfile(0, { size: 1 }, "t"));
   assert.equal(calls.length, 0);
   const unknown = await harness({
