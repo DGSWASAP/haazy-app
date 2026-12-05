@@ -59,14 +59,9 @@ test.each(["web", "ios"])(
     const read = jest
       .fn()
       .mockRejectedValueOnce(new Error("조회 실패"))
-      .mockResolvedValue({ close });
-    class Reader {
-      readAsDataURL() {
-        this.result = "data:image/jpeg;base64,AA==";
-        this.readyState = 2;
-        this.onload();
-      }
-    }
+      .mockResolvedValue(
+        platform === "web" ? { close } : { bytes: Uint8Array.of(0), type: "image/jpeg", size: 1 }
+      );
     const load = createLoader(
       {
         "react-native": {
@@ -82,7 +77,7 @@ test.each(["web", "ios"])(
         },
         "../../services/api/chat/chatPhotoApi": { getChatPhoto: read },
       },
-      { URL: { createObjectURL: createUrl, revokeObjectURL: revoke }, FileReader: Reader }
+      { URL: { createObjectURL: createUrl, revokeObjectURL: revoke } }
     );
     const Component = load("src/components/chat/ChatPhoto.js").default;
     const message = { id: "42", chatRoomId: "15", revision: 0 };
@@ -100,8 +95,10 @@ test.each(["web", "ios"])(
       focused = false;
       await act(async () => tree.update(React.createElement(Component, { message })));
       expect(read.mock.calls[1][2].aborted).toBe(true);
-      expect(close).toHaveBeenCalledTimes(1);
-      if (platform === "web") expect(revoke).toHaveBeenCalledWith("blob:photo");
+      if (platform === "web") {
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(revoke).toHaveBeenCalledWith("blob:photo");
+      } else expect(createUrl).not.toHaveBeenCalled();
     } finally {
       if (tree) await act(async () => tree.unmount());
     }

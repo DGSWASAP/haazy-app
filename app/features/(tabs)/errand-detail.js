@@ -1,6 +1,6 @@
 import { SEMANTIC } from "../../../src/constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
-import BackIcon from "../../../src/components/BackIcon";
+import PostDetailHeader, { PostDetailMenu } from "@components/PostDetailHeader";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -47,6 +47,7 @@ export default function ErrandDetail() {
   const [error, setError] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
 
@@ -58,6 +59,7 @@ export default function ErrandDetail() {
     setPhotoIndex(0);
     setDetailRevision(revision => revision + 1);
     setConfirmDelete(false);
+    setMenuOpen(false);
     setDeleteError("");
     if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
       setError("게시물 정보를 찾을 수 없어요.");
@@ -114,6 +116,75 @@ export default function ErrandDetail() {
 
   return (
     <View style={styles.screen}>
+      <PostDetailHeader
+        key={item?.id}
+        homeLabel="심부름 홈"
+        onBack={back}
+        onHome={() => router.navigate({ pathname: ROUTES.LOST_FOUND, params: { board: "errand" } })}
+        onMore={
+          item && (canManage || !own)
+            ? () => {
+                setMenuOpen(!menuOpen);
+                setConfirmDelete(false);
+                setDeleteError("");
+              }
+            : undefined
+        }
+        menuOpen={menuOpen}
+        busy={busy}
+        post={item && { path: ROUTES.ERRAND_DETAIL, params: { id: item.id }, title: item.title }}
+      />
+      {item && menuOpen ? (
+        <PostDetailMenu>
+          {canManage ? (
+            <>
+              {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
+              {confirmDelete ? <Text>이 심부름을 삭제할까요?</Text> : null}
+              <View style={styles.manageActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={confirmDelete ? "심부름 삭제 취소" : "심부름 수정"}
+                  disabled={busy}
+                  onPress={() => {
+                    if (confirmDelete) {
+                      setConfirmDelete(false);
+                      setDeleteError("");
+                    } else {
+                      router.push({ pathname: ROUTES.ERRAND_WRITE, params: { id: item.id } });
+                    }
+                  }}
+                  style={styles.menuAction}
+                >
+                  <Text style={styles.retryText}>{confirmDelete ? "취소" : "수정"}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={confirmDelete ? "심부름 삭제 확인" : "심부름 삭제"}
+                  disabled={busy}
+                  onPress={confirmDelete ? remove : () => setConfirmDelete(true)}
+                  style={styles.menuAction}
+                >
+                  <Text style={styles.deleteText}>{busy ? "삭제 중…" : "삭제"}</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : !own ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="게시글 신고"
+              onPress={() =>
+                router.push({
+                  pathname: ROUTES.REPORT,
+                  params: { targetType: "ERRAND", targetId: item.id },
+                })
+              }
+              style={styles.menuAction}
+            >
+              <Text style={styles.retryText}>게시글 신고</Text>
+            </Pressable>
+          ) : null}
+        </PostDetailMenu>
+      ) : null}
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
@@ -143,14 +214,6 @@ export default function ErrandDetail() {
               ))}
             </View>
           ) : null}
-          <Pressable
-            accessibilityLabel="뒤로 가기"
-            accessibilityRole="button"
-            onPress={back}
-            style={styles.backButton}
-          >
-            <BackIcon />
-          </Pressable>
           {item?.status ? (
             <View style={styles.statusBadge}>
               <Text style={styles.statusBadgeText}>{getErrandStatusLabel(item.status)}</Text>
@@ -244,41 +307,9 @@ export default function ErrandDetail() {
         </View>
       </ScrollView>
 
-      {(!role || canManage) && (
+      {!role && (
         <View style={styles.bottomAction}>
-          {canManage ? (
-            <>
-              {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
-              {confirmDelete ? <Text>이 심부름을 삭제할까요?</Text> : null}
-              <View style={styles.manageActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={confirmDelete ? "심부름 삭제 취소" : "심부름 수정"}
-                  disabled={busy}
-                  onPress={() => {
-                    if (confirmDelete) {
-                      setConfirmDelete(false);
-                      setDeleteError("");
-                    } else {
-                      router.push({ pathname: ROUTES.ERRAND_WRITE, params: { id: item.id } });
-                    }
-                  }}
-                  style={[styles.helpButton, styles.manageButton]}
-                >
-                  <Text style={styles.helpButtonText}>{confirmDelete ? "취소" : "수정"}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={confirmDelete ? "심부름 삭제 확인" : "심부름 삭제"}
-                  disabled={busy}
-                  onPress={confirmDelete ? remove : () => setConfirmDelete(true)}
-                  style={[styles.helpButton, styles.manageButton, styles.deleteButton]}
-                >
-                  <Text style={styles.helpButtonText}>{busy ? "삭제 중…" : "삭제"}</Text>
-                </Pressable>
-              </View>
-            </>
-          ) : item ? (
+          {item ? (
             <ErrandActions key={item.id} item={item} role={role} onChanged={load} />
           ) : (
             <Pressable
@@ -310,18 +341,6 @@ const styles = StyleSheet.create({
   },
   heroFallback: { alignItems: "center", gap: 9 },
   heroFallbackText: { color: "#858B93", fontSize: 14 },
-  backButton: {
-    position: "absolute",
-    top: 16,
-    left: 18,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.94)",
-    alignItems: "center",
-    justifyContent: "center",
-    elevation: 2,
-  },
   statusBadge: {
     position: "absolute",
     right: 16,
@@ -399,9 +418,9 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     backgroundColor: "#F2F2F2",
   },
-  manageActions: { flexDirection: "row", gap: 12, marginTop: 8 },
-  manageButton: { flex: 1 },
-  deleteButton: { backgroundColor: "#B43C3C" },
+  manageActions: { flexDirection: "row", justifyContent: "flex-end", gap: 12 },
+  menuAction: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
+  deleteText: { color: "#B43C3C", fontWeight: "700" },
   helpButton: {
     minHeight: 58,
     borderRadius: 32,

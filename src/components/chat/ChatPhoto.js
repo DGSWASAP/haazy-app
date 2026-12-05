@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, Image, Platform, Pressable, Text, View } from "react-native";
 import { getChatPhoto } from "../../services/api/chat/chatPhotoApi";
+import { photoDataUri } from "../../services/api/photoResponse";
 
 export default function ChatPhoto({ message, style }) {
   const [uri, setUri] = useState(null),
@@ -10,14 +11,13 @@ export default function ChatPhoto({ message, style }) {
   const load = useCallback(() => {
     pending.current?.();
     const controller = new AbortController();
-    let blob, reader, objectUrl;
+    let blob, objectUrl;
     const close = () => {
       blob?.close?.();
       blob = null;
     };
     pending.current = () => {
       controller.abort();
-      if (reader?.readyState === 1) reader.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       close();
     };
@@ -25,26 +25,17 @@ export default function ChatPhoto({ message, style }) {
     setError("");
     getChatPhoto(message.chatRoomId, message.id, controller.signal)
       .then(value => {
+        if (Platform.OS !== "web") {
+          if (!controller.signal.aborted) setUri(photoDataUri(value));
+          return;
+        }
         blob = value;
         if (controller.signal.aborted) {
           close();
           return;
         }
-        if (Platform.OS === "web") {
-          objectUrl = URL.createObjectURL(blob);
-          setUri(objectUrl);
-        } else {
-          reader = new FileReader();
-          reader.onload = () => {
-            if (!controller.signal.aborted) setUri(reader.result);
-            close();
-          };
-          reader.onerror = () => {
-            if (!controller.signal.aborted) setError("사진을 표시하지 못했습니다.");
-            close();
-          };
-          reader.readAsDataURL(blob);
-        }
+        objectUrl = URL.createObjectURL(blob);
+        setUri(objectUrl);
       })
       .catch(error => {
         close();

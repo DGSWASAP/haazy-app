@@ -63,7 +63,13 @@ test("home switches community modes, searches, and opens existing detail routes"
     "@services/api/errand/errandApi": {
       getErrandPhotoSource: async url => ({ uri: `https://fixture.invalid${url}` }),
     },
-    "../../services/api/lostFound/lostFoundApi": { getLostPhoto: async () => "image bytes" },
+    "../../services/api/lostFound/lostFoundApi": {
+      getLostPhoto: async () => ({
+        bytes: Uint8Array.of(116, 101, 115, 116),
+        type: "image/jpeg",
+        size: 4,
+      }),
+    },
     "react-native": {
       View: "View",
       Text: "Text",
