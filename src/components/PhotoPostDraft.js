@@ -36,6 +36,8 @@ export default function PhotoPostDraft({
   content,
   onApply,
   onFillBody,
+  onPhotosChange,
+  maxPhotos = MAX_PHOTOS,
   disabled = false,
 }) {
   const [photos, setPhotos] = useState([]);
@@ -47,11 +49,19 @@ export default function PhotoPostDraft({
   const pending = useRef(null);
   const revision = useRef(0);
   const selecting = useRef(false);
-  const latest = useRef({ title, content, postType, disabled, onApply, onFillBody });
+  const latest = useRef({
+    title,
+    content,
+    postType,
+    disabled,
+    onApply,
+    onFillBody,
+    onPhotosChange,
+  });
   const image = photos[selectedIndex];
   useLayoutEffect(() => {
-    latest.current = { title, content, postType, disabled, onApply, onFillBody };
-  }, [title, content, postType, disabled, onApply, onFillBody]);
+    latest.current = { title, content, postType, disabled, onApply, onFillBody, onPhotosChange };
+  }, [title, content, postType, disabled, onApply, onFillBody, onPhotosChange]);
   const cancel = useCallback(() => {
     revision.current += 1;
     selecting.current = false;
@@ -69,6 +79,7 @@ export default function PhotoPostDraft({
       subscribeSession((token, event) => {
         if (event.reason !== "refresh") {
           cancel();
+          latest.current.onPhotosChange?.([]);
           setPhotos([]);
           setSelectedIndex(0);
           setError("");
@@ -88,13 +99,14 @@ export default function PhotoPostDraft({
       const result = await launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsMultipleSelection: true,
-        selectionLimit: MAX_PHOTOS,
+        selectionLimit: maxPhotos,
       });
       picked = result.assets ?? [];
       if (current !== revision.current || result.canceled || !picked.length) return;
-      if (picked.length > MAX_PHOTOS)
-        throw new Error(`사진은 최대 ${MAX_PHOTOS}장까지 선택할 수 있어요.`);
+      if (picked.length > maxPhotos)
+        throw new Error(`사진은 최대 ${maxPhotos}장까지 선택할 수 있어요.`);
       picked.forEach(validateDraftImage);
+      onPhotosChange?.(picked);
       setPhotos(picked);
       picked = [];
       setSelectedIndex(0);
@@ -183,7 +195,7 @@ export default function PhotoPostDraft({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={image ? "AI 초안 사진 변경" : "AI 초안 사진 선택"}
-          accessibilityHint="한 장당 5MiB 이하의 JPEG 또는 PNG를 최대 10장 선택할 수 있습니다."
+          accessibilityHint={`한 장당 5MiB 이하의 JPEG 또는 PNG를 최대 ${maxPhotos}장 선택할 수 있습니다.`}
           onPress={selectPhoto}
           disabled={inactive}
           style={({ pressed }) => [

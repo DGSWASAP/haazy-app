@@ -107,6 +107,12 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     "../../../src/services/session": { getAccessToken: async () => "token" },
     "@services/session": { getAccessToken: async () => "token" },
     "@services/requestId": { createRequestId: api.createRequestId ?? (() => "request-1") },
+    "../services/requestId": {
+      createRequestId: (() => {
+        let next = 0;
+        return () => `photo-${++next}`;
+      })(),
+    },
     "../../../src/services/api/errand/errandApi": errandApi,
     "../../services/api/errand/errandApi": errandApi,
     "../../services/session": { getAccessToken: async () => "token" },
@@ -290,13 +296,25 @@ test("missing_server_time_is_not_reported_as_a_new_errand", async () => {
   }
 });
 
-test("errand photo picker keeps previews when photo selection is canceled", async () => {
+test("errand photo picker preserves valid attachments after invalid or canceled selection", async () => {
   const h = await mount("app/features/(tabs)/errands-write.js", {});
   const uri = "file:///photo.jpg";
   h.launchImageLibraryAsync
     .mockResolvedValueOnce({
       canceled: false,
-      assets: [{ uri, mimeType: "image/jpeg", fileSize: 1024 }],
+      assets: [{ uri, mimeType: "image/jpeg", fileSize: 1024, width: 100, height: 100 }],
+    })
+    .mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: "file:///invalid.jpg",
+          mimeType: "image/jpeg",
+          fileSize: 1024,
+          width: 0,
+          height: 100,
+        },
+      ],
     })
     .mockResolvedValueOnce({ canceled: true, assets: null });
   try {
@@ -307,11 +325,14 @@ test("errand photo picker keeps previews when photo selection is canceled", asyn
     expect(h.launchImageLibraryAsync).toHaveBeenCalledWith({
       mediaTypes: ["images"],
       allowsMultipleSelection: true,
-      selectionLimit: 10,
+      selectionLimit: 5,
     });
     expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
     expect(texts(h.tree)).toContain("초안 생성");
 
+    await press("AI 초안 사진 변경");
+    expect(texts(h.tree).join(" ")).toContain("2,000만 화소 이하");
+    expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
     await press("AI 초안 사진 변경");
     expect(h.tree.root.findByType("Image").props.source.uri).toBe(uri);
   } finally {
@@ -511,6 +532,73 @@ test.each(["ios", "web"])("creates_once_and_returns_after_confirmation (%s)", as
 });
 
 const applicationPage = (content, page = 0, totalPages = 1) => ({ content, page, totalPages });
+test.each(["ios", "web"])(
+  "creation attaches selected photos and retries only the failed photo (%s)",
+  async platform => {
+    const createErrand = jest.fn(async () => 15);
+    const attached = deferred();
+    const uploadErrandPhoto = jest
+      .fn()
+      .mockResolvedValueOnce({ id: "1" })
+      .mockRejectedValueOnce(new Error("통신 오류"))
+      .mockReturnValueOnce(attached.promise);
+    const h = await mount(
+      "app/features/(tabs)/errands-write.js",
+      { createErrand, uploadErrandPhoto },
+      {},
+      platform
+    );
+    const assets = [1, 2].map(index => ({
+      uri: `file:///${index}.png`,
+      mimeType: "image/png",
+      fileSize: 100,
+      width: 100,
+      height: 100,
+      ...(platform === "web" ? { file: { type: "image/png", size: 100 } } : {}),
+    }));
+    try {
+      h.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets });
+      await act(async () =>
+        h.tree.root.findByProps({ accessibilityLabel: "AI 초안 사진 선택" }).props.onPress()
+      );
+      await act(async () => {
+        const fields = h.tree.root.findAllByType("TextInput");
+        fields[0].props.onChangeText("제목");
+        fields[1].props.onChangeText("설명");
+        fields[3].props.onChangeText("20");
+      });
+      await act(async () => card(h.tree, "작성 완료").props.onPress());
+      expect(createErrand).toHaveBeenCalledTimes(1);
+      expect(uploadErrandPhoto.mock.calls.map(call => call.slice(0, 3))).toEqual([
+        ["15", assets[0], { requestId: "photo-1" }],
+        ["15", assets[1], { requestId: "photo-2" }],
+      ]);
+      expect(h.router.back).not.toHaveBeenCalled();
+      expect(h.alerts.mock.calls.at(-1).join(" ")).toMatch(/게시글은 등록/);
+      expect(h.tree.root.findAllByType("TextInput")[0].props.editable).toBe(false);
+      expect(
+        h.tree.root.findByProps({ accessibilityLabel: "AI 초안 사진 변경" }).props.disabled
+      ).toBe(true);
+      let retry;
+      await act(async () => {
+        retry = card(h.tree, "작성 완료").props.onPress();
+        card(h.tree, "작성 완료").props.onPress();
+      });
+      expect(createErrand).toHaveBeenCalledTimes(1);
+      expect(uploadErrandPhoto).toHaveBeenCalledTimes(3);
+      expect(uploadErrandPhoto.mock.calls[2]).toEqual(uploadErrandPhoto.mock.calls[1]);
+      expect(h.alerts).toHaveBeenCalledTimes(1);
+      expect(h.router.back).not.toHaveBeenCalled();
+      await act(async () => {
+        attached.resolve({ id: "2" });
+        await retry;
+      });
+      expect(h.alerts.mock.calls.at(-1)[0]).toMatch(/작성 완료/);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
 const workflowOf = (extra = {}) => ({
   errandId: "15",
   workflowStatus: "IN_PROGRESS",
