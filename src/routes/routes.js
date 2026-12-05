@@ -11,6 +11,7 @@ export const ROUTES = {
   BLOCKS: "/features/mypage/blocks",
   WITHDRAWAL: "/features/mypage/withdrawal",
   NOTIFICATIONS: "/features/mypage/notifications",
+  NOTIFICATION_INBOX: "/features/mypage/notification-inbox",
   MYCONFIG: "/features/mypage/myconfig",
   GOOGLE_LINK: "/features/mypage/google-link",
   MYPOINT: "/features/mypage/mypoint",

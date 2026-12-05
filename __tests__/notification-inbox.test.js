@@ -1,0 +1,182 @@
+const React = require("react");
+const { act, create } = require("react-test-renderer");
+const createLoader = require("../tests/helpers/load-module.cjs");
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const notify = (id, extra) => ({
+  source: "EVENT",
+  id,
+  createdAt: "2026-12-05T00:00:00Z",
+  readAt: null,
+  ...extra,
+});
+
+async function mount(file, api, invitations = {}, globals) {
+  const push = jest.fn();
+  const load = createLoader(
+    {
+      "react-native": {
+        ActivityIndicator: "ActivityIndicator",
+        Modal: "Modal",
+        Pressable: "Pressable",
+        RefreshControl: "RefreshControl",
+        ScrollView: "ScrollView",
+        Text: "Text",
+        View: "View",
+        StyleSheet: { create: value => value },
+        AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+      },
+      "@expo/vector-icons": { Ionicons: "Ionicons" },
+      "expo-router": {
+        useRouter: () => ({ push }),
+        useFocusEffect: callback => React.useEffect(callback, [callback]),
+      },
+      "../../components/mypage/SubPageHeader": { default: "Header", __esModule: true },
+      "../../components/mypage/ProfileAvatar": { default: "Avatar", __esModule: true },
+      "../../services/api/settings/notificationInboxApi": api,
+      "../../services/api/chat/chatApi": invitations,
+    },
+    globals
+  );
+  const Screen = load(`src/screens/chat/${file}.js`).default;
+  let tree;
+  await act(async () => {
+    tree = create(React.createElement(Screen));
+  });
+  return {
+    tree,
+    push,
+    byLabel: accessibilityLabel => tree.root.findByProps({ accessibilityLabel }),
+    close: async () => act(async () => tree.unmount()),
+  };
+}
+
+test("an unread invite opens a member preview and decisions wait for server acknowledgement", async () => {
+  const invites = [
+    notify("11", {
+      type: "CHAT_INVITATION",
+      title: "스터디",
+      targetId: "100",
+      invitationStatus: "PENDING",
+    }),
+    notify("12", {
+      type: "CHAT_INVITATION",
+      title: "두 번째 그룹",
+      targetId: "101",
+      invitationStatus: "PENDING",
+    }),
+    notify("13", { source: "NOTICE", type: "NOTICE", title: "공지 제목", targetId: "91" }),
+  ];
+  const markNotificationRead = jest.fn().mockResolvedValue(null);
+  const getChatInvitation = jest.fn().mockResolvedValue({
+    roomName: "스터디",
+    members: [{ id: "7", nickname: "바다", avatarId: "default" }],
+  });
+  const decideChatInvitation = jest.fn(async (id, status) => ({
+    id,
+    roomId: id === "11" ? "100" : "101",
+    status,
+  }));
+  const h = await mount(
+    "NotificationInboxScreen",
+    {
+      listNotifications: async () => ({ content: invites, page: 0, hasNext: false }),
+      markNotificationRead,
+      notificationTarget: item => ({
+        pathname: "/features/mypage/notices",
+        params: { noticeId: item.targetId },
+      }),
+    },
+    { getChatInvitation, decideChatInvitation }
+  );
+  try {
+    const first = h.byLabel("스터디, 읽지 않음");
+    const dot = first.parent
+      .findAllByType("View")
+      .find(node => node.props.style?.some?.(part => part?.backgroundColor === "#2563EB"));
+    expect(dot.props.style[0]).toMatchObject({ width: 8, height: 8, borderRadius: 4 });
+    await act(async () => first.props.onPress());
+    expect(markNotificationRead).toHaveBeenCalledWith(
+      invites[0],
+      undefined,
+      expect.any(AbortSignal)
+    );
+    expect(h.byLabel("스터디")).toBeDefined();
+    expect(
+      h.tree.root
+        .findByType("Modal")
+        .findAllByType("Text")
+        .some(node => node.props.children === "바다")
+    ).toBe(true);
+    expect(h.push).not.toHaveBeenCalled();
+    await act(async () => h.tree.root.findByType("Modal").props.onRequestClose());
+
+    await act(async () =>
+      h.tree.root.findAllByProps({ accessibilityLabel: "초대 거절" })[1].props.onPress()
+    );
+    expect(decideChatInvitation).toHaveBeenCalledWith(
+      "12",
+      "DECLINED",
+      undefined,
+      expect.any(AbortSignal)
+    );
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "초대 거절" })).toHaveLength(1);
+    expect(h.push).not.toHaveBeenCalled();
+
+    await act(async () => h.byLabel("초대 수락").props.onPress());
+    expect(h.push).toHaveBeenCalledWith({ pathname: "/chat", params: { conversationId: "100" } });
+    await act(async () => h.byLabel("공지 제목, 읽지 않음").props.onPress());
+    expect(h.push).toHaveBeenLastCalledWith({
+      pathname: "/features/mypage/notices",
+      params: { noticeId: "91" },
+    });
+  } finally {
+    await h.close();
+  }
+});
+
+test("red badge clears at the expiry and after the server reports all recent alerts read", async () => {
+  let now = Date.parse("2026-12-05T00:00:00Z");
+  class ClockDate extends Date {
+    static now() {
+      return now;
+    }
+  }
+  const timers = new Map();
+  let nextTimer = 0;
+  let newUntil = new Date(now + 5000).toISOString();
+  const h = await mount(
+    "NotificationInboxButton",
+    {
+      listNotifications: async () => ({ newUntil }),
+    },
+    {},
+    {
+      Date: ClockDate,
+      setTimeout: (callback, delay) => {
+        timers.set(++nextTimer, { callback, delay });
+        return nextTimer;
+      },
+      clearTimeout: timer => timers.delete(timer),
+    }
+  );
+  async function runTimer(delay) {
+    const [id, { callback }] = [...timers].find(([, timer]) => timer.delay === delay);
+    timers.delete(id);
+    await act(async () => callback());
+  }
+  try {
+    expect(h.byLabel("알림").props.accessibilityHint).toBe("새 알림이 있습니다");
+    now += 5000;
+    await runTimer(5000);
+    expect(h.byLabel("알림").props.accessibilityHint).toBeUndefined();
+    newUntil = new Date(now + 86400000).toISOString();
+    await runTimer(10000);
+    expect(h.byLabel("알림").props.accessibilityHint).toBe("새 알림이 있습니다");
+    newUntil = null;
+    await runTimer(10000);
+    expect(h.byLabel("알림").props.accessibilityHint).toBeUndefined();
+  } finally {
+    await h.close();
+  }
+});

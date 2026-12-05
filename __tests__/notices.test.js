@@ -13,7 +13,7 @@ const notice = {
   updatedAt: "2026-12-02T00:00:00Z",
 };
 
-async function mount(grade = "BRONZE", request) {
+async function mount(grade = "BRONZE", request, params = {}) {
   let focused = true;
   let records = [notice, { ...notice, id: "8", title: "다른 공지" }];
   const api = {
@@ -41,6 +41,7 @@ async function mount(grade = "BRONZE", request) {
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "expo-router": {
       useRouter: () => ({}),
+      useLocalSearchParams: () => params,
       useFocusEffect: cb => React.useEffect(() => (focused ? cb() : undefined), [cb, focused]),
     },
     "../../../src/components/PrimaryButton": { PrimaryButton: "Button" },
@@ -98,6 +99,17 @@ test("members can open notice details and return to the list; admin actions are 
     expect(h.tree.root.findAllByProps({ title: "공지 삭제" })).toHaveLength(0);
     await h.press("공지 목록");
     expect(h.tree.root.findByProps({ testID: "notice-7" })).toBeDefined();
+  } finally {
+    await h.close();
+  }
+});
+
+test("notice links from the notification inbox open the requested notice", async () => {
+  const h = await mount("BRONZE", undefined, { noticeId: "7" });
+  try {
+    expect(h.api.getNotice.mock.calls[0][0]).toBe("7");
+    expect(JSON.stringify(h.tree.toJSON())).toContain("공지 본문");
+    expect(h.api.listNotices).not.toHaveBeenCalled();
   } finally {
     await h.close();
   }

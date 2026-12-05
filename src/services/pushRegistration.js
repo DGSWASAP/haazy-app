@@ -99,6 +99,7 @@ export function resolveNotificationTarget(data, userId) {
     !data.eventId.trim()
   )
     return null;
+  if (data.type === "CHAT_INVITATION") return { pathname: ROUTES.NOTIFICATION_INBOX };
   const chat = data.type === "CHAT_MESSAGE";
   if (!chat && !ERRAND_EVENTS.has(data.type)) return null;
   const id = chat ? data.chatRoomId : data.errandId;

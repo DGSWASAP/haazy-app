@@ -1,0 +1,348 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { useCallback, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import SubPageHeader from "../../components/mypage/SubPageHeader";
+import ProfileAvatar from "../../components/mypage/ProfileAvatar";
+import { SEMANTIC } from "../../constants/theme/color";
+import useForegroundEffect from "../../hooks/useForegroundEffect";
+import { ROUTES } from "../../routes/routes";
+import { decideChatInvitation, getChatInvitation } from "../../services/api/chat/chatApi";
+import {
+  listNotifications,
+  markNotificationRead,
+  notificationTarget,
+} from "../../services/api/settings/notificationInboxApi";
+
+const entryKey = entry => `${entry.source}:${entry.id}`;
+
+function titleOf(entry) {
+  if (entry.type === "CHAT_INVITATION") return entry.title || "채팅방 초대";
+  if (entry.type === "NOTICE") return entry.title || "공지사항";
+  if (entry.type === "CHAT_MESSAGE") return "새 채팅 메시지";
+  if (entry.type.startsWith("ERRAND_")) return "심부름 상태 변경";
+  return "새 알림";
+}
+
+export default function NotificationInboxScreen() {
+  const router = useRouter();
+  const [entries, setEntries] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [working, setWorking] = useState(null);
+  const scope = useRef(null);
+  const action = useRef(null);
+  const reading = useRef(null);
+
+  const load = useCallback(async (next = 0) => {
+    const signal = scope.current?.signal;
+    if (!signal || signal.aborted || reading.current || action.current) return;
+    const request = {};
+    reading.current = request;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await listNotifications({ page: next }, undefined, signal);
+      if (signal.aborted) return;
+      setEntries(previous =>
+        next === 0
+          ? result.content
+          : [
+              ...new Map(
+                [...previous, ...result.content].map(entry => [entryKey(entry), entry])
+              ).values(),
+            ]
+      );
+      setLoaded(true);
+      setPage(result.page);
+      setHasNext(result.hasNext);
+    } catch (failure) {
+      if (!signal.aborted) setError(failure.message || "알림을 불러오지 못했습니다.");
+    } finally {
+      if (reading.current === request) {
+        reading.current = null;
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useForegroundEffect(
+    useCallback(() => {
+      const controller = new AbortController();
+      scope.current = controller;
+      void load();
+      return () => {
+        controller.abort();
+        scope.current = null;
+        reading.current = null;
+        action.current = null;
+        setWorking(null);
+        setPreview(null);
+      };
+    }, [load])
+  );
+
+  async function activate(entry, decision) {
+    const signal = scope.current?.signal;
+    if (!signal || signal.aborted || action.current || reading.current) return;
+    const request = {};
+    const key = entryKey(entry);
+    action.current = request;
+    setWorking(key);
+    setError("");
+    const isInvite = entry.type === "CHAT_INVITATION";
+    if (isInvite && !decision) setPreview({ roomName: titleOf(entry), loading: true });
+    let reload = false;
+    try {
+      if (decision) {
+        const receipt = await decideChatInvitation(entry.id, decision, undefined, signal);
+        if (signal.aborted) return;
+        setEntries(current =>
+          current.map(item =>
+            entryKey(item) === key
+              ? {
+                  ...item,
+                  invitationStatus: receipt.status,
+                  readAt: item.readAt || new Date().toISOString(),
+                }
+              : item
+          )
+        );
+        if (decision === "ACCEPTED") {
+          setPreview(null);
+          router.push({ pathname: ROUTES.CHAT_ROOM, params: { conversationId: receipt.roomId } });
+        }
+        return;
+      }
+      if (!entry.readAt) {
+        await markNotificationRead(entry, undefined, signal);
+        if (signal.aborted) return;
+        setEntries(current =>
+          current.map(item =>
+            entryKey(item) === key ? { ...item, readAt: new Date().toISOString() } : item
+          )
+        );
+      }
+      if (isInvite) {
+        const detail = await getChatInvitation(entry.id, undefined, signal);
+        if (!signal.aborted) setPreview(detail);
+      } else {
+        const target = notificationTarget(entry);
+        if (target) router.push(target);
+      }
+    } catch (failure) {
+      if (signal.aborted) return;
+      const message = failure.message || "알림을 처리하지 못했습니다.";
+      if (isInvite && !decision) setPreview({ roomName: titleOf(entry), error: message });
+      else setError(message);
+      if (decision && failure.status === 409) reload = true;
+    } finally {
+      if (action.current === request) {
+        action.current = null;
+        setWorking(null);
+        if (reload) {
+          await load();
+          if (!signal.aborted) setError("초대 상태가 변경됐습니다. 최신 알림을 확인해주세요.");
+        }
+      }
+    }
+  }
+
+  return (
+    <View style={styles.screen}>
+      <SubPageHeader
+        title="알림"
+        rightAction={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="알림 설정"
+            onPress={() => router.push(ROUTES.NOTIFICATIONS)}
+            style={styles.settings}
+          >
+            <Ionicons
+              name="settings-outline"
+              size={23}
+              color={SEMANTIC.textPrimary}
+              accessible={false}
+            />
+          </Pressable>
+        }
+      />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={loading && loaded} onRefresh={() => load()} />}
+      >
+        {loading && !loaded ? <ActivityIndicator accessibilityLabel="알림 불러오는 중" /> : null}
+        {error ? (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+        ) : null}
+        {!loaded && error && !loading ? (
+          <Pressable accessibilityRole="button" style={styles.more} onPress={() => load()}>
+            <Text style={styles.title}>다시 불러오기</Text>
+          </Pressable>
+        ) : null}
+        {loaded && !entries.length ? (
+          <Text style={styles.meta}>도착한 알림이 없습니다.</Text>
+        ) : null}
+        {entries.map(entry => (
+          <View key={entryKey(entry)} style={styles.row}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${titleOf(entry)}${entry.readAt ? "" : ", 읽지 않음"}`}
+              disabled={loading || working !== null}
+              onPress={() => activate(entry)}
+              style={styles.details}
+            >
+              <Text style={styles.meta}>
+                {entry.type === "NOTICE"
+                  ? "공지사항"
+                  : entry.type === "CHAT_INVITATION"
+                    ? "채팅방 초대"
+                    : "푸시 알림"}
+              </Text>
+              <Text style={styles.title}>{titleOf(entry)}</Text>
+              <Text style={styles.meta}>{new Date(entry.createdAt).toLocaleString("ko-KR")}</Text>
+              {["ACCEPTED", "DECLINED"].includes(entry.invitationStatus) ? (
+                <Text style={styles.meta}>
+                  {entry.invitationStatus === "ACCEPTED" ? "수락함" : "거절함"}
+                </Text>
+              ) : null}
+            </Pressable>
+            {entry.invitationStatus === "PENDING" ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="초대 수락"
+                  disabled={loading || working !== null}
+                  onPress={() => activate(entry, "ACCEPTED")}
+                  style={styles.action}
+                >
+                  <Ionicons name="checkbox-outline" size={24} color="#087443" accessible={false} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="초대 거절"
+                  disabled={loading || working !== null}
+                  onPress={() => activate(entry, "DECLINED")}
+                  style={styles.action}
+                >
+                  <Ionicons
+                    name="close-circle-outline"
+                    size={24}
+                    color="#B42318"
+                    accessible={false}
+                  />
+                </Pressable>
+              </>
+            ) : null}
+            <View accessible={false} style={[styles.dot, !entry.readAt && styles.unread]} />
+          </View>
+        ))}
+        {hasNext ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={loading || working !== null}
+            onPress={() => load(page + 1)}
+            style={styles.more}
+          >
+            <Text style={styles.title}>{loading ? "불러오는 중" : "알림 더 보기"}</Text>
+          </Pressable>
+        ) : null}
+      </ScrollView>
+      {preview ? (
+        <Modal
+          transparent
+          animationType="fade"
+          onRequestClose={() => {
+            if (!preview.loading) setPreview(null);
+          }}
+        >
+          <View style={styles.overlay}>
+            <View accessibilityViewIsModal style={styles.dialog}>
+              <Text accessibilityRole="header" style={styles.title}>
+                {preview.roomName}
+              </Text>
+              <Text style={styles.meta}>현재 참여자</Text>
+              {preview.loading ? (
+                <ActivityIndicator accessibilityLabel="참여자 불러오는 중" />
+              ) : null}
+              {preview.error ? (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {preview.error}
+                </Text>
+              ) : null}
+              {preview.members?.length === 0 ? (
+                <Text style={styles.meta}>표시할 참여자가 없습니다.</Text>
+              ) : null}
+              <ScrollView>
+                {preview.members?.map(member => (
+                  <View key={member.id} style={styles.member}>
+                    <ProfileAvatar avatarId={member.avatarId} size={36} />
+                    <Text style={styles.memberName}>{member.nickname}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+              <Pressable
+                accessibilityRole="button"
+                disabled={preview.loading}
+                style={styles.more}
+                onPress={() => setPreview(null)}
+              >
+                <Text style={styles.title}>닫기</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: SEMANTIC.background },
+  settings: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  content: { padding: 20, width: "100%", maxWidth: 580, alignSelf: "center", gap: 10 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingRight: 12,
+    backgroundColor: SEMANTIC.surfaceElevated,
+    borderRadius: 16,
+  },
+  details: { flex: 1, minWidth: 0, paddingVertical: 13, paddingLeft: 14, paddingRight: 6, gap: 4 },
+  title: { fontSize: 16, fontWeight: "600", color: SEMANTIC.textPrimary },
+  meta: { fontSize: 13, color: SEMANTIC.textSecondary },
+  action: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  unread: { backgroundColor: "#2563EB" },
+  more: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  error: { color: "#B42318" },
+  overlay: { flex: 1, justifyContent: "center", padding: 24, backgroundColor: "rgba(0,0,0,0.25)" },
+  dialog: {
+    width: "100%",
+    maxWidth: 360,
+    maxHeight: "85%",
+    alignSelf: "center",
+    gap: 10,
+    padding: 20,
+    borderRadius: 20,
+    backgroundColor: SEMANTIC.surfaceElevated,
+  },
+  member: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12 },
+  memberName: { flexShrink: 1, color: SEMANTIC.textPrimary },
+});

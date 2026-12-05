@@ -54,6 +54,7 @@ function toConversation(raw) {
   return {
     id: roomId(raw.id),
     kind: raw.kind ?? null,
+    ...(typeof raw.canInvite === "boolean" ? { canInvite: raw.canInvite } : {}),
     contextId: raw.contextId == null ? null : roomId(raw.contextId),
     name: raw.name || "채팅방",
     participants: raw.participants == null ? null : [...raw.participants],
@@ -213,6 +214,81 @@ export async function addChatParticipant(conversationId, { username }, accessTok
   );
   if (room.id !== id) throw new Error("다른 채팅방의 응답을 받았습니다.");
   return room;
+}
+function candidates(value) {
+  if (
+    !Array.isArray(value) ||
+    value.some(item => typeof item?.nickname !== "string" || !item.nickname.trim())
+  )
+    throw new Error("회원 목록을 확인하지 못했습니다.");
+  return value.map(item => ({
+    id: positiveId(item.id),
+    nickname: item.nickname,
+    avatarId: item.avatarId,
+  }));
+}
+
+export async function searchChatCandidates(name, token, signal) {
+  const query = name.trim();
+  if (!query || query.length > 100) throw new Error("검색할 이름을 입력해주세요.");
+  return candidates(
+    await requestChat("/api/chat/rooms/candidates", token, { query: { name: query }, signal })
+  );
+}
+
+export async function createChatRoomByIds({ name, participantIds }, token, signal) {
+  if (!name?.trim() || name.length > 100 || !participantIds?.length || participantIds.length > 19)
+    throw new Error("채팅방 이름과 참가자 정보를 확인해주세요.");
+  const ids = participantIds.map(positiveId);
+  if (new Set(ids).size !== ids.length) throw new Error("중복된 참여자가 있습니다.");
+  return toConversation(
+    await requestChat("/api/chat/rooms/by-members", token, {
+      method: "POST",
+      body: { name, participantIds: ids.map(id => new LosslessNumber(id)) },
+      signal,
+    })
+  );
+}
+
+function invitationReceipt(value) {
+  if (!["PENDING", "ACCEPTED", "DECLINED"].includes(value?.status))
+    throw new Error("초대 결과를 확인하지 못했습니다.");
+  return { id: positiveId(value.id), roomId: positiveId(value.roomId), status: value.status };
+}
+
+export async function inviteChatParticipant(room, recipient, token, signal) {
+  const roomId = positiveId(room);
+  const receipt = invitationReceipt(
+    await requestChat(`/api/chat/rooms/${roomId}/invitations`, token, {
+      method: "POST",
+      body: { recipientId: new LosslessNumber(positiveId(recipient)) },
+      signal,
+    })
+  );
+  if (receipt.roomId !== roomId || receipt.status !== "PENDING")
+    throw new Error("초대 결과를 확인하지 못했습니다.");
+  return receipt;
+}
+
+export async function getChatInvitation(id, token, signal) {
+  const value = await requestChat(`/api/chat/invitations/${positiveId(id)}`, token, { signal });
+  if (typeof value?.roomName !== "string") throw new Error("초대 정보를 확인하지 못했습니다.");
+  return { roomName: value.roomName, members: candidates(value.members) };
+}
+
+export async function decideChatInvitation(id, status, token, signal) {
+  const invitationId = positiveId(id);
+  if (!["ACCEPTED", "DECLINED"].includes(status)) throw new Error("초대 처리 상태를 확인해주세요.");
+  const receipt = invitationReceipt(
+    await requestChat(`/api/chat/invitations/${invitationId}/decision`, token, {
+      method: "PUT",
+      body: { status },
+      signal,
+    })
+  );
+  if (receipt.id !== invitationId || receipt.status !== status)
+    throw new Error("초대 결과를 확인하지 못했습니다.");
+  return receipt;
 }
 export async function syncChatMessages({ conversationId, afterId, signal }) {
   const id = roomId(conversationId);

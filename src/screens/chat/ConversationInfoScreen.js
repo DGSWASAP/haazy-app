@@ -1,4 +1,5 @@
 import { SEMANTIC } from "../../constants/theme/color";
+import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../components/BackIcon";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -16,6 +17,8 @@ export default function ConversationInfoScreen({ conversationId }) {
   const [room, setRoom] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [inviting, setInviting] = useState(false);
+  const [sendingInvite, setSendingInvite] = useState(false);
   const pending = useRef(null),
     active = useRef(false);
   const load = useCallback(async () => {
@@ -61,7 +64,20 @@ export default function ConversationInfoScreen({ conversationId }) {
           <BackIcon />
         </Pressable>
         <Text style={styles.headerTitle}>대화 정보</Text>
-        <View style={styles.backButton} />
+        {room?.canInvite ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={inviting ? "참여자 초대 닫기" : "참여자 초대"}
+            accessibilityState={{ expanded: inviting, disabled: sendingInvite }}
+            disabled={sendingInvite}
+            onPress={() => setInviting(open => !open)}
+            style={styles.backButton}
+          >
+            <Ionicons name={inviting ? "close" : "add"} size={25} color={SEMANTIC.textPrimary} />
+          </Pressable>
+        ) : (
+          <View style={styles.backButton} />
+        )}
       </View>
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -109,8 +125,8 @@ export default function ConversationInfoScreen({ conversationId }) {
                   {member.available === true ? <MemberActions userId={member.id} /> : null}
                 </View>
               ))}
-              {room && (room.kind === "GROUP" || room.kind == null) && (
-                <ChatManagementForm key={room.id} room={room} onSuccess={setRoom} />
+              {room?.canInvite && inviting && (
+                <ChatManagementForm key={room.id} room={room} onPendingChange={setSendingInvite} />
               )}
             </View>
           )}

@@ -332,6 +332,13 @@ for (const platform of ["android", "ios"]) {
       params: { id: "99" },
     });
 
+    h.emitNotificationOpened({
+      messageId: "invite-notification",
+      data: { type: "CHAT_INVITATION", eventId: "invite-1", recipientId: "7", chatRoomId: "42" },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(navigated.at(-1).pathname, "/features/mypage/notification-inbox");
+
     // Session token refresh updates registration token used for FCM rotation
     h.rotateSessionToken("rotated-session-token");
     h.rotateFcmToken("rotated-fcm-token");
@@ -365,7 +372,7 @@ for (const platform of ["android", "ios"]) {
         },
       });
     }
-    assert.equal(navigated.length, 2);
+    assert.equal(navigated.length, 3);
     await h.api.deregisterThisDevice(7, "rotated-session-token");
     const before = h.calls.length;
     h.resume();
@@ -375,7 +382,7 @@ for (const platform of ["android", "ios"]) {
     await h.emitNotificationOpened({
       data: { type: "CHAT_MESSAGE", eventId: "new", recipientId: "7", chatRoomId: "42" },
     });
-    assert.equal(navigated.length, 2);
+    assert.equal(navigated.length, 3);
     stop();
   });
 }

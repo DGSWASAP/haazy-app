@@ -336,15 +336,13 @@ test("chat_list_search_and_show_all_keep_server_data_and_open_selected_room", as
   }
 });
 
-test("chat_header_opens_notification_settings_and_toggles_room_settings", async () => {
+test("chat_header_opens_notification_inbox_and_toggles_room_settings", async () => {
   const h = await mount("src/screens/chat/ConversationListScreen.js", {
     fetchConversations: async () => [room(15), room(16)],
   });
   try {
-    await act(async () =>
-      h.tree.root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress()
-    );
-    expect(h.router.push).toHaveBeenCalledWith("/features/mypage/notifications");
+    await act(async () => h.tree.root.findByProps({ accessibilityLabel: "알림" }).props.onPress());
+    expect(h.router.push).toHaveBeenCalledWith("/features/mypage/notification-inbox");
     h.router.push.mockClear();
     expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 15 설정" })).toHaveLength(0);
     await act(async () => h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.onPress());

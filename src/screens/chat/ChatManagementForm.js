@@ -1,9 +1,14 @@
 import { useCallback, useRef, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { PrimaryButton } from "../../components/PrimaryButton";
+import ProfileAvatar from "../../components/mypage/ProfileAvatar";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import { getSession, subscribeSession } from "../../services/session";
-import { addChatParticipant, createChatRoom } from "../../services/api/chat/chatApi";
+import {
+  createChatRoomByIds,
+  inviteChatParticipant,
+  searchChatCandidates,
+} from "../../services/api/chat/chatApi";
 
 export default function ChatManagementForm({
   room,
@@ -14,7 +19,10 @@ export default function ChatManagementForm({
   onReviewRooms,
 }) {
   const [name, setName] = useState("");
-  const [emails, setEmails] = useState("");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState([]);
+  const [results, setResults] = useState(null);
+  const [searchError, setSearchError] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState("");
@@ -38,7 +46,10 @@ export default function ChatManagementForm({
           setSubmitting(false);
           onPendingChange?.(false);
           setName("");
-          setEmails("");
+          setQuery("");
+          setSelected([]);
+          setResults(null);
+          setSearchError("");
           setError("");
           setNotice("");
         }
@@ -58,23 +69,42 @@ export default function ChatManagementForm({
     }, [onPendingChange, onUncertainResult])
   );
 
+  useForegroundEffect(
+    useCallback(() => {
+      if (!query.trim() || requiresListReview) return;
+      const controller = new AbortController();
+      setResults(null);
+      setSearchError("");
+      const timer = setTimeout(async () => {
+        try {
+          const people = await searchChatCandidates(query, undefined, controller.signal);
+          if (!controller.signal.aborted) setResults(people);
+        } catch (failure) {
+          if (!controller.signal.aborted)
+            setSearchError(failure.message || "이름 검색에 실패했습니다.");
+        }
+      }, 250);
+      return () => {
+        clearTimeout(timer);
+        controller.abort();
+      };
+    }, [query, requiresListReview])
+  );
+
   const submit = async () => {
     if (!active.current || pending.current) return;
     const mustReview = requiresListReview || reviewRequired.current;
-    const participants = emails.split(/[,\n]/).map(value => value.trim());
+    const participantIds = selected.map(person => person.id);
     if (
       !mustReview &&
       ((!room && (!name.trim() || name.trim().length > 100)) ||
-        participants.some(
-          email => email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-        ) ||
-        (room && participants.length !== 1) ||
-        new Set(participants.map(email => email.toLowerCase())).size !== participants.length)
+        !participantIds.length ||
+        (room && participantIds.length !== 1))
     ) {
       setError(
         room
-          ? "초대할 이메일 하나를 입력해주세요."
-          : "채팅방 이름(1~100자)과 중복 없는 이메일을 입력해주세요."
+          ? "이름을 검색하고 초대할 회원을 선택해주세요."
+          : "채팅방 이름을 입력하고 참여자를 선택해주세요."
       );
       return;
     }
@@ -99,14 +129,14 @@ export default function ChatManagementForm({
       owner.current = session.identityRevision;
       creationRequested.current = !room;
       const updated = room
-        ? await addChatParticipant(
+        ? await inviteChatParticipant(
             room.id,
-            { username: participants[0] },
+            participantIds[0],
             session.accessToken,
             controller.signal
           )
-        : await createChatRoom(
-            { name: name.trim(), participants },
+        : await createChatRoomByIds(
+            { name: name.trim(), participantIds },
             session.accessToken,
             controller.signal
           );
@@ -114,10 +144,11 @@ export default function ChatManagementForm({
       if (controller.signal.aborted || current?.identityRevision !== owner.current) return;
       creationRequested.current = false;
       if (room) {
-        setEmails("");
-        setNotice("참여자 정보를 업데이트했습니다.");
+        setQuery("");
+        setSelected([]);
+        setNotice("초대를 보냈습니다. 상대가 수락하면 참여자로 추가됩니다.");
       }
-      onSuccess(updated);
+      onSuccess?.(updated);
     } catch (failure) {
       if (!controller.signal.aborted && failure.code !== "SESSION_CHANGED") {
         const uncertain =
@@ -145,6 +176,11 @@ export default function ChatManagementForm({
     }
   };
 
+  const availableResults = results?.filter(
+    person =>
+      !selected.some(item => item.id === person.id) &&
+      !room?.members?.some(member => member.id === person.id)
+  );
   return (
     <View style={styles.form}>
       <Text accessibilityRole="header" style={styles.title}>
@@ -154,8 +190,8 @@ export default function ChatManagementForm({
         {requiresListReview
           ? "이전 생성 요청의 결과를 확인하지 못했습니다. 방 목록에서 이미 생성된 방을 먼저 확인해주세요."
           : room
-            ? "채팅방을 만든 사용자만 등록된 이메일로 초대할 수 있습니다."
-            : "등록된 참여자 이메일을 쉼표 또는 줄바꿈으로 구분하세요. 내 계정은 자동으로 포함됩니다."}
+            ? "이름을 검색해 초대할 회원을 선택하세요."
+            : "이름을 검색해 대화할 회원을 선택하세요."}
       </Text>
       {!room && (
         <TextInput
@@ -168,18 +204,71 @@ export default function ChatManagementForm({
           style={styles.input}
         />
       )}
-      <TextInput
-        accessibilityLabel={room ? "초대할 이메일" : "참여자 이메일"}
-        placeholder="user@dgsw.hs.kr"
-        value={emails}
-        onChangeText={setEmails}
-        editable={!submitting}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="email-address"
-        multiline={!room}
-        style={styles.input}
-      />
+      {!requiresListReview && (
+        <>
+          <TextInput
+            accessibilityLabel="이름 검색"
+            placeholder="이름 검색"
+            value={query}
+            onChangeText={value => {
+              if (query === value) return;
+              setResults(null);
+              setSearchError("");
+              setQuery(value);
+            }}
+            editable={!submitting}
+            maxLength={100}
+            autoCorrect={false}
+            style={styles.input}
+          />
+          {selected.map(person => (
+            <Pressable
+              key={person.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${person.nickname} 선택 해제`}
+              disabled={submitting}
+              style={styles.person}
+              onPress={() => setSelected(current => current.filter(item => item.id !== person.id))}
+            >
+              <ProfileAvatar avatarId={person.avatarId} size={30} />
+              <Text>{person.nickname} · 선택 해제</Text>
+            </Pressable>
+          ))}
+          {searchError ? (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {searchError}
+            </Text>
+          ) : null}
+          {query.trim() && !results && !searchError ? (
+            <ActivityIndicator accessibilityLabel="이름 검색 중" />
+          ) : null}
+          {availableResults?.length === 0 ? (
+            <Text style={styles.note}>검색 결과가 없습니다.</Text>
+          ) : null}
+          {availableResults?.map(person => (
+            <Pressable
+              key={person.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${person.nickname} 선택`}
+              disabled={submitting || (!room && selected.length >= 19)}
+              style={styles.person}
+              onPress={() => {
+                setSelected(current => {
+                  if (room) return [person];
+                  if (current.length >= 19 || current.some(item => item.id === person.id))
+                    return current;
+                  return [...current, person];
+                });
+                setResults(null);
+                setQuery("");
+              }}
+            >
+              <ProfileAvatar avatarId={person.avatarId} size={36} />
+              <Text style={styles.name}>{person.nickname}</Text>
+            </Pressable>
+          ))}
+        </>
+      )}
       {!!error && (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
@@ -212,4 +301,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   error: { color: "#B42318", fontSize: 14 },
+  person: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
+  name: { color: "#222222", fontSize: 16, flexShrink: 1 },
 });
