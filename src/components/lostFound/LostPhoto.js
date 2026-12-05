@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { Image, Text, View } from "react-native";
+import { Image, Platform, Text, View } from "react-native";
 import { IMAGES } from "../../constants/images";
 import { useLostTheme } from "../../screens/lostFound/styles";
 import { getLostPhoto } from "../../services/api/lostFound/lostFoundApi";
+import { photoDataUri } from "../../services/api/photoResponse";
 import { PrimaryButton } from "../PrimaryButton";
 
 export default function LostPhoto({ itemId, photo, index, thumbnailStyle }) {
@@ -22,8 +23,12 @@ export default function LostPhoto({ itemId, photo, index, thumbnailStyle }) {
     setUri(null);
     setError("");
     getLostPhoto(itemId, photo.id, undefined, controller.signal)
-      .then(blob => {
+      .then(image => {
         if (controller.signal.aborted) return;
+        if (Platform.OS !== "web") {
+          setUri(photoDataUri(image));
+          return;
+        }
         reader = new FileReader();
         reader.onload = () => {
           if (!controller.signal.aborted) setUri(reader.result);
@@ -31,7 +36,7 @@ export default function LostPhoto({ itemId, photo, index, thumbnailStyle }) {
         reader.onerror = () => {
           if (!controller.signal.aborted) setError("사진을 표시하지 못했습니다.");
         };
-        reader.readAsDataURL(blob);
+        reader.readAsDataURL(image);
       })
       .catch(error => {
         if (!controller.signal.aborted) setError(error.message || "사진을 불러오지 못했습니다.");

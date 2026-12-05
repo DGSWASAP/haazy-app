@@ -2,6 +2,7 @@ import { request } from "../api";
 import { positiveId } from "../id";
 import { integerJson } from "../integerJson";
 import { appendPhoto } from "../photoFormData";
+import { photoResponseType } from "../photoResponse";
 import { validateDraftImage } from "../ai/postDraftApi";
 import { normalizeChatRequestId, toMessage } from "./chatApi";
 
@@ -39,21 +40,21 @@ export async function sendChatPhoto({ conversationId, image, requestId, signal }
 }
 
 export async function getChatPhoto(conversationId, messageId, signal) {
-  const blob = await request(
+  const photo = await request(
     `/api/chat/rooms/${positiveId(conversationId)}/messages/${positiveId(messageId)}/photo`,
     undefined,
-    { responseType: "blob", signal }
+    { responseType: photoResponseType, signal }
   );
   if (
-    blob?.type !== "image/jpeg" ||
-    !Number.isSafeInteger(blob.size) ||
-    blob.size <= 0 ||
-    blob.size > 5 * 1024 * 1024
+    photo?.type !== "image/jpeg" ||
+    !Number.isSafeInteger(photo.size) ||
+    photo.size <= 0 ||
+    photo.size > 5 * 1024 * 1024
   ) {
-    blob?.close?.();
+    photo?.close?.();
     throw new Error("채팅 사진 응답을 확인하지 못했습니다.");
   }
-  return blob;
+  return photo;
 }
 
 export async function deleteChatPhoto(conversationId, messageId, signal) {

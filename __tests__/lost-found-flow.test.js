@@ -30,6 +30,7 @@ const categories = [
   { id: 9, name: "지갑" },
   { id: 12, name: "전자기기" },
 ];
+const photoResponse = { bytes: Uint8Array.of(116, 101, 115, 116), type: "image/jpeg", size: 4 };
 
 async function mount(
   file,
@@ -143,7 +144,7 @@ async function mount(
       },
       "../../services/api/lostFound/lostFoundApi": {
         getLostCategories: async () => categories,
-        getLostPhoto: async () => "jpeg-bytes",
+        getLostPhoto: async () => photoResponse,
         ...api,
       },
       "../../providers/CurrentUserProvider": {
