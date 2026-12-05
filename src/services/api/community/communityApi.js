@@ -1,5 +1,13 @@
 import { request } from "../api";
 const id = value => encodeURIComponent(value);
+export const COMMUNITY_CONTENT_LIMIT = 10000;
+
+function validatePost(title, content) {
+  if (typeof title !== "string" || !title.trim() || title.length > 100)
+    throw new Error("게시글 제목은 1~100자로 입력해주세요.");
+  if (typeof content !== "string" || !content.trim() || content.length > COMMUNITY_CONTENT_LIMIT)
+    throw new Error("게시글 내용은 1~10,000자로 입력해주세요.");
+}
 export function normalizePost(post) {
   if (
     !post ||
@@ -43,12 +51,14 @@ export async function getPost(postId, token, signal) {
 export function createPost(title, content, token, categoryId) {
   if (!Number.isInteger(categoryId) || categoryId < 0)
     throw new Error("카테고리 ID를 입력해주세요.");
+  validatePost(title, content);
   return request("/community/posts", token, {
     method: "POST",
     body: { categoryId, title, content },
   });
 }
 export function updatePost(postId, title, content, token) {
+  validatePost(title, content);
   return request(`/community/posts/${id(postId)}`, token, {
     method: "PATCH",
     body: { title, content },
