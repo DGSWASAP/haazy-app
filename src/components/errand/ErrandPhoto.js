@@ -1,15 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MAX_ERRAND_PHOTOS,
   deleteErrandPhoto,
@@ -19,6 +11,7 @@ import {
 } from "@services/api/errand/errandApi";
 import { createRequestId } from "@services/requestId";
 import { getAccessToken } from "@services/session";
+import { AddPhotoTile, photoTileStyles } from "../PhotoTiles";
 
 function releaseWebPhoto(uri) {
   if (Platform.OS === "web" && uri?.startsWith("blob:")) URL.revokeObjectURL(uri);
@@ -158,16 +151,16 @@ export function ErrandPhotoManager({ errandId, photos, onChanged }) {
       <Text style={styles.title}>
         사진 {photos.length}/{MAX_ERRAND_PHOTOS}
       </Text>
-      <View style={styles.grid}>
+      <View style={photoTileStyles.grid}>
         {photos.map(photo => (
-          <View key={photo.id} style={styles.cell}>
-            <ErrandPhoto photo={photo} style={styles.thumb} />
+          <View key={photo.id} style={photoTileStyles.cell}>
+            <ErrandPhoto photo={photo} style={photoTileStyles.tile} />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={confirmId === photo.id ? "사진 삭제 확인" : "사진 삭제"}
               disabled={busy}
               onPress={() => (confirmId === photo.id ? remove(photo) : setConfirmId(photo.id))}
-              style={[styles.remove, confirmId === photo.id && styles.removeConfirm]}
+              style={[photoTileStyles.remove, confirmId === photo.id && styles.removeConfirm]}
             >
               {confirmId === photo.id ? (
                 <Text style={styles.removeText}>삭제</Text>
@@ -177,21 +170,7 @@ export function ErrandPhotoManager({ errandId, photos, onChanged }) {
             </Pressable>
           </View>
         ))}
-        {!full && !failed ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="사진 추가"
-            disabled={busy}
-            onPress={pick}
-            style={[styles.thumb, styles.add]}
-          >
-            {busy ? (
-              <ActivityIndicator color="#6395F8" />
-            ) : (
-              <Ionicons name="add" size={26} color="#6395F8" />
-            )}
-          </Pressable>
-        ) : null}
+        {!full && !failed ? <AddPhotoTile busy={busy} onPress={pick} /> : null}
       </View>
       <Text style={styles.hint}>JPEG·PNG, 5MiB 이하. 수행자를 선정한 뒤에는 바꿀 수 없어요.</Text>
       {error ? (
@@ -230,29 +209,6 @@ const styles = StyleSheet.create({
   placeholder: { backgroundColor: "#E8E9E8" },
   section: { marginTop: 28, gap: 10 },
   title: { color: "#25272A", fontSize: 14, fontWeight: "700" },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  cell: { position: "relative" },
-  thumb: { width: 72, height: 72, borderRadius: 14, overflow: "hidden" },
-  add: {
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: "#9DB7EA",
-    backgroundColor: "#FFFFFF",
-  },
-  remove: {
-    position: "absolute",
-    top: 4,
-    right: 4,
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    paddingHorizontal: 4,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
   removeConfirm: { backgroundColor: "#B43C3C" },
   removeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   hint: { color: "#93979E", fontSize: 12 },

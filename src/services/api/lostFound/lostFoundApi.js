@@ -1,5 +1,6 @@
 import { request } from "../api";
 import { appendPhoto } from "../photoFormData";
+import { photoResponseType } from "../photoResponse";
 import { Platform } from "react-native";
 
 function itemId(value) {
@@ -194,7 +195,7 @@ export async function uploadLostPhoto(id, asset, requestId, token, signal) {
 
 export function getLostPhoto(id, photoId, token, signal) {
   return request(`/lost/items/${itemId(id)}/photos/${itemId(photoId)}`, token, {
-    responseType: "blob",
+    responseType: photoResponseType,
     signal,
   });
 }

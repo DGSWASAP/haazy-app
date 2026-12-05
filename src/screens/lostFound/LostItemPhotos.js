@@ -3,14 +3,19 @@ import { useFocusEffect } from "expo-router";
 import { getPendingResultAsync, launchImageLibraryAsync } from "expo-image-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { uuid } from "expo-modules-core";
-import { Image, Platform, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { Image, Platform, Pressable, Text, View } from "react-native";
 import { PrimaryButton } from "../../components/PrimaryButton";
+import { AddPhotoTile, photoTileStyles } from "../../components/PhotoTiles";
 import LostPhoto from "../../components/lostFound/LostPhoto";
 import { useLostTheme } from "./styles";
 const PICKER_CONTEXT = "haazy.lostPhotoPicker";
+const MAX_PHOTOS = 5;
 
 export default function LostItemPhotos({ item, editable, busy, onUpload, onDelete }) {
   const { styles } = useLostTheme();
+  const photos = item.photos ?? [];
+  const full = photos.length >= MAX_PHOTOS;
   const [selection, setSelection] = useState(null),
     [working, setWorking] = useState(false),
     [deleting, setDeleting] = useState(null),
@@ -63,11 +68,11 @@ export default function LostItemPhotos({ item, editable, busy, onUpload, onDelet
     }, [editable, item.id, item.authorId])
   );
   const upload = async () => {
-    if (pending.current || busy || !editable || (!selection && (item.photos?.length ?? 0) >= 5))
-      return;
+    if (pending.current || busy || !editable || (!selection && full)) return;
     const revision = generation.current;
     pending.current = true;
     setWorking(true);
+    setDeleting(null);
     setError("");
     try {
       let next = selection;
@@ -106,23 +111,39 @@ export default function LostItemPhotos({ item, editable, busy, onUpload, onDelet
     }
   };
   return (
-    <View style={{ gap: 12 }}>
-      <Text accessibilityRole="header" style={styles.label}>
-        {editable ? `사진 ${item.photos?.length ?? 0}/5` : "첨부 사진"}
+    <View style={{ gap: 10 }}>
+      <Text accessibilityRole="header" style={styles.photoHeading}>
+        {editable ? `사진 ${photos.length}/${MAX_PHOTOS}` : "첨부 사진"}
       </Text>
-      {(item.photos ?? []).map((photo, index) => (
-        <View key={photo.id} style={{ gap: 8 }}>
-          <LostPhoto itemId={item.id} photo={photo} index={index} />
-          {editable ? (
-            <PrimaryButton
-              title={`사진 ${index + 1} 삭제`}
-              disabled={busy || working}
-              onPress={() => setDeleting(photo.id)}
-            />
-          ) : null}
-        </View>
-      ))}
-      {deleting ? (
+      <View style={photoTileStyles.grid}>
+        {photos.map((photo, index) => (
+          <View key={photo.id} style={photoTileStyles.cell}>
+            <LostPhoto itemId={item.id} photo={photo} index={index} />
+            {editable ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`사진 ${index + 1} 삭제`}
+                accessibilityState={{ disabled: busy || working }}
+                disabled={busy || working}
+                hitSlop={9}
+                onPress={() => setDeleting(photo.id)}
+                style={photoTileStyles.remove}
+              >
+                <Ionicons name="close" size={14} color="#FFFFFF" accessible={false} />
+              </Pressable>
+            ) : null}
+          </View>
+        ))}
+        {editable && !full && !selection ? (
+          <AddPhotoTile busy={busy || working} onPress={upload} style={styles.photoAdd} />
+        ) : null}
+      </View>
+      {editable ? (
+        <Text style={styles.note}>
+          JPEG·PNG, 5MiB·2천만 화소 이하. 사진의 위치 정보는 서버에서 제거합니다.
+        </Text>
+      ) : null}
+      {deleting && photos.some(photo => photo.id === deleting) ? (
         <View style={{ gap: 8 }}>
           <Text style={styles.text}>첨부 사진을 삭제할까요?</Text>
           <PrimaryButton
@@ -139,18 +160,9 @@ export default function LostItemPhotos({ item, editable, busy, onUpload, onDelet
           />
         </View>
       ) : null}
-      {editable ? (
+      {editable && selection ? (
         <>
-          <Text style={styles.note}>
-            JPEG·PNG, 최대 5MiB·2천만 화소. 사진의 위치 정보는 서버에서 제거합니다.
-          </Text>
-          <PrimaryButton
-            title={selection ? "같은 사진 첨부 재시도" : "사진 선택 및 첨부"}
-            loading={working}
-            disabled={busy || (!selection && (item.photos?.length ?? 0) >= 5)}
-            onPress={upload}
-          />
-          {selection?.restored ? (
+          {selection.restored ? (
             <View>
               <Text style={styles.note}>
                 Android에서 복구한 사진입니다. 확인 후 첨부하거나 선택을 취소해주세요.
@@ -162,11 +174,20 @@ export default function LostItemPhotos({ item, editable, busy, onUpload, onDelet
               />
             </View>
           ) : null}
-          {selection && !working ? (
+          <PrimaryButton
+            title="같은 사진 첨부 재시도"
+            loading={working}
+            disabled={busy}
+            onPress={upload}
+          />
+          {!working ? (
             <PrimaryButton
               title="사진 선택 취소"
               disabled={busy}
-              onPress={() => setSelection(null)}
+              onPress={() => {
+                setSelection(null);
+                setError("");
+              }}
             />
           ) : null}
         </>

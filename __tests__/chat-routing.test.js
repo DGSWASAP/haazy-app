@@ -106,6 +106,7 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
       },
       "react-native": {
         AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
+        Platform: { OS: "ios" },
       },
       "../../providers/CurrentUserProvider": {
         useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
