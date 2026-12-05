@@ -16,9 +16,8 @@ const hosts = Object.fromEntries(
 );
 async function detail(currentUserId, check, getCount = async () => ({ count: 3 }), post = {}, api) {
   const load = createLoader({
-    "react-native": hosts,
+    "react-native": { ...hosts, StyleSheet: { create: styles => styles } },
     "./CommunityUI": { Avatar: "Avatar", Action: "Action", Icon: "Icon", styles: {} },
-    "./detailStyles": { __esModule: true, default: {} },
     "expo-image": { Image: "Image" },
     "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
     "../../services/api/community/communityApi": {
@@ -35,16 +34,21 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
       ...api,
     },
   });
+  const PostDetail = load("src/components/community/PostDetail.js").default;
+  function Detail() {
+    const [liked, setLiked] = React.useState(Boolean(post.liked));
+    return React.createElement(PostDetail, {
+      post: { id: 10, ...post },
+      token: "token",
+      currentUserId,
+      liked,
+      onLikeChange: setLiked,
+    });
+  }
   let tree;
   try {
     await act(async () => {
-      tree = create(
-        React.createElement(load("src/components/community/PostDetail.js").default, {
-          post: { id: 10, ...post },
-          token: "token",
-          currentUserId,
-        })
-      );
+      tree = create(React.createElement(Detail));
     });
     await check(tree.root);
   } finally {
@@ -389,6 +393,73 @@ test("like_count_is_unknown_while_loading_and_zero_only_after_server_confirmatio
     () => response
   );
 });
+
+test("the same heart submits and cancels a like even if the count refresh fails", async () => {
+  const likePost = jest.fn(async () => {});
+  const unlikePost = jest.fn(async () => {});
+  const getCount = jest
+    .fn()
+    .mockResolvedValueOnce({ count: 3 })
+    .mockRejectedValueOnce(new Error("좋아요 수 조회 실패"))
+    .mockResolvedValueOnce({ count: 3 });
+  await detail(
+    1,
+    async root => {
+      const add = root.findByProps({ label: "좋아요 추가" });
+      expect(add.findByType("Icon").props.name).toBe("heart-outline");
+      expect(root.findAllByProps({ label: "좋아요 취소" })).toHaveLength(0);
+      await act(async () => add.props.onPress());
+      const cancel = root.findByProps({ label: "좋아요 취소" });
+      expect(cancel.props.selected).toBe(true);
+      expect(cancel.findByType("Icon").props).toMatchObject({ name: "heart", color: "#D32F2F" });
+      await act(async () => cancel.props.onPress());
+      expect(root.findByProps({ label: "좋아요 추가" }).props.selected).toBe(false);
+      expect(likePost).toHaveBeenCalledWith(10, "token");
+      expect(unlikePost).toHaveBeenCalledWith(10, "token");
+    },
+    getCount,
+    {},
+    { likePost, unlikePost }
+  );
+});
+
+test("like conflicts and missing like records reconcile the heart with the server", async () => {
+  const likePost = jest.fn().mockRejectedValue(Object.assign(new Error(), { status: 409 }));
+  const unlikePost = jest.fn().mockRejectedValue(Object.assign(new Error(), { status: 404 }));
+  await detail(
+    1,
+    async root => {
+      await act(async () => root.findByProps({ label: "좋아요 추가" }).props.onPress());
+      expect(root.findByProps({ label: "좋아요 취소" }).props.selected).toBe(true);
+      await act(async () => root.findByProps({ label: "좋아요 취소" }).props.onPress());
+      expect(root.findByProps({ label: "좋아요 추가" }).props.selected).toBe(false);
+      expect(root.findAllByProps({ accessibilityRole: "alert" })).toHaveLength(0);
+    },
+    undefined,
+    {},
+    { likePost, unlikePost }
+  );
+});
+
+test("reopening a post keeps the last server-confirmed like for this account", () =>
+  feed(1, async root => {
+    const post = () => root.findByType("PostDetail").props;
+    expect(post().liked).toBe(false);
+    await act(async () => post().onLikeChange(true));
+    await act(async () => root.findByProps({ label: "게시글 목록으로 돌아가기" }).props.onPress());
+    await act(async () => root.findByType("HomeFeed").props.onOpen("10"));
+    expect(post().liked).toBe(true);
+  }));
+
+test("the bottom composer reserves its measured height outside the scrolling comments", () =>
+  detail(1, async root => {
+    const scroll = root.findByType("ScrollView");
+    expect(scroll.findAllByProps({ accessibilityLabel: "댓글 내용" })).toHaveLength(0);
+    const footer = root.findByProps({ accessibilityLabel: "댓글 내용" }).parent.parent.parent;
+    expect(footer.props.style).toMatchObject({ position: "absolute", bottom: 0 });
+    await act(async () => footer.props.onLayout({ nativeEvent: { layout: { height: 120 } } }));
+    expect(scroll.parent.props.style).toContainEqual({ paddingBottom: 120 });
+  }));
 
 test("community loads ten posts, retries and appends the next page only once", async () => {
   const first = Array.from({ length: 10 }, (_, index) => ({ id: String(20 - index) }));

@@ -16,12 +16,21 @@ import {
   updateComment,
 } from "../../services/api/community/communityApi";
 import { Action, Icon } from "./CommunityUI";
-export default function PostDetail({ post, token, currentUserId, onProfile, onReport }) {
+export default function PostDetail({
+  post,
+  token,
+  currentUserId,
+  liked,
+  onLikeChange,
+  onProfile,
+  onReport,
+}) {
   const isAuthor = item =>
     Number.isSafeInteger(currentUserId) && currentUserId > 0 && item?.authorId === currentUserId;
   const [comments, setComments] = useState([]);
   const [replies, setReplies] = useState({});
   const [count, setCount] = useState(null);
+  const [footerHeight, setFooterHeight] = useState(0);
   const [content, setContent] = useState("");
   const [openCommentId, setOpenCommentId] = useState(null);
   const [replyDrafts, setReplyDrafts] = useState({});
@@ -76,6 +85,19 @@ export default function PostDetail({ post, token, currentUserId, onProfile, onRe
   async function refreshReplies(commentId) {
     const items = await listReplies(post.id, commentId, token);
     setReplies(current => ({ ...current, [commentId]: items }));
+  }
+  function toggleLike() {
+    return run(async () => {
+      const mutateLike = liked ? unlikePost : likePost;
+      try {
+        await mutateLike(post.id, token);
+      } catch (error) {
+        if (error.status !== (liked ? 404 : 409)) throw error;
+      }
+      onLikeChange(!liked);
+      setCount(null);
+      setCount((await getLikeCount(post.id, token)).count);
+    });
   }
   function publish(parent, edit, draft) {
     if (!draft.trim() || draft.length > 1000) return;
@@ -319,92 +341,87 @@ export default function PostDetail({ post, token, currentUserId, onProfile, onRe
     );
   }
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={detailStyles.content}>
-      <View style={detailStyles.author}>
-        {Number.isSafeInteger(post.authorId) && post.authorId > 0 && onProfile ? (
-          <Action label="게시글 작성자 프로필" onPress={() => onProfile(post.authorId)}>
+    <View style={[detailStyles.detail, { paddingBottom: footerHeight }]}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={detailStyles.content}>
+        <View style={detailStyles.author}>
+          {Number.isSafeInteger(post.authorId) && post.authorId > 0 && onProfile ? (
+            <Action label="게시글 작성자 프로필" onPress={() => onProfile(post.authorId)}>
+              <ProfileAvatar size={40} />
+            </Action>
+          ) : (
             <ProfileAvatar size={40} />
-          </Action>
-        ) : (
-          <ProfileAvatar size={40} />
+          )}
+          <View style={{ flex: 1 }}>
+            <Text style={detailStyles.name}>{post.name}</Text>
+            <Text style={detailStyles.date}>{post.time}</Text>
+          </View>
+        </View>
+        {!!post.imageUrls?.length && (
+          <View style={detailStyles.photos}>
+            {post.imageUrls.map((uri, index) => (
+              <PostPhoto key={`${uri}-${index}`} uri={uri} index={index} />
+            ))}
+          </View>
         )}
-        <View style={{ flex: 1 }}>
-          <Text style={detailStyles.name}>{post.name}</Text>
-          <Text style={detailStyles.date}>{post.time}</Text>
+        <View style={detailStyles.article}>
+          <View style={detailStyles.stats}>
+            <Action
+              label={liked ? "좋아요 취소" : "좋아요 추가"}
+              disabled={busy}
+              selected={liked}
+              onPress={toggleLike}
+              style={detailStyles.stat}
+            >
+              <Icon
+                name={liked ? "heart" : "heart-outline"}
+                size={23}
+                color={liked ? "#D32F2F" : "#202020"}
+              />
+            </Action>
+            <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
+              좋아요 {count ?? "—"}
+            </Text>
+            <Action
+              label="댓글 작성으로 이동"
+              disabled={busy}
+              onPress={() => {
+                setMenu(null);
+                setOpenCommentId(null);
+                if (editing?.parent === null) setEditing(null);
+                input.current?.focus();
+              }}
+            >
+              <Icon name="chatbubble-outline" size={21} color="#202020" />
+            </Action>
+          </View>
+          {!!post.title && (
+            <Text accessibilityRole="header" style={detailStyles.title}>
+              {post.title}
+            </Text>
+          )}
+          <Text style={detailStyles.body}>{post.body}</Text>
         </View>
-      </View>
-      {!!post.imageUrls?.length && (
-        <View style={detailStyles.photos}>
-          {post.imageUrls.map((uri, index) => (
-            <PostPhoto key={`${uri}-${index}`} uri={uri} index={index} />
-          ))}
+        <View accessibilityLabel="댓글" style={detailStyles.comments}>
+          {loaded?.postId !== post.id || loaded?.token !== token ? (
+            <ActivityIndicator accessibilityLabel="댓글 불러오는 중" color="#737373" />
+          ) : comments.length === 0 && !error ? (
+            <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>
+          ) : null}
+          {comments.filter(item => item.parentId == null).map(item => row(item, null))}
         </View>
-      )}
-      <View style={detailStyles.article}>
-        <View style={detailStyles.stats}>
-          <Action
-            label="좋아요 추가"
-            disabled={busy}
-            onPress={() =>
-              run(async () => {
-                await likePost(post.id, token);
-                setCount((await getLikeCount(post.id, token)).count);
-              })
-            }
-            style={detailStyles.stat}
-          >
-            <Icon name="heart-outline" size={23} color="#202020" />
-          </Action>
-          <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
-            좋아요 {count ?? "—"}
+      </ScrollView>
+      <View
+        style={detailStyles.footer}
+        onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}
+      >
+        {composer()}
+        {error ? (
+          <Text accessibilityRole="alert" style={detailStyles.error}>
+            {error}
           </Text>
-          <Action
-            label="댓글 작성으로 이동"
-            disabled={busy}
-            onPress={() => {
-              setMenu(null);
-              setOpenCommentId(null);
-              if (editing?.parent === null) setEditing(null);
-              input.current?.focus();
-            }}
-          >
-            <Icon name="chatbubble-outline" size={21} color="#202020" />
-          </Action>
-          <Action
-            label="좋아요 취소"
-            disabled={busy}
-            onPress={() =>
-              run(async () => {
-                await unlikePost(post.id, token);
-                setCount((await getLikeCount(post.id, token)).count);
-              })
-            }
-          >
-            <Text style={detailStyles.meta}>좋아요 취소</Text>
-          </Action>
-        </View>
-        {!!post.title && (
-          <Text accessibilityRole="header" style={detailStyles.title}>
-            {post.title}
-          </Text>
-        )}
-        <Text style={detailStyles.body}>{post.body}</Text>
-      </View>
-      <View accessibilityLabel="댓글" style={detailStyles.comments}>
-        {loaded?.postId !== post.id || loaded?.token !== token ? (
-          <ActivityIndicator accessibilityLabel="댓글 불러오는 중" color="#737373" />
-        ) : comments.length === 0 && !error ? (
-          <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>
         ) : null}
-        {comments.filter(item => item.parentId == null).map(item => row(item, null))}
       </View>
-      {composer()}
-      {error ? (
-        <Text accessibilityRole="alert" style={detailStyles.error}>
-          {error}
-        </Text>
-      ) : null}
-    </ScrollView>
+    </View>
   );
 }
 

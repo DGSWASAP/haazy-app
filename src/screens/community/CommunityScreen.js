@@ -52,6 +52,7 @@ function CommunityContent({ profile }) {
   const [searchQuery, setSearchQuery] = useState(null);
   const [screen, setScreen] = useState("feed");
   const [selected, setSelected] = useState(null);
+  const [likedPosts, setLikedPosts] = useState(() => new Set());
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -449,6 +450,15 @@ function CommunityContent({ profile }) {
               post={selected}
               token={token}
               currentUserId={profile?.id}
+              liked={likedPosts.has(selected.id)}
+              onLikeChange={liked =>
+                setLikedPosts(current => {
+                  const next = new Set(current);
+                  if (liked) next.add(selected.id);
+                  else next.delete(selected.id);
+                  return next;
+                })
+              }
               onReport={(targetType, targetId) =>
                 router.push({
                   pathname: ROUTES.REPORT,

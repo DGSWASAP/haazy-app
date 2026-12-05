@@ -1,23 +1,22 @@
 import { StyleSheet } from "react-native";
 
 export default StyleSheet.create({
+  detail: { flex: 1, position: "relative", backgroundColor: "#F2F2F2" },
   content: {
     flexGrow: 1,
     paddingHorizontal: 28,
     paddingTop: 8,
     paddingBottom: 36,
-    backgroundColor: "#F2F2F2",
   },
   author: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     marginHorizontal: 20,
-    marginBottom: 40,
   },
   name: { color: "#171717", fontSize: 16, fontWeight: "700" },
   date: { color: "#737373", fontSize: 12, marginTop: 3 },
-  photos: { marginHorizontal: 24, gap: 24 },
+  photos: { marginHorizontal: 24, marginVertical: 20, gap: 24 },
   photoCard: {
     backgroundColor: "#FFFDF9",
     borderRadius: 32,
@@ -33,7 +32,7 @@ export default StyleSheet.create({
   stats: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 28,
+    marginTop: 8,
     marginBottom: 12,
     gap: 4,
     flexWrap: "wrap",
@@ -80,7 +79,17 @@ export default StyleSheet.create({
   },
   commentConfirmation: { alignItems: "flex-end", paddingHorizontal: 16 },
   deleteAction: { color: "#A12E2E", fontSize: 12 },
-  composer: { marginTop: 28, gap: 8 },
+  footer: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 28,
+    paddingTop: 8,
+    paddingBottom: 12,
+    backgroundColor: "#F2F2F2",
+  },
+  composer: { gap: 8 },
   replyComposer: { marginTop: 12, marginLeft: 32, gap: 8 },
   composerRow: {
     flexDirection: "row",
