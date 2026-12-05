@@ -2,7 +2,9 @@ import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
+import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import {
+  OperationAddButton,
   OperationField,
   OperationsPage,
   operationStyles as styles,
@@ -101,7 +103,20 @@ function InquiryContent() {
   };
 
   return (
-    <OperationsPage title="문의하기·내 문의">
+    <OperationsPage
+      title="문의하기·내 문의"
+      rightAction={
+        !composing && selected == null ? (
+          <OperationAddButton
+            label="새 문의 작성"
+            onPress={() => {
+              setComposing(true);
+              setError("");
+            }}
+          />
+        ) : null
+      }
+    >
       {composing ? (
         <>
           <OperationField
@@ -130,21 +145,14 @@ function InquiryContent() {
             disabled={saving}
             onPress={() => {
               setComposing(false);
-              setError("");
+              if (data) setError("");
+              else load();
             }}
           />
         </>
       ) : (
         <>
-          {selected == null ? (
-            <PrimaryButton
-              title="새 문의 작성"
-              onPress={() => {
-                setComposing(true);
-                setError("");
-              }}
-            />
-          ) : (
+          {selected != null ? (
             <PrimaryButton
               title="문의 목록"
               onPress={() => {
@@ -152,7 +160,7 @@ function InquiryContent() {
                 setSelected(null);
               }}
             />
-          )}
+          ) : null}
           {!data && !error ? <ActivityIndicator accessibilityLabel="문의 불러오는 중" /> : null}
           {data && selected != null ? (
             <View style={styles.card}>
@@ -166,7 +174,9 @@ function InquiryContent() {
             </View>
           ) : data ? (
             <>
-              {!data.content.length ? <Text>접수한 문의가 없습니다.</Text> : null}
+              {!data.content.length ? (
+                <Text style={styles.text}>접수한 문의가 없습니다.</Text>
+              ) : null}
               {data.content.map(item => (
                 <Pressable
                   key={item.id}
@@ -179,28 +189,24 @@ function InquiryContent() {
                   style={styles.card}
                 >
                   <Text style={styles.label}>{item.title}</Text>
-                  <Text>{INQUIRY_LABELS[item.status]}</Text>
+                  <Text style={styles.muted}>{INQUIRY_LABELS[item.status]}</Text>
                 </Pressable>
               ))}
-              <View style={styles.row}>
-                <PrimaryButton
-                  title="이전 페이지"
-                  disabled={page === 0}
-                  onPress={() => setPage(page - 1)}
-                />
-                <Text>{page + 1} 페이지</Text>
-                <PrimaryButton
-                  title="다음 페이지"
-                  disabled={page + 1 >= data.totalPages}
-                  onPress={() => setPage(page + 1)}
-                />
-              </View>
+              <OperationPagination
+                page={page}
+                hasNext={page + 1 < data.totalPages}
+                onPage={setPage}
+              />
             </>
           ) : null}
         </>
       )}
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
-      {!composing ? <PrimaryButton title="새로고침" onPress={load} /> : null}
+      {error ? (
+        <>
+          <Text accessibilityRole="alert">{error}</Text>
+          {!composing ? <PrimaryButton title="다시 불러오기" onPress={load} /> : null}
+        </>
+      ) : null}
     </OperationsPage>
   );
 }
