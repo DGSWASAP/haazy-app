@@ -1,3 +1,4 @@
+import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { getErrandStatusLabel } from "@constants/errands";
@@ -306,6 +307,8 @@ function ApplyAction({ errandId, onChanged }) {
 }
 
 function WorkflowActions({ errandId, onChanged }) {
+  const { profile } = useCurrentUser();
+  const [reviewDraft, setReviewDraft] = useState("");
   const [workflow, setWorkflow] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [input, setInput] = useState(null); // { kind: "cancel" | "disagree" | "review", text }
@@ -324,6 +327,12 @@ function WorkflowActions({ errandId, onChanged }) {
   const after = useCallback(
     async result => {
       setInput(null);
+      if (result?.reviewWorkflow) {
+        setWorkflow(result.reviewWorkflow);
+        setReviewDraft(result.unrecordedReason);
+        // 상세 재조회가 컴포넌트를 다시 마운트해도 미제출 초안을 잃지 않도록 유지한다.
+        if (result.unrecordedReason) return;
+      }
       if (result?.workflowStatus) setWorkflow(result);
       await onChanged?.();
     },
@@ -391,6 +400,7 @@ function WorkflowActions({ errandId, onChanged }) {
           errandId={errandId}
           actionId={currentAction.id}
           canSubmit={permissions.canSubmitOpinion}
+          initialDraft={reviewDraft}
         />
       ) : null}
       {pendingAction ? (
@@ -443,14 +453,22 @@ function WorkflowActions({ errandId, onChanged }) {
                       requestErrandCancellation(errandId, { requestId, reason: submitText }, token)
                     )
                   : input.kind === "review"
-                    ? run("review", (_, token) =>
-                        requestErrandReview(
+                    ? run("review", async (_, token) => {
+                        const result = await requestErrandReview(
                           errandId,
                           reviewAction.id,
                           { reason: submitText },
                           token
-                        )
-                      )
+                        );
+                        const recorded =
+                          profile?.id != null &&
+                          String(result.currentAction.reviewRequestedBy) === String(profile.id) &&
+                          result.currentAction.reviewReason === submitText;
+                        return {
+                          reviewWorkflow: result,
+                          unrecordedReason: recorded ? "" : input.text,
+                        };
+                      })
                     : run("respond", (_, token) =>
                         respondToErrandAction(
                           errandId,
@@ -531,10 +549,11 @@ function WorkflowActions({ errandId, onChanged }) {
 }
 
 /** 운영자 검토 중 당사자 의견. 의견은 정산을 바꾸지 않고 운영자 판단 자료로만 쓰인다. */
-function ReviewOpinions({ errandId, actionId, canSubmit }) {
+function ReviewOpinions({ errandId, actionId, canSubmit, initialDraft = "" }) {
   const [opinions, setOpinions] = useState(null);
   const [loadError, setLoadError] = useState("");
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
+  const [unsubmittedReason, setUnsubmittedReason] = useState(Boolean(initialDraft));
   const load = useCallback(
     signal =>
       getAccessToken()
@@ -554,6 +573,7 @@ function ReviewOpinions({ errandId, actionId, canSubmit }) {
   );
   const after = useCallback(async () => {
     setDraft("");
+    setUnsubmittedReason(false);
     setLoadError("");
     await load();
   }, [load]);
@@ -569,6 +589,12 @@ function ReviewOpinions({ errandId, actionId, canSubmit }) {
   return (
     <View style={styles.opinions}>
       <Text style={styles.muted}>검토가 끝날 때까지 포인트는 보관돼요.</Text>
+      {unsubmittedReason ? (
+        <Text accessibilityRole="alert" style={styles.muted}>
+          이미 검토 중인 사건입니다. 작성한 사유는 아직 전달되지 않았습니다. 아래 초안을 검토
+          의견으로 보내주세요.
+        </Text>
+      ) : null}
       {loadError ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {loadError}
@@ -587,10 +613,11 @@ function ReviewOpinions({ errandId, actionId, canSubmit }) {
           {error}
         </Text>
       ) : null}
-      {canSubmit ? (
+      {canSubmit || draft ? (
         <>
           <TextInput
             accessibilityLabel="검토 의견"
+            editable={canSubmit && !busy}
             placeholder="운영자에게 전할 의견을 적어주세요"
             value={draft}
             maxLength={2000}
@@ -604,7 +631,7 @@ function ReviewOpinions({ errandId, actionId, canSubmit }) {
           <MainButton
             label={busy ? "보내는 중…" : "의견 보내기"}
             accessibilityLabel="검토 의견 보내기"
-            disabled={Boolean(busy) || !content}
+            disabled={Boolean(busy) || !canSubmit || !content}
             onPress={() =>
               run("opinion", (requestId, token) =>
                 submitErrandActionOpinion(errandId, actionId, { requestId, content }, token)
