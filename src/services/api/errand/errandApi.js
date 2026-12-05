@@ -318,6 +318,26 @@ function normalizeOpinion(opinion) {
     throw new Error("검토 의견 정보가 올바르지 않습니다.");
   return { ...opinion, id: String(opinion.id) };
 }
+export async function requestErrandReview(errandId, actionId, { reason }, token) {
+  const id = pathId(errandId);
+  const action = pathId(actionId);
+  const body = { reason: text(reason, { max: 1000, required: true, label: "검토 요청 사유" }) };
+  const workflow = normalizeWorkflow(
+    await request(`/api/errands/${id}/actions/${action}/review`, token, {
+      method: "POST",
+      body,
+      json: integerJson,
+    })
+  );
+  if (
+    workflow.errandId !== id ||
+    String(workflow.currentAction?.id) !== action ||
+    workflow.workflowStatus !== "UNDER_REVIEW"
+  )
+    throw new Error("검토 요청 결과를 확인하지 못했습니다. 최신 상태를 다시 조회해주세요.");
+  return workflow;
+}
+
 export async function listErrandActionOpinions(
   errandId,
   actionId,
