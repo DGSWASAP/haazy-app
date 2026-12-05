@@ -71,6 +71,10 @@ export default function MyPoint() {
   const [search, setSearchResult] = useState(null);
   const query = emailSearch.trim();
   const searchResult = search?.query === query ? search : null;
+  const normalizedQuery = query.toLowerCase();
+  const matchingUsers = search?.users?.filter(user =>
+    user.email.toLowerCase().includes(normalizedQuery)
+  );
 
   useEffect(() => {
     if (!actionModalVisible || !isAdmin || recipient || query.length < 2) return;
@@ -505,7 +509,7 @@ export default function MyPoint() {
                   keyboardType="email-address"
                   maxLength={254}
                   onChangeText={value => {
-                    if (value.trim() !== query || recipient) setSearchResult(null);
+                    if (value.trim().length < 2) setSearchResult(null);
                     setRecipient(null);
                     setEmailSearch(value);
                   }}
@@ -518,9 +522,9 @@ export default function MyPoint() {
                   <Text style={styles.recipientStatus}>선택한 회원 · {recipient.name}</Text>
                 ) : null}
                 {!recipient && query.length >= 2 ? (
-                  searchResult?.users?.length ? (
+                  matchingUsers?.length ? (
                     <ScrollView style={styles.recipientResults} keyboardShouldPersistTaps="handled">
-                      {searchResult.users.map(user => (
+                      {matchingUsers.map(user => (
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={`${user.name}, ${user.email}`}

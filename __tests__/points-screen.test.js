@@ -170,6 +170,58 @@ test.each(["ios", "web"])("admin selects and retries the same real charge on %s"
   );
 });
 
+test("admin suggestions filter immediately and refresh with the latest search results", async () => {
+  const student = { id: 8, email: "student@example.com", name: "학생" };
+  const staff = { id: 9, email: "staff@example.com", name: "교직원" };
+  const anotherStudent = { id: 10, email: "student2@example.com", name: "다른 학생" };
+  const latest = deferred();
+  const searchUsers = jest
+    .fn()
+    .mockResolvedValueOnce([student, staff])
+    .mockReturnValue(latest.promise);
+
+  jest.useFakeTimers();
+  try {
+    await screen(
+      async ({ root }) => {
+        const control = label => root().findByProps({ accessibilityLabel: label }).props;
+        const typeEmail = value =>
+          act(async () => control("충전 대상 이메일 검색").onChangeText(value));
+        const options = () =>
+          root()
+            .findAllByType("ScrollView")
+            .flatMap(list =>
+              list.findAllByType("Pressable").map(option => option.props.accessibilityLabel)
+            );
+        await act(async () => control("포인트 충전하기").onPress());
+        await typeEmail("S");
+        await act(async () => jest.advanceTimersByTimeAsync(250));
+        expect(searchUsers).not.toHaveBeenCalled();
+        await typeEmail("St");
+        await act(async () => jest.advanceTimersByTimeAsync(250));
+        expect(options()).toEqual(["학생, student@example.com", "교직원, staff@example.com"]);
+
+        await typeEmail("  sTu ");
+        expect(options()).toEqual(["학생, student@example.com"]);
+        expect(searchUsers).toHaveBeenCalledTimes(1);
+        await act(async () => jest.advanceTimersByTimeAsync(250));
+        expect(searchUsers).toHaveBeenLastCalledWith("sTu", "admin-token", expect.anything());
+        await act(async () => latest.resolve([student, anotherStudent]));
+        expect(options()).toEqual(["학생, student@example.com", "다른 학생, student2@example.com"]);
+
+        await act(async () => control("다른 학생, student2@example.com").onPress());
+        expect(control("충전 대상 이메일 검색").value).toBe("student2@example.com");
+        expect(control("포인트 금액 확인").disabled).toBe(false);
+        expect(options()).toEqual([]);
+      },
+      undefined,
+      { searchUsers }
+    );
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test("page_two_appends_once_and_deduplicates_repeated_server_rows", () =>
   screen(async ({ requests, root, list }) => {
     await act(async () => requests[0].resolve({ content: [tx(1)], number: 0, totalPages: 2 }));
