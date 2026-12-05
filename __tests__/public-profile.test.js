@@ -22,13 +22,16 @@ async function mount(fetch) {
   const params = { userId: "7" };
   const router = { push: jest.fn() };
   const getPublicProfile = jest.fn(fetch || (async (id, { page }) => fixture(id, page)));
+  const openDirectChat = jest.fn(async () => ({ id: "21" }));
+  const provider = { useCurrentUser: () => ({ profile: { id: 1 }, identityRevision: 1 }) };
   const load = createLoader({
     "react-native": {
       ...Object.fromEntries(
-        ["ActivityIndicator", "Pressable", "ScrollView", "Text", "View"].map(x => [x, x])
+        ["ActivityIndicator", "Pressable", "ScrollView", "Text", "View", "Modal"].map(x => [x, x])
       ),
       StyleSheet: { create: x => x },
     },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "expo-router": {
       useRouter: () => router,
@@ -38,9 +41,14 @@ async function mount(fetch) {
     "../../src/components/SessionGate": { __esModule: true, default: ({ children }) => children },
     "../../src/components/mypage/SubPageHeader": { __esModule: true, default: "Header" },
     "../../src/components/mypage/ProfileAvatar": { __esModule: true, default: "Avatar" },
-    "../../src/components/community/MemberActions": { __esModule: true, default: "MemberActions" },
-    "../../src/components/chat/OpenChatButton": { __esModule: true, default: "OpenChatButton" },
-    "../../src/providers/CurrentUserProvider": { useCurrentUser: () => ({ profile: { id: 1 } }) },
+    "../../src/providers/CurrentUserProvider": provider,
+    "../../providers/CurrentUserProvider": provider,
+    "../providers/CurrentUserProvider": provider,
+    "../services/session": {
+      getSession: async () => ({ accessToken: "token", identityRevision: 1 }),
+    },
+    "../../services/api/chat/chatApi": { openDirectChat },
+    "../../services/api/settings/safetyApi": { blockUser: jest.fn() },
     "../../src/services/api/mypageApi": { getPublicProfile },
     "../../src/services/session": { getAccessToken: async () => "token" },
   });
@@ -52,6 +60,7 @@ async function mount(fetch) {
   return {
     tree,
     router,
+    openDirectChat,
     getPublicProfile,
     change: async userId => {
       params.userId = userId;
@@ -80,6 +89,44 @@ test("public profile pagination and errand navigation", async () => {
     expect(h.getPublicProfile.mock.calls.at(-1)[1]).toEqual({ page: 1 });
     expect(shows(h, "모집 중인 심부름이 없습니다.")).toBe(true);
     expect(button(h, "다음 페이지").props.disabled).toBe(true);
+  } finally {
+    await h.close();
+  }
+});
+
+test("profile identity opens a direct chat and the separate kebab menu routes reports", async () => {
+  const h = await mount();
+  const action = accessibilityLabel => h.tree.root.findByProps({ accessibilityLabel });
+  try {
+    const identity = action("대화하기");
+    expect(identity.findByType("Avatar")).toBeDefined();
+    expect(identity.findAllByType("Text").some(n => n.props.children === "회원7")).toBe(true);
+    expect(shows(h, "대화하기")).toBe(false);
+    expect(shows(h, "사용자 신고")).toBe(false);
+    await act(async () => {
+      identity.props.onPress();
+      identity.props.onPress();
+    });
+    expect(h.openDirectChat).toHaveBeenCalledTimes(1);
+    expect(h.openDirectChat.mock.calls[0].slice(0, 2)).toEqual([7, "token"]);
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/chat",
+      params: { conversationId: "21" },
+    });
+    await act(async () => action("사용자 메뉴").props.onPress());
+    expect(shows(h, "사용자 신고")).toBe(true);
+    expect(shows(h, "사용자 차단")).toBe(true);
+    await act(async () => action("사용자 신고").props.onPress());
+    expect(h.router.push).toHaveBeenLastCalledWith({
+      pathname: "/features/mypage/report",
+      params: { targetType: "USER", targetId: "7" },
+    });
+    expect(shows(h, "사용자 신고")).toBe(false);
+    expect(h.openDirectChat).toHaveBeenCalledTimes(1);
+    await h.change("1");
+    expect(shows(h, "회원1")).toBe(true);
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "대화하기" })).toHaveLength(0);
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "사용자 메뉴" })).toHaveLength(0);
   } finally {
     await h.close();
   }
