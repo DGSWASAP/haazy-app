@@ -1,15 +1,14 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import {
+  OperationAddButton,
   OperationField,
   OperationsPage,
   operationStyles as styles,
 } from "../../../src/components/mypage/OperationsUI";
-import { SEMANTIC } from "../../../src/constants/theme/color";
 import useAccountScope from "../../../src/hooks/useAccountScope";
 import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
 import {
@@ -122,14 +121,7 @@ function NoticeContent({ id, page, onPage, onSelect, canManage }) {
       title="공지사항"
       rightAction={
         canManage && !id ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="공지 작성"
-            onPress={() => setEditing(true)}
-            style={noticeStyles.iconButton}
-          >
-            <Ionicons name="add" size={28} color={SEMANTIC.textPrimary} accessible={false} />
-          </Pressable>
+          <OperationAddButton label="공지 작성" onPress={() => setEditing(true)} />
         ) : null
       }
     >
@@ -275,7 +267,3 @@ function NoticeEditor({ noticeId, initialNotice, onClose, onSaved }) {
     </>
   );
 }
-
-const noticeStyles = StyleSheet.create({
-  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-});
