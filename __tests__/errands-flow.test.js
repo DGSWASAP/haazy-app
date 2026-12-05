@@ -1380,7 +1380,13 @@ test.each(["COMPLETION", "CANCELLATION"])(
       await act(async () => {
         serverWorkflow = workflowOf({
           workflowStatus: "UNDER_REVIEW",
-          currentAction: { id: 5, kind, status: "UNDER_REVIEW" },
+          currentAction: {
+            id: 5,
+            kind,
+            status: "ESCALATED",
+            reviewRequestedBy: 1,
+            reviewReason: "확인이 필요해요",
+          },
         });
         flight.resolve(serverWorkflow);
         await sending;
@@ -1408,6 +1414,81 @@ test.each(["IN_PROGRESS", "UNDER_REVIEW", "COMPLETED", "CANCELLED"])(
       expect(h.tree.root.findAllByProps({ accessibilityLabel: "운영자 검토 요청" })).toHaveLength(
         0
       );
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
+test.each([
+  { reviewRequestedBy: 2, reviewReason: "상대 사유" },
+  { reviewRequestedBy: null, reviewReason: null },
+  { reviewRequestedBy: 1, reviewReason: "이전에 보낸 다른 사유" },
+])(
+  "existing review preserves unrecorded reason and lets it be sent as an opinion (%j)",
+  async receipt => {
+    const flight = deferred();
+    const requestErrandReview = jest.fn(() => flight.promise);
+    const submitErrandActionOpinion = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("의견 전송 실패"))
+      .mockResolvedValueOnce({ id: "9", content: "내 검토 사유" });
+    const getErrand = jest.fn(async () => errand(15, { requesterId: 1, status: "IN_PROGRESS" }));
+    const h = await mount(
+      "app/features/(tabs)/errand-detail.js",
+      {
+        getErrand,
+        getErrandWorkflow: async () =>
+          workflowOf({
+            workflowStatus: "COMPLETION_PENDING",
+            currentAction: { id: 5, kind: "COMPLETION", status: "PENDING" },
+          }),
+        requestErrandReview,
+        listErrandActionOpinions: async () => applicationPage([]),
+        submitErrandActionOpinion,
+      },
+      { id: "15" }
+    );
+    try {
+      await pressLabel(h, "운영자 검토 요청");
+      await act(async () =>
+        h.tree.root
+          .findByProps({ accessibilityLabel: "검토 요청 사유" })
+          .props.onChangeText("내 검토 사유")
+      );
+      let sending;
+      await act(async () => {
+        sending = h.tree.root
+          .findByProps({ accessibilityLabel: "운영자 검토 요청 보내기" })
+          .props.onPress();
+      });
+      await act(async () => {
+        flight.resolve(
+          workflowOf({
+            workflowStatus: "UNDER_REVIEW",
+            currentAction: { id: 5, kind: "COMPLETION", status: "ESCALATED", ...receipt },
+            permissions: { ...workflowOf().permissions, canSubmitOpinion: true },
+          })
+        );
+        await sending;
+      });
+      expect(getErrand).toHaveBeenCalledTimes(1);
+      expect(h.tree.root.findByProps({ accessibilityLabel: "검토 의견" }).props.value).toBe(
+        "내 검토 사유"
+      );
+      expect(submitErrandActionOpinion).not.toHaveBeenCalled();
+      await pressLabel(h, "검토 의견 보내기");
+      expect(h.tree.root.findByProps({ accessibilityLabel: "검토 의견" }).props.value).toBe(
+        "내 검토 사유"
+      );
+      await pressLabel(h, "검토 의견 보내기");
+      expect(submitErrandActionOpinion).toHaveBeenLastCalledWith(
+        "15",
+        5,
+        { requestId: "request-1", content: "내 검토 사유" },
+        "token"
+      );
+      expect(h.tree.root.findByProps({ accessibilityLabel: "검토 의견" }).props.value).toBe("");
     } finally {
       await h.dispose();
     }
