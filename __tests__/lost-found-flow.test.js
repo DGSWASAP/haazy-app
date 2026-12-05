@@ -30,6 +30,7 @@ const categories = [
   { id: 9, name: "지갑" },
   { id: 12, name: "전자기기" },
 ];
+const photoResponse = { bytes: Uint8Array.of(116, 101, 115, 116), type: "image/jpeg", size: 4 };
 
 async function mount(
   file,
@@ -143,7 +144,7 @@ async function mount(
       },
       "../../services/api/lostFound/lostFoundApi": {
         getLostCategories: async () => categories,
-        getLostPhoto: async () => "jpeg-bytes",
+        getLostPhoto: async () => photoResponse,
         ...api,
       },
       "../../providers/CurrentUserProvider": {
@@ -219,7 +220,7 @@ test("lost_board_tab_includes_lost_and_found_items_and_routes_with_only_the_item
 
 test("lost and found cards use the first attachment after the board regains focus", async () => {
   const photo = (itemId, id) => ({ id, url: `/lost/items/${itemId}/photos/${id}` });
-  const getLostPhoto = jest.fn(async () => "jpeg-bytes");
+  const getLostPhoto = jest.fn(async () => photoResponse);
   const listLostItems = jest
     .fn()
     .mockResolvedValueOnce([
@@ -632,7 +633,7 @@ test("a reader can retry and enlarge an attachment with no editing controls", as
   const getLostPhoto = jest
     .fn()
     .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce("jpeg-bytes");
+    .mockResolvedValueOnce(photoResponse);
   const h = await mount(
     "src/screens/lostFound/LostItemDetailScreen.js",
     { getLostItem: async () => lostItem(15, { authorId: 2, photos: [photo] }), getLostPhoto },
