@@ -8,7 +8,6 @@ import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ChatManagementForm from "./ChatManagementForm";
 import { getChatRoom } from "../../services/api/chat/chatApi";
 import ProfileAvatar from "../../components/mypage/ProfileAvatar";
-import MemberActions from "../../components/community/MemberActions";
 import { ROUTES } from "../../routes/routes";
 
 export default function ConversationInfoScreen({ conversationId }) {
@@ -73,7 +72,7 @@ export default function ConversationInfoScreen({ conversationId }) {
             <Text style={styles.initial}>{initial}</Text>
           </View>
           <Text style={styles.name}>{conversationName}</Text>
-          <Text style={styles.note}>참가자의 프로필을 확인하거나 신고·차단할 수 있습니다.</Text>
+          <Text style={styles.note}>참가자를 누르면 프로필을 확인할 수 있습니다.</Text>
         </View>
         <View style={styles.section}>
           {loading ? (
@@ -106,7 +105,6 @@ export default function ConversationInfoScreen({ conversationId }) {
                     <ProfileAvatar avatarId={member.avatarId} size={40} />
                     <Text style={styles.participant}>{member.nickname}</Text>
                   </Pressable>
-                  {member.available === true ? <MemberActions userId={member.id} /> : null}
                 </View>
               ))}
               {room && (room.kind === "GROUP" || room.kind == null) && (

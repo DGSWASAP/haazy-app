@@ -76,11 +76,19 @@ function ProfileContent({ userId }) {
           <>
             <View style={styles.profileCard}>
               <View style={styles.profileHeader}>
-                <ProfileAvatar avatarId={profile.avatarId} />
-                <View style={[styles.profileMeta, { flex: 1 }]}>
-                  <Text style={styles.userName}>{profile.nickname}</Text>
-                  <Text style={styles.userTier}>등급 {profile.tier}</Text>
-                </View>
+                <OpenChatButton
+                  key={profile.id}
+                  kind="DIRECT"
+                  targetId={profile.id}
+                  style={styles.profileHeader}
+                >
+                  <ProfileAvatar avatarId={profile.avatarId} />
+                  <View style={[styles.profileMeta, { flex: 1 }]}>
+                    <Text style={styles.userName}>{profile.nickname}</Text>
+                    <Text style={styles.userTier}>등급 {profile.tier}</Text>
+                  </View>
+                </OpenChatButton>
+                <MemberActions userId={profile.id} />
               </View>
               <Text style={styles.userTier}>
                 {profile.introduction || "등록된 자기소개가 없습니다."}
@@ -98,8 +106,6 @@ function ProfileContent({ userId }) {
                 ))}
               </View>
             </View>
-            <OpenChatButton key={profile.id} kind="DIRECT" targetId={profile.id} />
-            <MemberActions userId={profile.id} />
             <View style={styles.recruitingSection}>
               <Text accessibilityRole="header" style={styles.userName}>
                 모집 중 심부름
