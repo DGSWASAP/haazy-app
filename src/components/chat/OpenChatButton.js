@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useRouter } from "expo-router";
-import { Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { PrimaryButton } from "../PrimaryButton";
 import useAccountScope from "../../hooks/useAccountScope";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
@@ -17,14 +17,21 @@ const openers = {
   LOST_ITEM: openLostItemInquiry,
 };
 
-export default function OpenChatButton({ kind, targetId }) {
+export default function OpenChatButton({
+  kind,
+  targetId,
+  children,
+  style,
+  accessibilityLabel = "대화하기",
+}) {
   const router = useRouter(),
     capture = useAccountScope();
   const { profile } = useCurrentUser();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const pending = useRef(false);
-  if (kind === "DIRECT" && String(profile?.id) === String(targetId)) return null;
+  if (kind === "DIRECT" && String(profile?.id) === String(targetId))
+    return children ? <View style={[{ flex: 1 }, style]}>{children}</View> : null;
   const open = async () => {
     if (pending.current) return;
     pending.current = true;
@@ -49,12 +56,27 @@ export default function OpenChatButton({ kind, targetId }) {
     }
   };
   return (
-    <View style={{ gap: 8 }}>
-      <PrimaryButton
-        title={kind === "DIRECT" ? "대화하기" : "작성자에게 문의하기"}
-        loading={busy}
-        onPress={open}
-      />
+    <View style={[{ gap: 8 }, children && { flex: 1 }]}>
+      {children ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          accessibilityHint="이 회원과의 대화를 엽니다"
+          accessibilityState={{ busy, disabled: busy }}
+          disabled={busy}
+          onPress={open}
+          style={({ pressed }) => [style, pressed && { opacity: 0.7 }]}
+        >
+          {children}
+          {busy ? <ActivityIndicator accessibilityLabel="대화 여는 중" /> : null}
+        </Pressable>
+      ) : (
+        <PrimaryButton
+          title={kind === "DIRECT" ? "대화하기" : "작성자에게 문의하기"}
+          loading={busy}
+          onPress={open}
+        />
+      )}
       {error ? <Text accessibilityRole="alert">{error}</Text> : null}
     </View>
   );
