@@ -164,6 +164,11 @@ export default function NotificationsScreen() {
             <Text accessibilityRole="alert" style={styles.errorText}>
               {errorMessage}
             </Text>
+            {!prefs ? (
+              <Pressable accessibilityRole="button" onPress={load} style={styles.secondaryBtn}>
+                <Text style={styles.secondaryBtnText}>다시 불러오기</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
