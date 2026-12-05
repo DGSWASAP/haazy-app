@@ -288,6 +288,11 @@ function ChatRoom({ conversationId, userId }) {
     <ChatScreen
       conversationId={conversationId}
       conversationName={room?.name || "채팅방"}
+      partnerId={
+        room?.kind !== "GROUP" && otherMembers.length === 1 && otherMembers[0].available === true
+          ? otherMembers[0].id
+          : null
+      }
       initialMessages={displayedMessages}
       onViewableItemsChanged={onViewableItemsChanged}
       isLoading={isLoading}

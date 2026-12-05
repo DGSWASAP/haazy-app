@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
+import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import {
   OperationsPage,
   operationStyles as styles,
@@ -78,7 +79,7 @@ function ReportHistory() {
         </View>
       ) : data ? (
         <>
-          {!data.content.length ? <Text>접수한 신고가 없습니다.</Text> : null}
+          {!data.content.length ? <Text style={styles.text}>접수한 신고가 없습니다.</Text> : null}
           {data.content.map(item => (
             <Pressable
               key={item.id}
@@ -93,26 +94,20 @@ function ReportHistory() {
               <Text style={styles.label}>
                 {REPORT_TARGETS[item.targetType]} · {REPORT_LABELS[item.status]}
               </Text>
-              <Text numberOfLines={2}>{item.reason}</Text>
+              <Text numberOfLines={2} style={styles.text}>
+                {item.reason}
+              </Text>
             </Pressable>
           ))}
-          <View style={styles.row}>
-            <PrimaryButton
-              title="이전 페이지"
-              disabled={page === 0}
-              onPress={() => setPage(page - 1)}
-            />
-            <Text>{page + 1} 페이지</Text>
-            <PrimaryButton
-              title="다음 페이지"
-              disabled={!data.hasNext}
-              onPress={() => setPage(page + 1)}
-            />
-          </View>
+          <OperationPagination page={page} hasNext={data.hasNext} onPage={setPage} />
         </>
       ) : null}
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
-      <PrimaryButton title="새로고침" onPress={load} />
+      {error ? (
+        <>
+          <Text accessibilityRole="alert">{error}</Text>
+          <PrimaryButton title="다시 불러오기" onPress={load} />
+        </>
+      ) : null}
     </OperationsPage>
   );
 }
