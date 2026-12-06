@@ -234,3 +234,56 @@ test("refresh finds new alerts while the inbox is open and never ignores an aler
     await h.close();
   }
 });
+
+test("automatic refresh resets shifted offsets without losing notifications or resetting unchanged pages", async () => {
+  const pageSize = 20;
+  const notifications = (first, count) =>
+    Array.from({ length: count }, (_, index) => {
+      const id = String(first - index);
+      return notify(id, { source: "NOTICE", type: "NOTICE", title: `알림 ${id}` });
+    });
+  let feed = notifications(60, 60);
+  let poll;
+  const listNotifications = jest.fn(async ({ page }) => ({
+    content: feed.slice(page * pageSize, (page + 1) * pageSize),
+    page,
+    hasNext: feed.length > (page + 1) * pageSize,
+  }));
+  const h = await mount("NotificationInboxScreen", { listNotifications }, {}, {
+    setInterval: callback => {
+      poll = callback;
+      return 1;
+    },
+    clearInterval: () => {},
+  });
+  const button = () =>
+    h.tree.root.findAllByType("Pressable").find(node =>
+      node.findAllByType("Text").some(label => label.props.children === "알림 더 보기")
+    );
+  const visible = () =>
+    h.tree.root.findAllByType("Pressable")
+      .map(node => node.props.accessibilityLabel)
+      .filter(label => label?.startsWith("알림 "));
+  try {
+    await act(async () => button().props.onPress());
+    expect(visible()).toHaveLength(40);
+
+    feed[0] = { ...feed[0], readAt: feed[0].createdAt };
+    await act(async () => poll());
+    expect(visible()).toHaveLength(40);
+    expect(h.byLabel("알림 60")).toBeDefined();
+
+    feed = [...notifications(85, 25), ...feed];
+    await act(async () => poll());
+    await act(async () => button().props.onPress());
+    expect(listNotifications).toHaveBeenLastCalledWith({ page: 1 }, undefined, expect.any(AbortSignal));
+    for (let i = 0; i < 4 && button(); i += 1)
+      await act(async () => button().props.onPress());
+    expect(button()).toBeUndefined();
+    expect(visible()).toEqual(
+      feed.map(entry => entry.readAt ? entry.title : `${entry.title}, 읽지 않음`)
+    );
+  } finally {
+    await h.close();
+  }
+});

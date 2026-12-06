@@ -47,6 +47,7 @@ export default function NotificationInboxScreen() {
   const scope = useRef(null);
   const action = useRef(null);
   const reading = useRef(null);
+  const firstPageKeys = useRef([]);
 
   const load = useCallback(async (next = 0, quiet = false) => {
     const signal = scope.current?.signal;
@@ -67,12 +68,21 @@ export default function NotificationInboxScreen() {
     try {
       const result = await listNotifications({ page: next }, undefined, signal);
       if (signal.aborted || reading.current !== request) return;
+      let preserveLaterPages = false;
+      if (next === 0) {
+        const keys = result.content.map(entryKey);
+        const previous = firstPageKeys.current;
+        // A shifted first page invalidates every offset already loaded.
+        preserveLaterPages =
+          quiet &&
+          result.hasNext &&
+          keys.length === previous.length &&
+          keys.every((key, index) => key === previous[index]);
+        firstPageKeys.current = keys;
+      }
       setEntries(previous => {
-        if (next === 0 && (!quiet || !result.hasNext)) return result.content;
-        if (next === 0) {
-          const refreshed = new Set(result.content.map(entryKey));
-          return [...result.content, ...previous.filter(entry => !refreshed.has(entryKey(entry)))];
-        }
+        if (next === 0 && !preserveLaterPages) return result.content;
+        if (next === 0) return [...result.content, ...previous.slice(result.content.length)];
         return [
           ...new Map(
             [...previous, ...result.content].map(entry => [entryKey(entry), entry])
@@ -81,11 +91,7 @@ export default function NotificationInboxScreen() {
       });
       setLoaded(true);
       setLoadError("");
-      setPagination(current =>
-        quiet && current.page > 0 && result.hasNext
-          ? current
-          : { page: result.page, hasNext: result.hasNext }
-      );
+      if (!preserveLaterPages) setPagination({ page: result.page, hasNext: result.hasNext });
     } catch (failure) {
       if (!quiet && !signal.aborted) setLoadError(failure.message || "알림을 불러오지 못했습니다.");
     } finally {
