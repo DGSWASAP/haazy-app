@@ -1075,3 +1075,37 @@ test.each([
     }
   }
 );
+
+test("uncertain lost-item creation preserves draft and blocks another registration", async () => {
+  const createLostItem = jest.fn(async () => {
+    throw Object.assign(new Error("네트워크 오류"), { code: "NETWORK_ERROR", status: 0 });
+  });
+  const h = await mount(
+    "app/features/(tabs)/lost-found/write.js",
+    { createLostItem },
+    {},
+    "light",
+    jest.fn(),
+    { pickerAvailable: false, picker: { __esModule: true, default: "NativeDateTimePicker" } }
+  );
+  try {
+    await act(async () => {
+      button(h, "지갑").props.onPress();
+      field(h, "제목").props.onChangeText("지갑");
+      field(h, "설명").props.onChangeText("검은 지갑");
+      field(h, "장소").props.onChangeText("본관");
+      field(h, "날짜").props.onChangeText("2026-11-07");
+    });
+    const submit = button(h, "게시글 저장").props.onPress;
+    await act(async () => submit());
+    expect(button(h, "게시글 저장").props.disabled).toBe(true);
+    expect(field(h, "제목").props.value).toBe("지갑");
+    expect(field(h, "제목").props.editable).toBe(false);
+    await act(async () => submit());
+    expect(createLostItem).toHaveBeenCalledTimes(1);
+    await act(async () => button(h, "목록에서 등록 결과 확인").props.onPress());
+    expect(h.router.replace).toHaveBeenCalledWith("/features/(tabs)/lost-found");
+  } finally {
+    await h.dispose();
+  }
+});

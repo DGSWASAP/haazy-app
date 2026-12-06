@@ -121,9 +121,13 @@ export async function getLostCategories(token, signal) {
   });
 }
 export async function createLostItem(payload, token) {
-  return normalizeItem(
-    await request("/lost/items", token, { method: "POST", body: fields(payload) })
-  );
+  const response = await request("/lost/items", token, { method: "POST", body: fields(payload) });
+  try {
+    return normalizeItem(response);
+  } catch (error) {
+    error.code = "INVALID_CREATE_RESPONSE";
+    throw error;
+  }
 }
 export async function updateLostItem(id, payload, token) {
   const key = itemId(id);
