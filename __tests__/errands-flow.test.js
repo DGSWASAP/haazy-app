@@ -1359,6 +1359,76 @@ test("switching_boards_ignores_the_previous_request_and_an_unavailable_lost_feed
   }
 });
 
+test("switching to empty errands clears a displayed lost-feed error", async () => {
+  const listErrands = jest.fn(async () => page([]));
+  const listLostItems = jest.fn().mockRejectedValue(new Error("분실물 응답 실패"));
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands, listLostItems });
+  try {
+    expect(texts(h.tree)).toContain("분실물 응답 실패");
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름" }).props.onPress()
+    );
+    expect(texts(h.tree)).toContain("아직 등록된 게시글이 없어요");
+    expect(texts(h.tree)).not.toContain("분실물 응답 실패");
+    expect(
+      h.tree.root.findAllByProps({ accessibilityLabel: "심부름 목록 다시 불러오기" })
+    ).toHaveLength(0);
+    expect(listErrands).toHaveBeenCalledTimes(2);
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("retrying errands on the same board preserves a pending lost-feed error", async () => {
+  const listErrands = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("심부름 응답 실패"))
+    .mockResolvedValue(page([]));
+  const listLostItems = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("분실물 응답 실패"))
+    .mockResolvedValue([]);
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands, listLostItems });
+  try {
+    const retry = () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 목록 다시 불러오기" }).props.onPress();
+    expect(texts(h.tree)).toContain("심부름 응답 실패");
+    await act(async () => retry());
+    expect(texts(h.tree)).toContain("분실물 응답 실패");
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+    await act(async () => retry());
+    expect(texts(h.tree)).toContain("아직 등록된 게시글이 없어요");
+    expect(listErrands).toHaveBeenCalledTimes(2);
+    expect(listLostItems).toHaveBeenCalledTimes(2);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("retrying failed errands keeps lost items and resumes errand pagination", async () => {
+  const listErrands = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("심부름 응답 실패"))
+    .mockImplementation(async ({ page: number }) => page([errand(number + 1)], number, 2));
+  const listLostItems = jest.fn(async () => [{ id: "9", title: "지갑", type: "LOST" }]);
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands, listLostItems });
+  try {
+    const retryLabel = "일부 게시글을 불러오지 못했습니다. 다시 시도";
+    expect(ids(h.tree)).toEqual(["9"]);
+    await act(async () => card(h.tree, retryLabel).props.onPress());
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+    expect(ids(h.tree)).toEqual(expect.arrayContaining(["1", "9"]));
+    expect(texts(h.tree)).not.toContain(retryLabel);
+    await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
+    expect(listErrands.mock.calls.map(([query]) => query.page)).toEqual([0, 0, 1]);
+    expect(ids(h.tree).sort()).toEqual(["1", "2", "9"]);
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("a lost-feed error leaves errands visible and their next page available", async () => {
   const listLostItems = jest
     .fn()
