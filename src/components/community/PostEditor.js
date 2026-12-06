@@ -36,16 +36,21 @@ export default function PostEditor({
         </View>
       )}
       {!editing ? (
-        <PhotoPostDraft
-          postType="COMMUNITY"
-          title={title}
-          content={body}
-          disabled={disabled}
-          onApply={draft => {
-            onTitleChange(draft.title);
-            onBodyChange(draft.content);
-          }}
-        />
+        <>
+          <Text style={styles.editorNote}>
+            사진은 AI 초안 작성에만 사용되며, 등록한 게시글에는 첨부되지 않습니다.
+          </Text>
+          <PhotoPostDraft
+            postType="COMMUNITY"
+            title={title}
+            content={body}
+            disabled={disabled}
+            onApply={draft => {
+              onTitleChange(draft.title);
+              onBodyChange(draft.content);
+            }}
+          />
+        </>
       ) : null}
       <TextInput
         editable={!disabled}
