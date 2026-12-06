@@ -41,10 +41,11 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
     },
   });
   const PostDetail = load("src/components/community/PostDetail.js").default;
+  const selected = { id: 10, ...post };
   function Detail() {
     const [liked, setLiked] = React.useState(post.liked);
     return React.createElement(PostDetail, {
-      post: { id: 10, ...post },
+      post: selected,
       token: "token",
       currentUserId,
       liked,
@@ -93,12 +94,13 @@ test.each([undefined, null, 0, "1"])(
 );
 async function feed(authorId, check, options = {}) {
   let focused = true,
-    accessToken = "token";
+    accessToken = "token",
+    identityRevision = 1;
   const post = { id: "10", authorId, title: "게시글", body: "본문", name: "작성자", categoryId: 1 };
-  const updatePost = jest.fn(),
-    deletePost = jest.fn();
+  const updatePost = options.updatePost ?? jest.fn(),
+    deletePost = options.deletePost ?? jest.fn();
   const listPosts = options.listPosts || jest.fn(async () => [post]);
-  const getPost = jest.fn(async () => post);
+  const getPost = options.getPost ?? jest.fn(async () => post);
   const params = { postId: options.postId };
   let tree;
   const navigation = { setOptions: jest.fn() };
@@ -144,9 +146,17 @@ async function feed(authorId, check, options = {}) {
           React.createElement("Action", { label: "새 게시글 쓰기", onPress: props.onCompose })
         ),
     },
-    "../../components/community/PostDetail": { __esModule: true, default: "PostDetail" },
+    ...(options.realDetail
+      ? {
+          "./CommunityUI": { Action: "Action", Icon: "Icon" },
+          "expo-image": { Image: "Image" },
+          "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
+        }
+      : { "../../components/community/PostDetail": { __esModule: true, default: "PostDetail" } }),
     "../../components/community/PostEditor": { __esModule: true, default: "PostEditor" },
-    "../../providers/CurrentUserProvider": { useCurrentUser: () => ({ profile: { id: 1 } }) },
+    "../../providers/CurrentUserProvider": {
+      useCurrentUser: () => ({ profile: { id: 1 }, identityRevision }),
+    },
     "../../services/session": {
       getAccessToken: async () => accessToken,
       subscribeSession: () => () => {},
@@ -156,6 +166,11 @@ async function feed(authorId, check, options = {}) {
       getPost,
       updatePost,
       deletePost,
+      createPost: options.createPost,
+      listComments: async () => [],
+      getLikeCount: async () => ({ count: 0 }),
+      getMyLike: async () => false,
+      ...options.reactions,
     },
   });
   const Component = load("src/screens/community/CommunityScreen.js").default;
@@ -177,6 +192,10 @@ async function feed(authorId, check, options = {}) {
       getPost,
       listPosts,
       router,
+      switchSession: async () => {
+        identityRevision++;
+        await act(async () => tree.update(React.createElement(Component)));
+      },
       setToken: value => {
         accessToken = value;
       },
@@ -681,6 +700,240 @@ test("community_blur_aborts_read_and_refocus_reloads_even_with_same_token", asyn
     { listPosts, open: false }
   );
 });
+test("refocus resumes a normal detail even when its first response never arrived", async () => {
+  let finish;
+  const getPost = jest
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise(done => {
+          finish = done;
+        })
+    )
+    .mockResolvedValue({ id: "10", authorId: 1, title: "최신 글" });
+  await feed(
+    1,
+    async (root, { setFocused, listPosts }) => {
+      await act(async () => {
+        void root.findByType("HomeFeed").props.onOpen("10");
+      });
+      await setFocused(false);
+      await setFocused(true);
+      expect(getPost.mock.calls.map(args => args[0])).toEqual(["10", "10"]);
+      await act(async () => finish({ id: "99", title: "지난 응답" }));
+      expect(root.findByType("PostDetail").props.post.title).toBe("최신 글");
+      expect(listPosts).toHaveBeenCalledTimes(1);
+    },
+    { open: false, getPost }
+  );
+});
+
+test("refocusing the same post preserves the comment draft while refreshing its content", async () => {
+  const post = { id: "10", title: "이전 제목", body: "내용", authorId: 1 };
+  const reactions = {
+    listComments: jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ id: 7, authorId: 2, content: "새로 달린 댓글" }]),
+    getLikeCount: jest.fn().mockResolvedValueOnce({ count: 0 }).mockResolvedValue({ count: 3 }),
+    getMyLike: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true),
+  };
+  let finish;
+  const getPost = jest
+    .fn()
+    .mockResolvedValueOnce(post)
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    )
+    .mockRejectedValueOnce(Object.assign(new Error("권한 없음"), { status: 403 }));
+  await feed(
+    1,
+    async (root, { setFocused }) => {
+      const input = () => root.findByProps({ accessibilityLabel: "댓글 내용" });
+      await act(async () => input().props.onChangeText("작성 중인 댓글"));
+      await setFocused(false);
+      await setFocused(true);
+      expect(input().props.value).toBe("작성 중인 댓글");
+      await act(async () => finish({ ...post, title: "갱신한 제목" }));
+      expect(root.findByProps({ children: "갱신한 제목" })).toBeDefined();
+      expect(root.findByProps({ children: "새로 달린 댓글" })).toBeDefined();
+      expect(reaction(root, "좋아요 취소").props.label).toBe("좋아요 취소, 3개");
+      expect(input().props.value).toBe("작성 중인 댓글");
+      await setFocused(false);
+      await setFocused(true);
+      expect(root.findAllByProps({ accessibilityLabel: "댓글 내용" })).toHaveLength(0);
+      expect(root.findByProps({ children: "권한 없음" })).toBeDefined();
+    },
+    { getPost, realDetail: true, reactions }
+  );
+});
+
+test.each([true, false])(
+  "a refresh preserves the outcome of a pending comment (success=%s)",
+  async success => {
+    let finish;
+    const comment = { id: 7, authorId: 1, content: "보낸 댓글" };
+    const createComment = jest.fn(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = () => (success ? resolve(comment) : reject(new Error("댓글 전송 실패")));
+        })
+    );
+    const listComments = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue(success ? [comment] : []);
+    const getPost = jest.fn(async () => ({ id: "10", title: "글", body: "본문", authorId: 1 }));
+    await feed(
+      1,
+      async (root, { setFocused }) => {
+        await act(async () =>
+          root.findByProps({ accessibilityLabel: "댓글 내용" }).props.onChangeText(comment.content)
+        );
+        await act(async () => {
+          void root.findByProps({ label: "댓글 저장" }).props.onPress();
+        });
+        await setFocused(false);
+        await setFocused(true);
+        expect(listComments).toHaveBeenCalledTimes(1);
+        await act(async () => finish());
+        expect(createComment).toHaveBeenCalledTimes(1);
+        expect(listComments.mock.calls.length).toBeGreaterThan(1);
+        if (success) expect(root.findByProps({ children: comment.content })).toBeDefined();
+        else
+          expect(root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+            "댓글 전송 실패"
+          );
+        expect(root.findByProps({ accessibilityLabel: "댓글 내용" }).props.value).toBe(
+          success ? "" : comment.content
+        );
+      },
+      { getPost, realDetail: true, reactions: { createComment, listComments } }
+    );
+  }
+);
+
+test("refocusing a linked editor preserves its draft without fetching the detail or feed", () =>
+  feed(
+    1,
+    async (root, { setFocused, getPost, listPosts }) => {
+      await act(async () => root.findByProps({ label: "게시글 수정" }).props.onPress());
+      await act(async () => root.findByType("PostEditor").props.onBodyChange("편집 초안"));
+      await setFocused(false);
+      await setFocused(true);
+      expect(root.findByType("PostEditor").props.body).toBe("편집 초안");
+      expect(getPost).toHaveBeenCalledTimes(1);
+      expect(listPosts).not.toHaveBeenCalled();
+    },
+    { open: false, postId: "10" }
+  ));
+
+test.each(["create", "update", "delete"])(
+  "%s completion waits for the same focused view without resending",
+  async kind => {
+    let finish;
+    const write = jest.fn(
+      () =>
+        new Promise(done => {
+          finish = done;
+        })
+    );
+    const linked = kind !== "create";
+    await feed(
+      1,
+      async (root, { setFocused, router, listPosts }) => {
+        const press = label => root.findByProps({ label }).props.onPress();
+        await act(async () =>
+          press(
+            kind === "create" ? "새 게시글 쓰기" : kind === "update" ? "게시글 수정" : "게시글 삭제"
+          )
+        );
+        if (kind === "create")
+          await act(async () => {
+            root.findByType("PostEditor").props.onTitleChange("제목");
+            root.findByType("PostEditor").props.onBodyChange("본문");
+          });
+        await act(async () => {
+          void press(kind === "delete" ? "삭제 확인" : "게시글 저장");
+        });
+        await setFocused(false);
+        await act(async () => finish());
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(router.setParams).not.toHaveBeenCalled();
+        expect(listPosts).toHaveBeenCalledTimes(linked ? 0 : 1);
+        await setFocused(true);
+        expect(write).toHaveBeenCalledTimes(1);
+        expect(root.findByType("HomeFeed").props.notice).toContain(
+          kind === "create" ? "등록" : kind === "update" ? "수정" : "삭제"
+        );
+        expect(listPosts).toHaveBeenCalledTimes(linked ? 1 : 2);
+      },
+      { open: false, postId: linked ? "10" : undefined, [kind + "Post"]: write }
+    );
+  }
+);
+
+test("a late delete cannot navigate or refresh after re-login to the same account", async () => {
+  let finish;
+  const deletePost = jest.fn(
+    () =>
+      new Promise(done => {
+        finish = done;
+      })
+  );
+  await feed(
+    1,
+    async (root, { switchSession, router, listPosts }) => {
+      await act(async () => root.findByProps({ label: "게시글 삭제" }).props.onPress());
+      await act(async () => {
+        void root.findByProps({ label: "삭제 확인" }).props.onPress();
+      });
+      await switchSession();
+      await act(async () => finish());
+      expect(router.setParams).not.toHaveBeenCalled();
+      expect(listPosts).not.toHaveBeenCalled();
+      expect(root.findByType("PostDetail").props.post.id).toBe("10");
+    },
+    { open: false, postId: "10", deletePost }
+  );
+});
+
+test.each(["success", "failure"])(
+  "late update %s cannot replace another linked post",
+  async outcome => {
+    let finish;
+    const updatePost = jest.fn(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = () =>
+            outcome === "success" ? resolve() : reject(new Error("이전 글 저장 오류"));
+        })
+    );
+    const getPost = jest.fn(async id => ({ id, authorId: 1, title: "글", body: "본문" }));
+    await feed(
+      1,
+      async (root, { router, setFocused, listPosts }) => {
+        await act(async () => root.findByProps({ label: "게시글 수정" }).props.onPress());
+        await act(async () => {
+          void root.findByProps({ label: "게시글 저장" }).props.onPress();
+        });
+        await setFocused(false);
+        await act(async () => router.setParams({ postId: "11" }));
+        await setFocused(true);
+        await act(async () => finish());
+        expect(root.findByType("PostDetail").props.post.id).toBe("11");
+        expect(root.findAllByProps({ accessibilityRole: "alert" })).toHaveLength(0);
+        expect(router.setParams).toHaveBeenCalledTimes(1);
+        expect(listPosts).not.toHaveBeenCalled();
+      },
+      { postId: "10", open: false, updatePost, getPost }
+    );
+  }
+);
+
 test("same_login_token_rotation_on_refocus_does_not_discard_community_draft", () =>
   feed(
     1,

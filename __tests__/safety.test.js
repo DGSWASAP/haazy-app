@@ -4,7 +4,10 @@ const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 function setup(api, params = {}, profileId = 1) {
-  const provider = { useCurrentUser: () => ({ profile: { id: profileId }, identityRevision: 1 }) };
+  const provider = {
+    useIdentityRevision: () => 1,
+    useCurrentUser: () => ({ profile: { id: profileId }, identityRevision: 1 }),
+  };
   const router = { push: jest.fn(), replace: jest.fn() };
   const load = createLoader({
     "react-native": {

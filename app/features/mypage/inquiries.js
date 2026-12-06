@@ -11,7 +11,7 @@ import {
 } from "../../../src/components/mypage/OperationsUI";
 import { SEMANTIC } from "../../../src/constants/theme/color";
 import useAccountScope from "../../../src/hooks/useAccountScope";
-import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
+import { useIdentityRevision } from "../../../src/providers/CurrentUserProvider";
 import {
   createInquiry,
   getMyInquiry,
@@ -21,7 +21,7 @@ import {
 import { createRequestId } from "../../../src/services/requestId";
 
 export default function Inquiries() {
-  const { identityRevision } = useCurrentUser();
+  const identityRevision = useIdentityRevision();
   return <InquiryContent key={identityRevision} />;
 }
 

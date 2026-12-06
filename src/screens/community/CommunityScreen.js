@@ -32,8 +32,10 @@ const DEFAULT_CATEGORY_IDS = [4, 1, 2];
 const POST_PAGE_SIZE = 10;
 
 export default function CommunityScreen() {
-  const { profile } = useCurrentUser();
-  return <CommunityContent key={profile?.id ?? "anonymous"} profile={profile} />;
+  const { profile, identityRevision } = useCurrentUser();
+  return (
+    <CommunityContent key={`${profile?.id ?? "anonymous"}:${identityRevision}`} profile={profile} />
+  );
 }
 
 function CommunityContent({ profile }) {
@@ -74,7 +76,14 @@ function CommunityContent({ profile }) {
     }, [navigation, screen])
   );
   const activeRequest = useRef(null);
-  const mutation = useRef(false);
+  const mutation = useRef(null);
+  const focus = useRef(null);
+  const previousLink = useRef(null);
+  const view = useRef({ screen: "feed" });
+  const showScreen = useCallback((screen, id) => {
+    view.current = { screen, id };
+    setScreen(screen);
+  }, []);
   const loadingMore = readKind === "more";
   const loading = readKind !== null && !loadingMore;
   const canManageSelected = Boolean(profile && selected && selected.authorId === profile.id);
@@ -148,13 +157,13 @@ function CommunityContent({ profile }) {
     setError("");
     if (screen === "compose" && editingId) {
       setEditingId(null);
-      setScreen("detail");
+      showScreen("detail", editingId);
       return;
     }
-    setScreen("feed");
+    showScreen("feed");
     setCommunityMode("feed");
     if (postId) router.setParams({ postId: undefined });
-  }, [cancelRead, editingId, postId, router, screen]);
+  }, [cancelRead, editingId, postId, router, screen, showScreen]);
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -167,13 +176,13 @@ function CommunityContent({ profile }) {
   );
 
   const openPost = useCallback(
-    async id => {
+    async (id, refreshing = false) => {
       if (mutation.current) return;
       cancelRead();
       const controller = new AbortController();
       activeRequest.current = controller;
-      setScreen("detail");
-      setSelected(null);
+      showScreen("detail", id);
+      if (!refreshing) setSelected(null);
       setReadKind("detail");
       setError("");
       setNotice("");
@@ -182,13 +191,17 @@ function CommunityContent({ profile }) {
       try {
         const accessToken = await getAccessToken();
         if (controller.signal.aborted) return;
-        if (!accessToken)
+        if (!accessToken) {
+          setSelected(null);
           throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
+        }
         setToken(accessToken);
         const post = await getPost(id, accessToken, controller.signal);
         if (!controller.signal.aborted) setSelected(post);
       } catch (e) {
-        if (!controller.signal.aborted) setError(e.message);
+        if (controller.signal.aborted) return;
+        if ([401, 403, 404].includes(e.status)) setSelected(null);
+        setError(e.message);
       } finally {
         if (!controller.signal.aborted) {
           activeRequest.current = null;
@@ -196,17 +209,67 @@ function CommunityContent({ profile }) {
         }
       }
     },
-    [cancelRead]
+    [cancelRead, showScreen]
   );
+
+  // Each focus observes the original write only while its account and view still own the result.
+  const observeWrite = useCallback(async (write, owner) => {
+    const current = () =>
+      focus.current === owner && mutation.current === write && view.current === write.view;
+    try {
+      await write.result;
+    } catch (error) {
+      if (current()) {
+        mutation.current = null;
+        setBusy(false);
+        setError(error.message);
+      }
+      return;
+    }
+    if (current()) {
+      mutation.current = null;
+      setBusy(false);
+      write.onSuccess();
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       if (!profile?.id) return;
-      if (typeof postId === "string" && /^[1-9]\d*$/.test(postId)) openPost(postId);
-      else load();
-      return cancelRead;
-    }, [cancelRead, load, openPost, postId, profile?.id])
+      const owner = {};
+      focus.current = owner;
+      const link = typeof postId === "string" && /^[1-9]\d*$/.test(postId) ? postId : null;
+      if (previousLink.current !== link) {
+        previousLink.current = link;
+        mutation.current = null;
+        setBusy(false);
+        if (link) openPost(link);
+        else {
+          showScreen("feed");
+          load();
+        }
+      } else if (mutation.current) {
+        void observeWrite(mutation.current, owner);
+      } else if (view.current.screen === "detail") {
+        openPost(view.current.id, true);
+      } else if (view.current.screen === "feed") {
+        load();
+      }
+      return () => {
+        focus.current = null;
+        cancelRead();
+      };
+    }, [cancelRead, load, observeWrite, openPost, postId, profile?.id, showScreen])
   );
+
+  function submitWrite(send, onSuccess) {
+    if (!focus.current || mutation.current) return;
+    setBusy(true);
+    setError("");
+    const write = { result: Promise.resolve().then(send), view: view.current, onSuccess };
+    mutation.current = write;
+    return observeWrite(write, focus.current);
+  }
 
   const categories = [...categoriesById.values()];
   const selectedCategory = categoriesById.get(categoryId) ?? categories[0];
@@ -217,54 +280,39 @@ function CommunityContent({ profile }) {
       setError("작성자만 게시글을 수정할 수 있습니다.");
       return;
     }
-    mutation.current = true;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      if (editingId) {
-        await updatePost(editingId, title.trim(), body.trim(), token);
-      } else {
-        await createPost(title.trim(), body.trim(), token, selectedCategory.id);
-        setSearchQuery(null);
+    return submitWrite(
+      () =>
+        editingId
+          ? updatePost(editingId, title.trim(), body.trim(), token)
+          : createPost(title.trim(), body.trim(), token, selectedCategory.id),
+      () => {
+        if (!editingId) setSearchQuery(null);
+        setEditingId(null);
+        setTitle("");
+        setBody("");
+        finishWrite(editingId ? "게시글을 수정했습니다." : "게시글을 등록했습니다.");
       }
-      setEditingId(null);
-      setTitle("");
-      setBody("");
-      setScreen("feed");
-      setCommunityMode("feed");
-      setNotice(editingId ? "게시글을 수정했습니다." : "게시글을 등록했습니다.");
-      // Clearing the deep link lets the focus effect reload the list.
-      if (postId) router.setParams({ postId: undefined });
-      else await load();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      mutation.current = false;
-      setBusy(false);
-    }
+    );
   }
-  async function remove() {
-    if (mutation.current || !selected || !canManageSelected) return;
-    mutation.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await deletePost(selected.id, token);
-      setPosts(current => current.filter(post => post.id !== selected.id));
-      setSelected(null);
-      setScreen("feed");
-      setConfirmDelete(false);
-      setMenuOpen(false);
-      setNotice("게시글을 삭제했습니다.");
-      if (postId) router.setParams({ postId: undefined });
-      else await load();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      mutation.current = false;
-      setBusy(false);
-    }
+  function finishWrite(message) {
+    showScreen("feed");
+    setCommunityMode("feed");
+    setNotice(message);
+    if (postId) router.setParams({ postId: undefined });
+    else void load();
+  }
+  function remove() {
+    if (!selected || !canManageSelected) return;
+    return submitWrite(
+      () => deletePost(selected.id, token),
+      () => {
+        setPosts(current => current.filter(post => post.id !== selected.id));
+        setSelected(null);
+        setConfirmDelete(false);
+        setMenuOpen(false);
+        finishWrite("게시글을 삭제했습니다.");
+      }
+    );
   }
   return (
     <KeyboardAvoidingView
@@ -280,7 +328,7 @@ function CommunityContent({ profile }) {
           onBack={back}
           onHome={back}
           onMore={
-            selected
+            selected && !loading
               ? () => {
                   setMenuOpen(open => !open);
                   setConfirmDelete(false);
@@ -366,7 +414,7 @@ function CommunityContent({ profile }) {
             setBody("");
             setError("");
             setNotice("");
-            setScreen("compose");
+            showScreen("compose");
           }}
         />
       ) : screen === "compose" ? (
@@ -432,7 +480,7 @@ function CommunityContent({ profile }) {
                             setEditingId(selected.id);
                             setTitle(selected.title);
                             setBody(selected.body);
-                            setScreen("compose");
+                            showScreen("compose");
                           }}
                         >
                           <Text style={styles.link}>수정</Text>

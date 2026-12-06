@@ -37,15 +37,19 @@ export default function PostDetail({
   const [replyDrafts, setReplyDrafts] = useState({});
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const error = actionError || readError;
   const [mutating, setMutating] = useState(false);
   const [loaded, setLoaded] = useState(null);
-  const busy = mutating || loaded?.postId !== post.id || loaded?.token !== token;
+  const loadingReactions = loaded?.post !== post || loaded?.token !== token;
+  const busy = mutating || loadingReactions;
   const [menu, setMenu] = useState(null);
   const pending = useRef(false);
   const input = useRef(null);
   const replyInput = useRef(null);
   useEffect(() => {
+    if (mutating || !loadingReactions) return;
     const controller = new AbortController();
     pending.current = true;
     Promise.allSettled([
@@ -56,15 +60,16 @@ export default function PostDetail({
       setComments(commentsResult.status === "fulfilled" ? commentsResult.value : null);
       setCount(likesResult.status === "fulfilled" ? likesResult.value.count : null);
       const failure = [commentsResult, likesResult].find(result => result.status === "rejected");
-      setError(failure?.reason?.message ?? "");
+      setReadError(failure?.reason?.message ?? "");
       pending.current = false;
-      setLoaded({ postId: post.id, token });
+      setLoaded({ post, token });
     });
     return () => controller.abort();
-  }, [post.id, token]);
+  }, [post, token, loadingReactions, mutating]);
   const [likeRead, setLikeRead] = useState(null);
-  const checkingLike = likeRead?.postId !== post.id || likeRead?.token !== token;
+  const checkingLike = likeRead?.post !== post || likeRead?.token !== token;
   useEffect(() => {
+    if (mutating || !checkingLike) return;
     const controller = new AbortController();
     getMyLike(post.id, token, controller.signal)
       .then(value => {
@@ -74,19 +79,20 @@ export default function PostDetail({
         // Older servers lack likes/me. Keep the last confirmed choice, if any.
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLikeRead({ postId: post.id, token });
+        if (!controller.signal.aborted) setLikeRead({ post, token });
       });
     return () => controller.abort();
-  }, [post.id, token, onLikeChange]);
+  }, [post, token, checkingLike, mutating, onLikeChange]);
   async function run(task) {
     if (pending.current) return;
     pending.current = true;
     setMutating(true);
-    setError("");
+    setActionError("");
+    setReadError("");
     try {
       await task();
     } catch (e) {
-      setError(e.message);
+      setActionError(e.message);
     } finally {
       pending.current = false;
       setMutating(false);
@@ -438,7 +444,7 @@ export default function PostDetail({
           <Text style={detailStyles.body}>{post.body}</Text>
         </View>
         <View accessibilityLabel="댓글" style={detailStyles.comments}>
-          {loaded?.postId !== post.id || loaded?.token !== token ? (
+          {loadingReactions ? (
             <ActivityIndicator accessibilityLabel="댓글 불러오는 중" color="#737373" />
           ) : commentCount === 0 && !error ? (
             <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>

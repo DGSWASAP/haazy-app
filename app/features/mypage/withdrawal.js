@@ -7,7 +7,7 @@ import {
   operationStyles as styles,
 } from "../../../src/components/mypage/OperationsUI";
 import useAccountScope from "../../../src/hooks/useAccountScope";
-import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
+import { useIdentityRevision } from "../../../src/providers/CurrentUserProvider";
 import { ROUTES } from "../../../src/routes/routes";
 import {
   confirmWithdrawal,
@@ -17,7 +17,7 @@ import {
 import { clearSessionForIdentity } from "../../../src/services/session";
 
 export default function Withdrawal() {
-  const { identityRevision } = useCurrentUser();
+  const identityRevision = useIdentityRevision();
   return <WithdrawalContent key={identityRevision} identityRevision={identityRevision} />;
 }
 
