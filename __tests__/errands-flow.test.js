@@ -1358,6 +1358,53 @@ test("switching_boards_ignores_the_previous_request_and_an_unavailable_lost_feed
   }
 });
 
+test("switching to empty errands clears a displayed lost-feed error", async () => {
+  const listErrands = jest.fn(async () => page([]));
+  const listLostItems = jest.fn().mockRejectedValue(new Error("분실물 응답 실패"));
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands, listLostItems });
+  try {
+    expect(texts(h.tree)).toContain("분실물 응답 실패");
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름" }).props.onPress()
+    );
+    expect(texts(h.tree)).toContain("아직 등록된 게시글이 없어요");
+    expect(texts(h.tree)).not.toContain("분실물 응답 실패");
+    expect(
+      h.tree.root.findAllByProps({ accessibilityLabel: "심부름 목록 다시 불러오기" })
+    ).toHaveLength(0);
+    expect(listErrands).toHaveBeenCalledTimes(2);
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("retrying errands on the same board preserves a pending lost-feed error", async () => {
+  const listErrands = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("심부름 응답 실패"))
+    .mockResolvedValue(page([]));
+  const listLostItems = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("분실물 응답 실패"))
+    .mockResolvedValue([]);
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands, listLostItems });
+  try {
+    const retry = () =>
+      h.tree.root.findByProps({ accessibilityLabel: "심부름 목록 다시 불러오기" }).props.onPress();
+    expect(texts(h.tree)).toContain("심부름 응답 실패");
+    await act(async () => retry());
+    expect(texts(h.tree)).toContain("분실물 응답 실패");
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+    await act(async () => retry());
+    expect(texts(h.tree)).toContain("아직 등록된 게시글이 없어요");
+    expect(listErrands).toHaveBeenCalledTimes(2);
+    expect(listLostItems).toHaveBeenCalledTimes(2);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("retrying failed errands keeps lost items and resumes errand pagination", async () => {
   const listErrands = jest
     .fn()

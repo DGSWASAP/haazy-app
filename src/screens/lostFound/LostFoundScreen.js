@@ -70,7 +70,7 @@ export default function LostFoundScreen() {
           setPage(0);
           setHasMore(false);
         }
-        if (readLost) setLostFailure(null);
+        if (action === "refresh" || readLost) setLostFailure(null);
       }
       if (!lostOnly) setErrandFailure(null);
       try {
