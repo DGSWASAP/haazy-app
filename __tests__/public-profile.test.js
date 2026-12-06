@@ -23,7 +23,10 @@ async function mount(fetch) {
   const router = { push: jest.fn() };
   const getPublicProfile = jest.fn(fetch || (async (id, { page }) => fixture(id, page)));
   const openDirectChat = jest.fn(async () => ({ id: "21" }));
-  const provider = { useCurrentUser: () => ({ profile: { id: 1 }, identityRevision: 1 }) };
+  const provider = {
+    useIdentityRevision: () => 1,
+    useCurrentUser: () => ({ profile: { id: 1 }, identityRevision: 1 }),
+  };
   const load = createLoader({
     "react-native": {
       ...Object.fromEntries(

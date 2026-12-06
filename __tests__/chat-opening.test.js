@@ -17,7 +17,10 @@ test.each([
     });
     const open = jest.fn(() => reply),
       push = jest.fn();
-    const provider = { useCurrentUser: () => ({ profile: { id: 1 }, identityRevision: 1 }) };
+    const provider = {
+      useIdentityRevision: () => 1,
+      useCurrentUser: () => ({ profile: { id: 1 }, identityRevision: 1 }),
+    };
     const load = createLoader({
       "react-native": { Text: "Text", View: "View" },
       "expo-router": {

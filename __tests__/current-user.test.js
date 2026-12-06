@@ -25,6 +25,7 @@ async function mount({
   changePassword,
   clearDisplayCache,
   cacheValue = null,
+  identityRender,
 } = {}) {
   let snapshot = { accessToken: "a", revision: 1, identityRevision: 1 };
   let listener;
@@ -51,7 +52,13 @@ async function mount({
       setPreviewPointsDelta: async () => true,
     },
   });
-  const { CurrentUserProvider, useCurrentUser } = load("src/providers/CurrentUserProvider.js");
+  const { CurrentUserProvider, useCurrentUser, useIdentityRevision } = load(
+    "src/providers/CurrentUserProvider.js"
+  );
+  function IdentityConsumer() {
+    identityRender(useIdentityRevision());
+    return null;
+  }
   let value;
   function Consumer() {
     value = useCurrentUser();
@@ -62,7 +69,14 @@ async function mount({
   }
   let tree;
   await act(async () => {
-    tree = create(React.createElement(CurrentUserProvider, null, React.createElement(Consumer)));
+    tree = create(
+      React.createElement(
+        CurrentUserProvider,
+        null,
+        React.createElement(Consumer),
+        identityRender && React.createElement(IdentityConsumer)
+      )
+    );
   });
   return {
     readCache,
@@ -303,6 +317,25 @@ test("activity_counts_use_server_values_including_zero", async () => {
   });
   try {
     expect(h.value.stats).toMatchObject({ errandsCount: 3, postsCount: 0 });
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("updating preview points does not rerender identity subscribers or refetch the profile", async () => {
+  const getProfile = jest.fn(async () => profile(1));
+  const identityRender = jest.fn();
+  const h = await mount({ getProfile, identityRender });
+  try {
+    expect(identityRender).toHaveBeenLastCalledWith(1);
+    identityRender.mockClear();
+    getProfile.mockClear();
+    for (const amount of [10, 20, 30]) await act(async () => h.value.updatePreviewPoints(amount));
+    expect(h.value.previewPointsDelta).toBe(30);
+    expect(getProfile).toHaveBeenCalledTimes(0);
+    expect(identityRender).toHaveBeenCalledTimes(0);
+    await h.change({ accessToken: "b", identityRevision: 2, revision: 2 });
+    expect(identityRender).toHaveBeenLastCalledWith(2);
   } finally {
     await h.dispose();
   }
