@@ -562,6 +562,23 @@ test("community posts send the requested zero-based page and size", async () => 
   }
 });
 
+test("community list and detail preserve adjacent int64 post IDs on the wire", async () => {
+  const local = harness();
+  const service = local.load("src/services/api/community/communityApi.js");
+  local.storage.set("userToken", "token");
+  const ids = ["9007199254740992", "9007199254740993"];
+  const rawPost = id => `{"id":${id},"title":"제목","content":"내용"}`;
+  local.setReply(200, `[${ids.map(rawPost).join(",")}]`);
+  const posts = await service.listPosts("token");
+  assert.deepEqual(
+    Array.from(posts, post => post.id),
+    ids
+  );
+  local.setReply(200, rawPost(ids[1]));
+  assert.equal((await service.getPost(posts[1].id, "token")).id, ids[1]);
+  assert.equal(new URL(local.calls.at(-1).url).pathname, `/community/posts/${ids[1]}`);
+});
+
 test("like_count_rejects_unknown_or_invalid_totals_instead_of_inventing_zero", async () => {
   const local = harness(),
     service = local.load("src/services/api/community/communityApi.js");

@@ -1,4 +1,10 @@
 import { request } from "../api";
+import { integerJson } from "../integerJson";
+
+function requestCommunity(path, token, options) {
+  return request(path, token, { ...options, json: integerJson });
+}
+
 const id = value => encodeURIComponent(value);
 export const COMMUNITY_CONTENT_LIMIT = 10000;
 
@@ -41,78 +47,88 @@ export function normalizePost(post) {
   };
 }
 export async function listPosts(token, signal, { page, size } = {}) {
-  const data = await request("/community/posts", token, { query: { page, size }, signal });
+  const data = await requestCommunity("/community/posts", token, { query: { page, size }, signal });
   if (!Array.isArray(data)) throw new Error("게시글 목록이 배열이 아닙니다.");
   return data.map(normalizePost);
 }
 export async function getPost(postId, token, signal) {
-  return normalizePost(await request(`/community/posts/${id(postId)}`, token, { signal }));
+  return normalizePost(await requestCommunity(`/community/posts/${id(postId)}`, token, { signal }));
 }
 export function createPost(title, content, token, categoryId) {
   if (!Number.isInteger(categoryId) || categoryId < 0)
     throw new Error("카테고리 ID를 입력해주세요.");
   validatePost(title, content);
-  return request("/community/posts", token, {
+  return requestCommunity("/community/posts", token, {
     method: "POST",
     body: { categoryId, title, content },
   });
 }
 export function updatePost(postId, title, content, token) {
   validatePost(title, content);
-  return request(`/community/posts/${id(postId)}`, token, {
+  return requestCommunity(`/community/posts/${id(postId)}`, token, {
     method: "PATCH",
     body: { title, content },
   });
 }
 export function deletePost(postId, token) {
-  return request(`/community/posts/${id(postId)}`, token, { method: "DELETE" });
+  return requestCommunity(`/community/posts/${id(postId)}`, token, { method: "DELETE" });
 }
 export function listComments(postId, token, signal) {
-  return request(`/community/posts/${id(postId)}/comments`, token, { signal });
+  return requestCommunity(`/community/posts/${id(postId)}/comments`, token, { signal });
 }
 export function createComment(postId, content, token) {
-  return request(`/community/posts/${id(postId)}/comments`, token, {
+  return requestCommunity(`/community/posts/${id(postId)}/comments`, token, {
     method: "POST",
     body: { content },
   });
 }
 export function updateComment(postId, commentId, content, token) {
-  return request(`/community/posts/${id(postId)}/comments/${id(commentId)}`, token, {
+  return requestCommunity(`/community/posts/${id(postId)}/comments/${id(commentId)}`, token, {
     method: "PATCH",
     body: { content },
   });
 }
 export function deleteComment(postId, commentId, token) {
-  return request(`/community/posts/${id(postId)}/comments/${id(commentId)}`, token, {
+  return requestCommunity(`/community/posts/${id(postId)}/comments/${id(commentId)}`, token, {
     method: "DELETE",
   });
 }
 export function listReplies(postId, commentId, token, signal) {
-  return request(`/community/posts/${id(postId)}/comments/${id(commentId)}/replies`, token, {
-    signal,
-  });
+  return requestCommunity(
+    `/community/posts/${id(postId)}/comments/${id(commentId)}/replies`,
+    token,
+    {
+      signal,
+    }
+  );
 }
 export function createReply(postId, commentId, content, token) {
-  return request(`/community/posts/${id(postId)}/comments/${id(commentId)}/replies`, token, {
-    method: "POST",
-    body: { content },
-  });
+  return requestCommunity(
+    `/community/posts/${id(postId)}/comments/${id(commentId)}/replies`,
+    token,
+    {
+      method: "POST",
+      body: { content },
+    }
+  );
 }
 export function deleteReply(postId, commentId, replyId, token) {
-  return request(
+  return requestCommunity(
     `/community/posts/${id(postId)}/comments/${id(commentId)}/replies/${id(replyId)}`,
     token,
     { method: "DELETE" }
   );
 }
 export function likePost(postId, token) {
-  return request(`/community/posts/${id(postId)}/likes`, token, { method: "POST" });
+  return requestCommunity(`/community/posts/${id(postId)}/likes`, token, { method: "POST" });
 }
 export function unlikePost(postId, token) {
-  return request(`/community/posts/${id(postId)}/likes`, token, { method: "DELETE" });
+  return requestCommunity(`/community/posts/${id(postId)}/likes`, token, { method: "DELETE" });
 }
 export async function getLikeCount(postId, token, signal) {
-  const result = await request(`/community/posts/${id(postId)}/likes/count`, token, { signal });
+  const result = await requestCommunity(`/community/posts/${id(postId)}/likes/count`, token, {
+    signal,
+  });
   if (!Number.isSafeInteger(result?.count) || result.count < 0)
     throw new Error("좋아요 수를 확인하지 못했습니다.");
   return { count: result.count };
