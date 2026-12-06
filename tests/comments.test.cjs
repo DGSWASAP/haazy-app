@@ -26,6 +26,7 @@ for (const editingReply of [false, true]) {
           if (deleted) throw new Error("refresh failed");
           return [{ id: "parent", authorId: 1, content: "parent" }];
         },
+        getMyLike: async () => false,
         getLikeCount: async () => ({ count: 0 }),
         listReplies: async () => [
           { id: "reply", authorId: 1, parentId: "parent", content: "reply" },
@@ -48,7 +49,12 @@ for (const editingReply of [false, true]) {
     let tree;
     await act(async () => {
       tree = create(
-        React.createElement(Component, { post: { id: "post" }, token: "token", currentUserId: 1 })
+        React.createElement(Component, {
+          post: { id: "post" },
+          token: "token",
+          currentUserId: 1,
+          onLikeChange: () => {},
+        })
       );
     });
     const actions = label => tree.root.findAllByType("Action").filter(x => x.props.label === label);

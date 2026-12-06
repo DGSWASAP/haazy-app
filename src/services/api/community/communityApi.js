@@ -125,6 +125,14 @@ export function likePost(postId, token) {
 export function unlikePost(postId, token) {
   return requestCommunity(`/community/posts/${id(postId)}/likes`, token, { method: "DELETE" });
 }
+export async function getMyLike(postId, token, signal) {
+  const result = await requestCommunity(`/community/posts/${id(postId)}/likes/me`, token, {
+    signal,
+  });
+  if (typeof result?.likedByMe !== "boolean")
+    throw new Error("내 좋아요 상태를 확인하지 못했습니다.");
+  return result.likedByMe;
+}
 export async function getLikeCount(postId, token, signal) {
   const result = await requestCommunity(`/community/posts/${id(postId)}/likes/count`, token, {
     signal,

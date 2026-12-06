@@ -34,6 +34,7 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
         ...replies,
       ],
       getLikeCount: getCount,
+      getMyLike: async () => false,
       createComment: async () => {},
       listReplies: async () => replies,
       ...api,
@@ -41,7 +42,7 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
   });
   const PostDetail = load("src/components/community/PostDetail.js").default;
   function Detail() {
-    const [liked, setLiked] = React.useState(Boolean(post.liked));
+    const [liked, setLiked] = React.useState(post.liked);
     return React.createElement(PostDetail, {
       post: { id: 10, ...post },
       token: "token",
@@ -488,6 +489,49 @@ test("the same heart submits and cancels a like even if the count refresh fails"
   );
 });
 
+test("a previously liked post opens selected and can be unliked in one tap", async () => {
+  const getMyLike = jest.fn(async () => true);
+  const unlikePost = jest.fn(async () => {});
+  await detail(
+    1,
+    async root => {
+      expect(getMyLike).toHaveBeenCalledWith(10, "token", expect.any(AbortSignal));
+      const cancel = reaction(root, "좋아요 취소");
+      expect(cancel.props.selected).toBe(true);
+      await act(async () => cancel.props.onPress());
+      expect(unlikePost).toHaveBeenCalledWith(10, "token");
+      expect(reaction(root, "좋아요 추가").props.selected).toBe(false);
+    },
+    undefined,
+    {},
+    { getMyLike, unlikePost }
+  );
+});
+
+test("an unavailable personal like state allows explicit cancellation without adding a like", async () => {
+  const likePost = jest.fn();
+  const unlikePost = jest.fn(async () => {});
+  await detail(
+    1,
+    async root => {
+      expect(root.findByProps({ label: "좋아요 추가" }).props.selected).toBeUndefined();
+      await act(async () => root.findByProps({ label: "좋아요 취소" }).props.onPress());
+      expect(likePost).not.toHaveBeenCalled();
+      expect(unlikePost).toHaveBeenCalledTimes(1);
+      expect(reaction(root, "좋아요 추가").props.selected).toBe(false);
+    },
+    undefined,
+    {},
+    {
+      getMyLike: async () => {
+        throw new Error("404");
+      },
+      likePost,
+      unlikePost,
+    }
+  );
+});
+
 test("like conflicts and missing like records reconcile the heart with the server", async () => {
   const likePost = jest.fn().mockRejectedValue(Object.assign(new Error(), { status: 409 }));
   const unlikePost = jest.fn().mockRejectedValue(Object.assign(new Error(), { status: 404 }));
@@ -509,7 +553,7 @@ test("like conflicts and missing like records reconcile the heart with the serve
 test("reopening a post keeps the last server-confirmed like for this account", () =>
   feed(1, async root => {
     const post = () => root.findByType("PostDetail").props;
-    expect(post().liked).toBe(false);
+    expect(post().liked).toBeUndefined();
     await act(async () => post().onLikeChange(true));
     await act(async () => root.findByProps({ label: "게시글 목록으로 돌아가기" }).props.onPress());
     await act(async () => root.findByType("HomeFeed").props.onOpen("10"));
