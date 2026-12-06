@@ -41,10 +41,11 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
     },
   });
   const PostDetail = load("src/components/community/PostDetail.js").default;
+  const selected = { id: 10, ...post };
   function Detail() {
     const [liked, setLiked] = React.useState(post.liked);
     return React.createElement(PostDetail, {
-      post: { id: 10, ...post },
+      post: selected,
       token: "token",
       currentUserId,
       liked,
@@ -145,7 +146,13 @@ async function feed(authorId, check, options = {}) {
           React.createElement("Action", { label: "새 게시글 쓰기", onPress: props.onCompose })
         ),
     },
-    "../../components/community/PostDetail": { __esModule: true, default: "PostDetail" },
+    ...(options.realDetail
+      ? {
+          "./CommunityUI": { Action: "Action", Icon: "Icon" },
+          "expo-image": { Image: "Image" },
+          "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
+        }
+      : { "../../components/community/PostDetail": { __esModule: true, default: "PostDetail" } }),
     "../../components/community/PostEditor": { __esModule: true, default: "PostEditor" },
     "../../providers/CurrentUserProvider": {
       useCurrentUser: () => ({ profile: { id: 1 }, identityRevision }),
@@ -160,6 +167,10 @@ async function feed(authorId, check, options = {}) {
       updatePost,
       deletePost,
       createPost: options.createPost,
+      listComments: async () => [],
+      getLikeCount: async () => ({ count: 0 }),
+      getMyLike: async () => false,
+      ...options.reactions,
     },
   });
   const Component = load("src/screens/community/CommunityScreen.js").default;
@@ -716,6 +727,94 @@ test("refocus resumes a normal detail even when its first response never arrived
     { open: false, getPost }
   );
 });
+
+test("refocusing the same post preserves the comment draft while refreshing its content", async () => {
+  const post = { id: "10", title: "이전 제목", body: "내용", authorId: 1 };
+  const reactions = {
+    listComments: jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ id: 7, authorId: 2, content: "새로 달린 댓글" }]),
+    getLikeCount: jest.fn().mockResolvedValueOnce({ count: 0 }).mockResolvedValue({ count: 3 }),
+    getMyLike: jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true),
+  };
+  let finish;
+  const getPost = jest
+    .fn()
+    .mockResolvedValueOnce(post)
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    )
+    .mockRejectedValueOnce(Object.assign(new Error("권한 없음"), { status: 403 }));
+  await feed(
+    1,
+    async (root, { setFocused }) => {
+      const input = () => root.findByProps({ accessibilityLabel: "댓글 내용" });
+      await act(async () => input().props.onChangeText("작성 중인 댓글"));
+      await setFocused(false);
+      await setFocused(true);
+      expect(input().props.value).toBe("작성 중인 댓글");
+      await act(async () => finish({ ...post, title: "갱신한 제목" }));
+      expect(root.findByProps({ children: "갱신한 제목" })).toBeDefined();
+      expect(root.findByProps({ children: "새로 달린 댓글" })).toBeDefined();
+      expect(reaction(root, "좋아요 취소").props.label).toBe("좋아요 취소, 3개");
+      expect(input().props.value).toBe("작성 중인 댓글");
+      await setFocused(false);
+      await setFocused(true);
+      expect(root.findAllByProps({ accessibilityLabel: "댓글 내용" })).toHaveLength(0);
+      expect(root.findByProps({ children: "권한 없음" })).toBeDefined();
+    },
+    { getPost, realDetail: true, reactions }
+  );
+});
+
+test.each([true, false])(
+  "a refresh preserves the outcome of a pending comment (success=%s)",
+  async success => {
+    let finish;
+    const comment = { id: 7, authorId: 1, content: "보낸 댓글" };
+    const createComment = jest.fn(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = () => (success ? resolve(comment) : reject(new Error("댓글 전송 실패")));
+        })
+    );
+    const listComments = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue(success ? [comment] : []);
+    const getPost = jest.fn(async () => ({ id: "10", title: "글", body: "본문", authorId: 1 }));
+    await feed(
+      1,
+      async (root, { setFocused }) => {
+        await act(async () =>
+          root.findByProps({ accessibilityLabel: "댓글 내용" }).props.onChangeText(comment.content)
+        );
+        await act(async () => {
+          void root.findByProps({ label: "댓글 저장" }).props.onPress();
+        });
+        await setFocused(false);
+        await setFocused(true);
+        expect(listComments).toHaveBeenCalledTimes(1);
+        await act(async () => finish());
+        expect(createComment).toHaveBeenCalledTimes(1);
+        expect(listComments.mock.calls.length).toBeGreaterThan(1);
+        if (success) expect(root.findByProps({ children: comment.content })).toBeDefined();
+        else
+          expect(root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+            "댓글 전송 실패"
+          );
+        expect(root.findByProps({ accessibilityLabel: "댓글 내용" }).props.value).toBe(
+          success ? "" : comment.content
+        );
+      },
+      { getPost, realDetail: true, reactions: { createComment, listComments } }
+    );
+  }
+);
 
 test("refocusing a linked editor preserves its draft without fetching the detail or feed", () =>
   feed(

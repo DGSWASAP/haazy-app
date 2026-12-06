@@ -176,13 +176,13 @@ function CommunityContent({ profile }) {
   );
 
   const openPost = useCallback(
-    async id => {
+    async (id, refreshing = false) => {
       if (mutation.current) return;
       cancelRead();
       const controller = new AbortController();
       activeRequest.current = controller;
       showScreen("detail", id);
-      setSelected(null);
+      if (!refreshing) setSelected(null);
       setReadKind("detail");
       setError("");
       setNotice("");
@@ -191,13 +191,17 @@ function CommunityContent({ profile }) {
       try {
         const accessToken = await getAccessToken();
         if (controller.signal.aborted) return;
-        if (!accessToken)
+        if (!accessToken) {
+          setSelected(null);
           throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
+        }
         setToken(accessToken);
         const post = await getPost(id, accessToken, controller.signal);
         if (!controller.signal.aborted) setSelected(post);
       } catch (e) {
-        if (!controller.signal.aborted) setError(e.message);
+        if (controller.signal.aborted) return;
+        if ([401, 403, 404].includes(e.status)) setSelected(null);
+        setError(e.message);
       } finally {
         if (!controller.signal.aborted) {
           activeRequest.current = null;
@@ -247,7 +251,7 @@ function CommunityContent({ profile }) {
       } else if (mutation.current) {
         void observeWrite(mutation.current, owner);
       } else if (view.current.screen === "detail") {
-        openPost(view.current.id);
+        openPost(view.current.id, true);
       } else if (view.current.screen === "feed") {
         load();
       }
@@ -324,7 +328,7 @@ function CommunityContent({ profile }) {
           onBack={back}
           onHome={back}
           onMore={
-            selected
+            selected && !loading
               ? () => {
                   setMenuOpen(open => !open);
                   setConfirmDelete(false);
