@@ -37,7 +37,7 @@ export default StyleSheet.create({
     gap: 4,
     flexWrap: "wrap",
   },
-  stat: { flexDirection: "row", alignItems: "center", gap: 5 },
+  stat: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 6 },
   meta: { color: "#666666", fontSize: 12 },
   title: { fontSize: 18, lineHeight: 26, color: "#171717", fontWeight: "700", marginBottom: 12 },
   body: { fontSize: 16, lineHeight: 22, color: "#202020", marginBottom: 40 },

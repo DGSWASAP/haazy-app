@@ -27,8 +27,8 @@ export default function PostDetail({
 }) {
   const isAuthor = item =>
     Number.isSafeInteger(currentUserId) && currentUserId > 0 && item?.authorId === currentUserId;
-  const [comments, setComments] = useState([]);
-  const [replies, setReplies] = useState({});
+  const [comments, setComments] = useState(null);
+  const commentCount = comments?.length;
   const [count, setCount] = useState(null);
   const [footerHeight, setFooterHeight] = useState(0);
   const [content, setContent] = useState("");
@@ -47,25 +47,18 @@ export default function PostDetail({
   useEffect(() => {
     const controller = new AbortController();
     pending.current = true;
-    Promise.all([
+    Promise.allSettled([
       listComments(post.id, token, controller.signal),
       getLikeCount(post.id, token, controller.signal),
-    ])
-      .then(([items, result]) => {
-        if (!controller.signal.aborted) {
-          setComments(items);
-          setCount(result.count);
-        }
-      })
-      .catch(e => {
-        if (!controller.signal.aborted) setError(e.message);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          pending.current = false;
-          setLoaded({ postId: post.id, token });
-        }
-      });
+    ]).then(([commentsResult, likesResult]) => {
+      if (controller.signal.aborted) return;
+      setComments(commentsResult.status === "fulfilled" ? commentsResult.value : null);
+      setCount(likesResult.status === "fulfilled" ? likesResult.value.count : null);
+      const failure = [commentsResult, likesResult].find(result => result.status === "rejected");
+      setError(failure?.reason?.message ?? "");
+      pending.current = false;
+      setLoaded({ postId: post.id, token });
+    });
     return () => controller.abort();
   }, [post.id, token]);
   async function run(task) {
@@ -84,7 +77,9 @@ export default function PostDetail({
   }
   async function refreshReplies(commentId) {
     const items = await listReplies(post.id, commentId, token);
-    setReplies(current => ({ ...current, [commentId]: items }));
+    setComments(
+      current => current && [...current.filter(item => item.parentId !== commentId), ...items]
+    );
   }
   function toggleLike() {
     return run(async () => {
@@ -106,12 +101,18 @@ export default function PostDetail({
       if (edit) {
         await updateComment(post.id, edit.comment.id, draft.trim(), token);
         setEditing(null);
-      } else if (parent !== null) {
-        await createReply(post.id, parent, draft.trim(), token);
-        setReplyDrafts(current => ({ ...current, [parent]: "" }));
       } else {
-        await createComment(post.id, draft.trim(), token);
-        setContent("");
+        const added =
+          parent === null
+            ? await createComment(post.id, draft.trim(), token)
+            : await createReply(post.id, parent, draft.trim(), token);
+        if (added?.id != null) {
+          setComments(
+            current => current && [...current.filter(item => item.id !== added.id), added]
+          );
+        }
+        if (parent === null) setContent("");
+        else setReplyDrafts(current => ({ ...current, [parent]: "" }));
       }
       if (parent !== null) await refreshReplies(parent);
       else setComments(await listComments(post.id, token));
@@ -144,21 +145,15 @@ export default function PostDetail({
       if (editing?.comment.id === comment.id || editing?.parent === comment.id) {
         setEditing(null);
       }
+      setComments(
+        current =>
+          current?.filter(item => item.id !== comment.id && item.parentId !== comment.id) ?? null
+      );
       if (parent !== null) {
-        setReplies(current => ({
-          ...current,
-          [parent]: current[parent]?.filter(item => item.id !== comment.id),
-        }));
         await refreshReplies(parent);
       } else {
         if (openCommentId === comment.id) setOpenCommentId(null);
         setReplyDrafts(current => ({ ...current, [comment.id]: "" }));
-        setComments(current => current.filter(item => item.id !== comment.id));
-        setReplies(current => {
-          const next = { ...current };
-          delete next[comment.id];
-          return next;
-        });
         setComments(await listComments(post.id, token));
       }
     });
@@ -265,6 +260,7 @@ export default function PostDetail({
   function row(comment, parent) {
     const isReply = parent !== null;
     const expanded = !isReply && openCommentId === comment.id;
+    const replies = expanded ? comments.filter(item => item.parentId === comment.id) : [];
     const ownComment = isAuthor(comment);
     const menuOpen = menu?.id === comment.id && menu.parent === parent;
     const name =
@@ -330,8 +326,8 @@ export default function PostDetail({
         </View>
         {expanded && (
           <>
-            {replies[comment.id]?.map(item => row(item, comment.id))}
-            {loadingReplies && !replies[comment.id] && (
+            {replies.map(item => row(item, comment.id))}
+            {loadingReplies && replies.length === 0 && (
               <ActivityIndicator accessibilityLabel="대댓글 불러오는 중" color="#737373" />
             )}
             {composer(comment.id)}
@@ -366,7 +362,7 @@ export default function PostDetail({
         <View style={detailStyles.article}>
           <View style={detailStyles.stats}>
             <Action
-              label={liked ? "좋아요 취소" : "좋아요 추가"}
+              label={`${liked ? "좋아요 취소" : "좋아요 추가"}, ${count == null ? "개수 미확인" : `${count}개`}`}
               disabled={busy}
               selected={liked}
               onPress={toggleLike}
@@ -377,13 +373,14 @@ export default function PostDetail({
                 size={23}
                 color={liked ? "#D32F2F" : "#202020"}
               />
+              <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
+                {count ?? "—"}
+              </Text>
             </Action>
-            <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
-              좋아요 {count ?? "—"}
-            </Text>
             <Action
-              label="댓글 작성으로 이동"
+              label={`댓글 작성으로 이동, ${commentCount == null ? "개수 미확인" : `${commentCount}개`}`}
               disabled={busy}
+              style={detailStyles.stat}
               onPress={() => {
                 setMenu(null);
                 setOpenCommentId(null);
@@ -392,6 +389,9 @@ export default function PostDetail({
               }}
             >
               <Icon name="chatbubble-outline" size={21} color="#202020" />
+              <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
+                {commentCount ?? "—"}
+              </Text>
             </Action>
           </View>
           {!!post.title && (
@@ -404,10 +404,10 @@ export default function PostDetail({
         <View accessibilityLabel="댓글" style={detailStyles.comments}>
           {loaded?.postId !== post.id || loaded?.token !== token ? (
             <ActivityIndicator accessibilityLabel="댓글 불러오는 중" color="#737373" />
-          ) : comments.length === 0 && !error ? (
+          ) : commentCount === 0 && !error ? (
             <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>
           ) : null}
-          {comments.filter(item => item.parentId == null).map(item => row(item, null))}
+          {comments?.filter(item => item.parentId == null).map(item => row(item, null))}
         </View>
       </ScrollView>
       <View

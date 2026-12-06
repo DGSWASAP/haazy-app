@@ -14,7 +14,14 @@ const hosts = Object.fromEntries(
     "Image",
   ].map(name => [name, name])
 );
+const reaction = (root, action) =>
+  root.findAllByType("Action").find(node => node.props.label?.startsWith(`${action}, `));
+
 async function detail(currentUserId, check, getCount = async () => ({ count: 3 }), post = {}, api) {
+  const replies = [
+    { id: 3, authorId: 1, parentId: 2, content: "내 답글" },
+    { id: 4, authorId: 2, parentId: 2, content: "다른 답글" },
+  ];
   const load = createLoader({
     "react-native": { ...hosts, StyleSheet: { create: styles => styles } },
     "./CommunityUI": { Avatar: "Avatar", Action: "Action", Icon: "Icon", styles: {} },
@@ -24,13 +31,11 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
       listComments: async () => [
         { id: 1, authorId: 1, content: "내 댓글", parentId: null },
         { id: 2, authorId: 2, authorNickname: "댓글 별명", content: "다른 댓글", parentId: null },
+        ...replies,
       ],
       getLikeCount: getCount,
       createComment: async () => {},
-      listReplies: async () => [
-        { id: 3, authorId: 1, parentId: 2, content: "내 답글" },
-        { id: 4, authorId: 2, parentId: 2, content: "다른 답글" },
-      ],
+      listReplies: async () => replies,
       ...api,
     },
   });
@@ -376,7 +381,7 @@ test("normalize_post_prefers_server_metadata_and_keeps_zero_counts", () => {
   ).toMatchObject({ name: "별명", category: "일상", likesCount: 0, commentsCount: 2 });
 });
 
-test("like_count_is_unknown_while_loading_and_zero_only_after_server_confirmation", async () => {
+test("reaction buttons display only icons and confirmed counts", async () => {
   let resolve;
   const response = new Promise(done => {
     resolve = done;
@@ -384,15 +389,75 @@ test("like_count_is_unknown_while_loading_and_zero_only_after_server_confirmatio
   await detail(
     1,
     async root => {
-      const visibleText = () =>
-        root.findAllByType("Text").map(node => [node.props.children].flat().join(""));
-      expect(visibleText()).toContain("좋아요 —");
+      const like = () => reaction(root, "좋아요 추가");
+      const comment = () => reaction(root, "댓글 작성으로 이동");
+      const visibleCount = button => button().findByType("Text").props.children;
+      expect(like().findByType("Icon").props.name).toBe("heart-outline");
+      expect(comment().findByType("Icon").props.name).toBe("chatbubble-outline");
+      expect(visibleCount(like)).toBe("—");
+      expect(visibleCount(comment)).toBe("—");
       await act(async () => resolve({ count: 0 }));
-      expect(visibleText()).toContain("좋아요 0");
+      expect(visibleCount(like)).toBe(0);
+      expect(visibleCount(comment)).toBe(4);
+      expect(like().props.label).toBe("좋아요 추가, 0개");
+      expect(comment().props.label).toBe("댓글 작성으로 이동, 4개");
     },
     () => response
   );
 });
+
+test("the comment count includes replies and stays current when a reply is added or removed", () => {
+  const comment = { id: 1, authorId: 1, content: "내 댓글", parentId: null };
+  let replies = [{ id: 2, authorId: 1, parentId: 1, content: "첫 답글" }];
+  const listReplies = jest.fn(async () => replies);
+  return detail(
+    1,
+    async root => {
+      const count = () => reaction(root, "댓글 작성으로 이동").findByType("Text").props.children;
+      const press = label => act(async () => root.findByProps({ label }).props.onPress());
+      expect(count()).toBe(2);
+      await act(async () =>
+        root.findByProps({ accessibilityLabel: "사용자 1, 내 댓글" }).props.onPress()
+      );
+      await act(async () =>
+        root.findByProps({ accessibilityLabel: "대댓글 내용" }).props.onChangeText("새 답글")
+      );
+      listReplies.mockRejectedValueOnce(new Error("답글 조회 실패"));
+      await press("대댓글 저장");
+      expect(count()).toBe(3);
+      await act(async () => root.findAllByProps({ label: "댓글 더보기" }).at(-1).props.onPress());
+      await press("댓글 삭제");
+      await press("댓글 삭제 확인");
+      expect(count()).toBe(2);
+    },
+    undefined,
+    {},
+    {
+      listComments: async () => [comment, ...replies],
+      listReplies,
+      createReply: async () => {
+        const added = { id: 3, authorId: 1, parentId: 1, content: "새 답글" };
+        replies = [...replies, added];
+        return added;
+      },
+      deleteReply: async (_postId, _parentId, replyId) => {
+        replies = replies.filter(reply => reply.id !== replyId);
+      },
+    }
+  );
+});
+
+test("a successful comments read still shows its count when the likes read fails", () =>
+  detail(
+    1,
+    root => {
+      expect(reaction(root, "좋아요 추가").findByType("Text").props.children).toBe("—");
+      expect(reaction(root, "댓글 작성으로 이동").findByType("Text").props.children).toBe(4);
+    },
+    async () => {
+      throw new Error("좋아요 수 조회 실패");
+    }
+  ));
 
 test("the same heart submits and cancels a like even if the count refresh fails", async () => {
   const likePost = jest.fn(async () => {});
@@ -405,15 +470,15 @@ test("the same heart submits and cancels a like even if the count refresh fails"
   await detail(
     1,
     async root => {
-      const add = root.findByProps({ label: "좋아요 추가" });
+      const add = reaction(root, "좋아요 추가");
       expect(add.findByType("Icon").props.name).toBe("heart-outline");
-      expect(root.findAllByProps({ label: "좋아요 취소" })).toHaveLength(0);
+      expect(reaction(root, "좋아요 취소")).toBeUndefined();
       await act(async () => add.props.onPress());
-      const cancel = root.findByProps({ label: "좋아요 취소" });
+      const cancel = reaction(root, "좋아요 취소");
       expect(cancel.props.selected).toBe(true);
       expect(cancel.findByType("Icon").props).toMatchObject({ name: "heart", color: "#D32F2F" });
       await act(async () => cancel.props.onPress());
-      expect(root.findByProps({ label: "좋아요 추가" }).props.selected).toBe(false);
+      expect(reaction(root, "좋아요 추가").props.selected).toBe(false);
       expect(likePost).toHaveBeenCalledWith(10, "token");
       expect(unlikePost).toHaveBeenCalledWith(10, "token");
     },
@@ -429,10 +494,10 @@ test("like conflicts and missing like records reconcile the heart with the serve
   await detail(
     1,
     async root => {
-      await act(async () => root.findByProps({ label: "좋아요 추가" }).props.onPress());
-      expect(root.findByProps({ label: "좋아요 취소" }).props.selected).toBe(true);
-      await act(async () => root.findByProps({ label: "좋아요 취소" }).props.onPress());
-      expect(root.findByProps({ label: "좋아요 추가" }).props.selected).toBe(false);
+      await act(async () => reaction(root, "좋아요 추가").props.onPress());
+      expect(reaction(root, "좋아요 취소").props.selected).toBe(true);
+      await act(async () => reaction(root, "좋아요 취소").props.onPress());
+      expect(reaction(root, "좋아요 추가").props.selected).toBe(false);
       expect(root.findAllByProps({ accessibilityRole: "alert" })).toHaveLength(0);
     },
     undefined,
@@ -701,13 +766,13 @@ test("comment_shortcut_returns_to_the_top_level_composer", () =>
     await press("댓글 더보기");
     await press("댓글 수정");
     expect(input().props.value).toBe("내 댓글");
-    await press("댓글 작성으로 이동");
+    await act(async () => reaction(root, "댓글 작성으로 이동").props.onPress());
     expect(input().props.value).toBe("댓글 초안");
     await act(async () =>
       root.findByProps({ accessibilityLabel: "댓글 별명, 다른 댓글" }).props.onPress()
     );
     expect(root.findAllByProps({ accessibilityLabel: "대댓글 내용" })).toHaveLength(1);
-    await press("댓글 작성으로 이동");
+    await act(async () => reaction(root, "댓글 작성으로 이동").props.onPress());
     expect(root.findAllByProps({ accessibilityLabel: "대댓글 내용" })).toHaveLength(0);
     expect(input().props.value).toBe("댓글 초안");
   }));
