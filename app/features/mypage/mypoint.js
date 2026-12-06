@@ -54,7 +54,7 @@ export default function MyPoint() {
   const pending = useRef(null);
   const [saving, setSaving] = useState(false);
   const savingAction = useRef(false);
-  const chargeAttempt = useRef(null);
+  const chargeAttempts = useRef(null);
   const [filter, setFilter] = useState("all");
   const [history, setHistory] = useState({ ownerId: profile.id, items: [] });
   const transactions = history.ownerId === profile.id ? history.items : [];
@@ -206,16 +206,18 @@ export default function MyPoint() {
         const { token, signal } = await getScope();
         chargeSignal = signal;
         if (signal.aborted) return;
-        const previous = chargeAttempt.current;
-        const requestId =
-          previous?.identityRevision === identityRevision &&
-          previous?.recipientId === recipient.id &&
-          previous?.amount === amount
-            ? previous.requestId
-            : createRequestId();
-        chargeAttempt.current = { identityRevision, recipientId: recipient.id, amount, requestId };
+        if (
+          chargeAttempts.current?.identityRevision !== identityRevision ||
+          chargeAttempts.current?.ownerId !== profile.id
+        ) {
+          chargeAttempts.current = { identityRevision, ownerId: profile.id, requests: new Map() };
+        }
+        const requests = chargeAttempts.current.requests;
+        const key = JSON.stringify([String(recipient.id), amount]);
+        const requestId = requests.get(key) ?? createRequestId();
+        requests.set(key, requestId);
         await chargeUserPoints(recipient.id, { amount, requestId }, token, signal);
-        chargeAttempt.current = null;
+        requests.delete(key);
         if (signal.aborted) return;
         setModalOwner(null);
         if (String(recipient.id) === String(profile.id)) loadHistory();

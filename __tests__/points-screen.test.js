@@ -78,7 +78,9 @@ async function screen(
         __esModule: true,
       },
       "@services/api/admin/adminApi": { MAX_POINT_CHARGE: 2_147_483_647, ...admin },
-      "@services/requestId": { createRequestId: () => "00000000-0000-4000-8000-000000000001" },
+      "@services/requestId": {
+        createRequestId: admin.createRequestId ?? (() => "00000000-0000-4000-8000-000000000001"),
+      },
       "@/providers/CurrentUserProvider": {
         useCurrentUser: () => ({
           status: "authenticated",
@@ -314,4 +316,39 @@ test("pull_to_refresh_reloads_point_summary_and_recovers_from_failure", () => {
       };
     }
   );
+});
+
+test("admin retains the id of an uncertain charge after confirming a different amount", () => {
+  const searchUsers = jest.fn(async () => [{ id: 8, email: "student@example.com", name: "학생" }]);
+  const chargeUserPoints = jest.fn()
+    .mockRejectedValueOnce(new Error("연결 끊김"))
+    .mockResolvedValue(undefined);
+  const createRequestId = jest.fn()
+    .mockReturnValueOnce("00000000-0000-4000-8000-000000000001")
+    .mockReturnValueOnce("00000000-0000-4000-8000-000000000002")
+    .mockReturnValue("00000000-0000-4000-8000-000000000003");
+
+  return screen(async ({ root, alerts }) => {
+    const control = label => root().findByProps({ accessibilityLabel: label }).props;
+    const select = async () => {
+      await act(async () => control("포인트 충전하기").onPress());
+      await act(async () => control("충전 대상 이메일 검색").onChangeText("Stu"));
+      await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
+      await act(async () => control("학생, student@example.com").onPress());
+    };
+    const charge = async amount => {
+      await act(async () => control("충전 금액").onChangeText(amount));
+      await act(async () => control("포인트 금액 확인").onPress());
+    };
+    await select();
+    await charge("500");
+    expect(alerts.mock.calls.at(-1)[0]).toContain("충전 결과 확인 필요");
+    await charge("600");
+    await select();
+    await charge("500");
+    expect(chargeUserPoints).toHaveBeenCalledTimes(3);
+    const [first, second, retry] = chargeUserPoints.mock.calls.map(call => call[1].requestId);
+    expect(second).not.toBe(first);
+    expect(retry).toBe(first);
+  }, undefined, { searchUsers, chargeUserPoints, createRequestId });
 });
