@@ -23,6 +23,17 @@ import { getAccessToken } from "../../services/session";
 
 const PAGE_SIZE = 20;
 
+function chronologicalKey({ createdAt }) {
+  if (typeof createdAt !== "string") return 0n;
+  const fraction = /\.\d{3}(\d{1,6})(?=Z|[+-]\d{2}:?\d{2}|$)/i.exec(createdAt);
+  const milliseconds = Date.parse(
+    fraction ? createdAt.replace(fraction[0], fraction[0].slice(0, 4)) : createdAt
+  );
+  if (!Number.isFinite(milliseconds)) return 0n;
+  // Date.parse normalizes the time zone but only preserves the first three fractional digits.
+  return BigInt(milliseconds) * 1_000_000n + BigInt((fraction?.[1] ?? "").padEnd(6, "0"));
+}
+
 function unpackPage(response) {
   if (Array.isArray(response)) {
     return { items: response, hasMore: false };
@@ -43,6 +54,7 @@ export default function LostFoundScreen() {
   const keyword = searchInput.query === query ? searchInput.value : query;
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  const [errandBoundary, setErrandBoundary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errandFailure, setErrandFailure] = useState(null);
@@ -66,10 +78,6 @@ export default function LostFoundScreen() {
       else {
         setLoading(true);
         setLoadingMore(false);
-        if (!lostOnly) {
-          setPage(0);
-          setHasMore(false);
-        }
         if (action === "refresh" || readLost) setLostFailure(null);
       }
       if (!lostOnly) setErrandFailure(null);
@@ -114,9 +122,14 @@ export default function LostFoundScreen() {
                 ...nextItems,
               ].map(item => [`${item.board}-${item.id}`, item])
             ).values(),
-          ].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+          ].sort((a, b) => Number(chronologicalKey(b) - chronologicalKey(a)))
         );
         if (result) {
+          const boundary = result.items.reduce((earliest, item) => {
+            const key = chronologicalKey(item);
+            return earliest === null || key < earliest ? key : earliest;
+          }, null);
+          setErrandBoundary(previous => (append && boundary === null ? previous : boundary));
           setHasMore(result.hasMore);
           setPage(nextPage);
         }
@@ -145,6 +158,9 @@ export default function LostFoundScreen() {
   useFocusEffect(
     useCallback(() => {
       setItems([]);
+      setPage(0);
+      setHasMore(false);
+      setErrandBoundary(null);
       loadItems();
       return () => {
         pending.current?.abort();
@@ -229,6 +245,16 @@ export default function LostFoundScreen() {
     </View>
   );
 
+  // Older lost items stay buffered until the errand cursor has reached their date.
+  const visibleItems =
+    filter === "all" && hasMore
+      ? items.filter(
+          item =>
+            item.board === "errand" ||
+            (errandBoundary !== null && chronologicalKey(item) >= errandBoundary)
+        )
+      : items;
+
   let listContent = null;
   if (loading && items.length === 0) {
     listContent = (
@@ -272,7 +298,7 @@ export default function LostFoundScreen() {
       {header}
       <FlatList
         contentContainerStyle={styles.listContent}
-        data={listContent ? [] : items}
+        data={listContent ? [] : visibleItems}
         numColumns={2}
         columnWrapperStyle={styles.gridRow}
         keyExtractor={item => `${item.board}-${item.id}`}
