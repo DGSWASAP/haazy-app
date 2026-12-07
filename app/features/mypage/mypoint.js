@@ -29,6 +29,9 @@ const FILTERS = [
   { id: "spend", label: "사용 (-)" },
 ];
 
+// An unconfirmed charge must reuse its request ID after the screen is reopened.
+let pendingCharges;
+
 function showChargeAlert(title, message) {
   if (Platform.OS === "web") window.alert(`${title}\n${message}`);
   else Alert.alert(title, message);
@@ -54,7 +57,6 @@ export default function MyPoint() {
   const pending = useRef(null);
   const [saving, setSaving] = useState(false);
   const savingAction = useRef(false);
-  const chargeAttempts = useRef(null);
   const [filter, setFilter] = useState("all");
   const [history, setHistory] = useState({ ownerId: profile.id, items: [] });
   const transactions = history.ownerId === profile.id ? history.items : [];
@@ -207,18 +209,18 @@ export default function MyPoint() {
         chargeSignal = signal;
         if (signal.aborted) return;
         if (
-          chargeAttempts.current?.identityRevision !== identityRevision ||
-          chargeAttempts.current?.ownerId !== profile.id
+          pendingCharges?.identityRevision !== identityRevision ||
+          pendingCharges?.ownerId !== profile.id
         ) {
-          chargeAttempts.current = { identityRevision, ownerId: profile.id, requests: new Map() };
+          pendingCharges = { identityRevision, ownerId: profile.id, requests: new Map() };
         }
-        const requests = chargeAttempts.current.requests;
+        const { requests } = pendingCharges;
         const key = JSON.stringify([String(recipient.id), amount]);
         const requestId = requests.get(key) ?? createRequestId();
         requests.set(key, requestId);
         await chargeUserPoints(recipient.id, { amount, requestId }, token, signal);
-        requests.delete(key);
         if (signal.aborted) return;
+        if (requests.get(key) === requestId) requests.delete(key);
         setModalOwner(null);
         if (String(recipient.id) === String(profile.id)) loadHistory();
         showChargeAlert(

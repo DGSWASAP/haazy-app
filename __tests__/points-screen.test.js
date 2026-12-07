@@ -119,6 +119,12 @@ async function screen(
       },
       root: () => tree.root,
       list: () => tree.root.findByType("FlatList"),
+      remount: async () => {
+        await act(async () => tree.unmount());
+        await act(async () => {
+          tree = create(React.createElement(MyPoint));
+        });
+      },
       setFocused: async value => {
         focused = value;
         await act(async () => tree.update(React.createElement(MyPoint)));
@@ -318,7 +324,7 @@ test("pull_to_refresh_reloads_point_summary_and_recovers_from_failure", () => {
   );
 });
 
-test("admin retains the id of an uncertain charge after confirming a different amount", () => {
+test("admin retains the id of an uncertain charge after another charge and a screen remount", () => {
   const searchUsers = jest.fn(async () => [{ id: 8, email: "student@example.com", name: "학생" }]);
   const chargeUserPoints = jest.fn()
     .mockRejectedValueOnce(new Error("연결 끊김"))
@@ -328,7 +334,7 @@ test("admin retains the id of an uncertain charge after confirming a different a
     .mockReturnValueOnce("00000000-0000-4000-8000-000000000002")
     .mockReturnValue("00000000-0000-4000-8000-000000000003");
 
-  return screen(async ({ root, alerts }) => {
+  return screen(async ({ root, alerts, remount }) => {
     const control = label => root().findByProps({ accessibilityLabel: label }).props;
     const select = async () => {
       await act(async () => control("포인트 충전하기").onPress());
@@ -344,6 +350,7 @@ test("admin retains the id of an uncertain charge after confirming a different a
     await charge("500");
     expect(alerts.mock.calls.at(-1)[0]).toContain("충전 결과 확인 필요");
     await charge("600");
+    await remount();
     await select();
     await charge("500");
     expect(chargeUserPoints).toHaveBeenCalledTimes(3);
