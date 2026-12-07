@@ -8,7 +8,7 @@
 
 
 ## 템플릿
-- `.github/workflows/ISSUE_TEMPLATE`에 따른다.
+- `.github/ISSUE_TEMPLATE`에 따른다.
   - `feature_request`: 기능 구현
   - `enhancement`: 기능 개선
   - `bug_report`: 예기치 못한 동작이나 오류
@@ -19,7 +19,7 @@
 ## PR 작성 템플릿
 
 - 제목 예시: `[Feature] Swagger 전체 API 연동 및 인증·커뮤니티·심부름 화면 구현`
-- PR 본문 작성 예시는 `.github/workflows/PULL_REQEST_TEMPLATE.md`에 따릅니다.
+- PR 본문 작성 예시는 `.github/PULL_REQUEST_TEMPLATE.md`에 따릅니다.
 
 ## PR 규칙
 

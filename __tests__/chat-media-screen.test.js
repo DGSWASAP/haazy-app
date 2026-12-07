@@ -3,7 +3,7 @@ const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-async function mount(props = {}, platform = "web") {
+async function mount(props = {}, platform = "web", metrics) {
   let photo = null,
     sequence = 0,
     messages = props.initialMessages || [];
@@ -28,6 +28,12 @@ async function mount(props = {}, platform = "web") {
             "ScrollView",
           ].map(x => [x, x])
         ),
+        ...(metrics && {
+          Pressable: props => {
+            if (props.testID?.startsWith("message-")) metrics.rows++;
+            return React.createElement("Pressable", props);
+          },
+        }),
         StyleSheet: { create: v => v },
         BackHandler: { addEventListener: () => ({ remove() {} }) },
         Platform: { OS: platform, select: v => v[platform] || v.native || v.default },
@@ -229,6 +235,41 @@ test("the photo dropdown requires confirmation and server success to delete a li
     await act(async () => action("사진 삭제 확인").props.onPress());
     expect(remove).toHaveBeenLastCalledWith("42");
     expect(menu()).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("typing does not repeat message calculations or render visible bubbles", async () => {
+  const counts = { copies: 0, readScans: 0, rows: 0 };
+  const messages = Array.from({ length: 12 }, (_, index) => ({
+    id: String(index + 1),
+    from: "user",
+    text: "메시지",
+    get isRead() {
+      counts.readScans++;
+      return true;
+    },
+  }));
+  messages[Symbol.iterator] = function () {
+    counts.copies++;
+    return Array.prototype[Symbol.iterator].call(this);
+  };
+  const h = await mount(
+    { initialMessages: messages, onSendMessage: async () => true },
+    "web",
+    counts
+  );
+  try {
+    expect(counts).toEqual({ copies: 1, readScans: 1, rows: 12 });
+    Object.assign(counts, { copies: 0, readScans: 0, rows: 0 });
+    for (const draft of ["a", "ab", "abc", "abcd"]) {
+      await act(async () => h.tree.root.findByType("TextInput").props.onChangeText(draft));
+    }
+    expect(h.tree.root.findByType("TextInput").props.value).toBe("abcd");
+    expect(counts).toEqual({ copies: 0, readScans: 0, rows: 0 });
+    await h.messages([...messages, { id: "13", from: "user", text: "새 메시지", isRead: true }]);
+    expect(h.tree.root.findByType("FlatList").props.data[0].id).toBe("13");
   } finally {
     await h.close();
   }
