@@ -31,9 +31,9 @@ test("inquiry retries preserve drafts and UUIDs, answers are shown, and replacin
     },
     "../../../src/components/PrimaryButton": { PrimaryButton: "Button" },
     "../../../src/providers/CurrentUserProvider": {
-      useCurrentUser: () => ({ identityRevision }),
+      useIdentityRevision: () => identityRevision,
     },
-    "../providers/CurrentUserProvider": { useCurrentUser: () => ({ identityRevision }) },
+    "../providers/CurrentUserProvider": { useIdentityRevision: () => identityRevision },
     "../services/session": {
       getSession: async () => ({ accessToken: `token-${identityRevision}`, identityRevision }),
     },

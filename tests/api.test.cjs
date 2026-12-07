@@ -632,6 +632,37 @@ test("community posts send the requested zero-based page and size", async () => 
   }
 });
 
+test("community list and detail preserve adjacent int64 post IDs on the wire", async () => {
+  const local = harness();
+  const service = local.load("src/services/api/community/communityApi.js");
+  local.storage.set("userToken", "token");
+  const ids = ["9007199254740992", "9007199254740993"];
+  const rawPost = id => `{"id":${id},"title":"제목","content":"내용"}`;
+  local.setReply(200, `[${ids.map(rawPost).join(",")}]`);
+  const posts = await service.listPosts("token");
+  assert.deepEqual(
+    Array.from(posts, post => post.id),
+    ids
+  );
+  local.setReply(200, rawPost(ids[1]));
+  assert.equal((await service.getPost(posts[1].id, "token")).id, ids[1]);
+  assert.equal(new URL(local.calls.at(-1).url).pathname, `/community/posts/${ids[1]}`);
+});
+
+test("personal like state comes from the authenticated likes/me response", async () => {
+  const local = harness();
+  const service = local.load("src/services/api/community/communityApi.js");
+  local.storage.set("userToken", "token");
+  for (const likedByMe of [true, false]) {
+    local.setReply(200, { likedByMe });
+    assert.equal(await service.getMyLike(42, "token"), likedByMe);
+    assert.equal(new URL(local.calls.at(-1).url).pathname, "/community/posts/42/likes/me");
+    assert.equal(local.calls.at(-1).options.headers.Authorization, "Bearer token");
+  }
+  local.setReply(200, { likedByMe: "false" });
+  await assert.rejects(() => service.getMyLike(42, "token"), /좋아요 상태/);
+});
+
 test("like_count_rejects_unknown_or_invalid_totals_instead_of_inventing_zero", async () => {
   const local = harness(),
     service = local.load("src/services/api/community/communityApi.js");

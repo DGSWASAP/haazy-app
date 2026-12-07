@@ -278,6 +278,26 @@ test("cancelled selection and failed generation preserve existing editor text", 
   }
 });
 
+test("applying a community draft keeps the selected web photo until the editor closes", async () => {
+  const h = await mount("COMMUNITY", {}, "web");
+  h.pick.mockResolvedValueOnce({
+    canceled: false,
+    assets: [{ uri: "blob:attachment", mimeType: "image/png", fileSize: 100 }],
+  });
+  try {
+    await h.press(select);
+    await h.confirm();
+    await h.press(apply);
+    expect(h.apply).toHaveBeenCalledWith({ title: "AI 제목", content: "AI 내용" });
+    await h.render({ title: "AI 제목", content: "AI 내용" });
+    expect(h.tree.root.findByType("Image").props.source.uri).toBe("blob:attachment");
+    expect(h.revokeObjectURL).not.toHaveBeenCalled();
+  } finally {
+    await h.dispose();
+  }
+  expect(h.revokeObjectURL).toHaveBeenCalledWith("blob:attachment");
+});
+
 test("web previews release replaced, rejected and abandoned object URLs", async () => {
   const h = await mount("LOST", {}, "web");
   const result = (uri, mimeType = "image/png") => ({
