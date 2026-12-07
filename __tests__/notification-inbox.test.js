@@ -135,6 +135,57 @@ test("an unread invite opens a member preview and decisions wait for server ackn
   }
 });
 
+test.each(["close button", "system back action"])(
+  "the %s dismisses a loading invite preview without blocking other notifications",
+  async method => {
+    const invites = [
+      notify("11", { type: "CHAT_INVITATION", title: "스터디", targetId: "100" }),
+      notify("13", { source: "NOTICE", type: "NOTICE", title: "공지 제목", targetId: "91" }),
+    ];
+    let resolvePreview;
+    const getChatInvitation = jest.fn(
+      () =>
+        new Promise(resolve => {
+          resolvePreview = resolve;
+        })
+    );
+    const target = { pathname: "/features/mypage/notices", params: { noticeId: "91" } };
+    const h = await mount(
+      "NotificationInboxScreen",
+      {
+        listNotifications: async () => ({ content: invites, page: 0, hasNext: false }),
+        markNotificationRead: async () => null,
+        notificationTarget: () => target,
+      },
+      { getChatInvitation }
+    );
+    try {
+      await act(async () => {
+        void h.byLabel("스터디, 읽지 않음").props.onPress();
+      });
+      expect(h.byLabel("참여자 불러오는 중")).toBeDefined();
+      const signal = getChatInvitation.mock.calls[0][2];
+      const modal = h.tree.root.findByType("Modal");
+      if (method === "close button") {
+        const close = modal.findByType("Pressable");
+        expect(close.props.disabled).not.toBe(true);
+        await act(async () => close.props.onPress());
+      } else {
+        await act(async () => modal.props.onRequestClose());
+      }
+      expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
+      expect(signal.aborted).toBe(true);
+
+      await act(async () => h.byLabel("공지 제목, 읽지 않음").props.onPress());
+      expect(h.push).toHaveBeenCalledWith(target);
+      await act(async () => resolvePreview({ roomName: "스터디", members: [] }));
+      expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
+    } finally {
+      await h.close();
+    }
+  }
+);
+
 test("red badge clears at the expiry and after the server reports all recent alerts read", async () => {
   let now = Date.parse("2026-12-05T00:00:00Z");
   class ClockDate extends Date {

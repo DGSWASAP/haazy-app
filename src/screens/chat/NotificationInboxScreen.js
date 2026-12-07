@@ -113,6 +113,7 @@ export default function NotificationInboxScreen() {
         controller.abort();
         scope.current = null;
         reading.current = null;
+        action.current?.controller.abort();
         action.current = null;
         setWorking(null);
         setPreview(null);
@@ -120,18 +121,33 @@ export default function NotificationInboxScreen() {
     }, [load])
   );
 
+  function closePreview() {
+    if (action.current?.isPreview) {
+      action.current.controller.abort();
+      action.current = null;
+      setWorking(null);
+    }
+    setPreview(null);
+  }
+
   async function activate(entry, decision) {
-    const signal = scope.current?.signal;
-    if (!signal || signal.aborted || action.current || (reading.current && !reading.current.quiet))
+    const scopeSignal = scope.current?.signal;
+    if (
+      !scopeSignal ||
+      scopeSignal.aborted ||
+      action.current ||
+      (reading.current && !reading.current.quiet)
+    )
       return;
     reading.current = null;
-    const request = {};
+    const isInvite = entry.type === "CHAT_INVITATION";
+    const request = { controller: new AbortController(), isPreview: isInvite && !decision };
+    const { signal } = request.controller;
     const key = entryKey(entry);
     action.current = request;
     setWorking(key);
     setError("");
-    const isInvite = entry.type === "CHAT_INVITATION";
-    if (isInvite && !decision) setPreview({ roomName: titleOf(entry), loading: true });
+    if (request.isPreview) setPreview({ roomName: titleOf(entry), loading: true });
     let reload = false;
     try {
       if (decision) {
@@ -175,7 +191,7 @@ export default function NotificationInboxScreen() {
     } catch (failure) {
       if (signal.aborted) return;
       const message = failure.message || "알림을 처리하지 못했습니다.";
-      if (isInvite && !decision) setPreview({ roomName: titleOf(entry), error: message });
+      if (request.isPreview) setPreview({ roomName: titleOf(entry), error: message });
       else setError(message);
       if (decision && failure.status === 409) reload = true;
     } finally {
@@ -184,7 +200,7 @@ export default function NotificationInboxScreen() {
         setWorking(null);
         if (reload) {
           await load();
-          if (!signal.aborted) setError("초대 상태가 변경됐습니다. 최신 알림을 확인해주세요.");
+          if (!scopeSignal.aborted) setError("초대 상태가 변경됐습니다. 최신 알림을 확인해주세요.");
         }
       }
     }
@@ -295,13 +311,7 @@ export default function NotificationInboxScreen() {
         ) : null}
       </ScrollView>
       {preview ? (
-        <Modal
-          transparent
-          animationType="fade"
-          onRequestClose={() => {
-            if (!preview.loading) setPreview(null);
-          }}
-        >
+        <Modal transparent animationType="fade" onRequestClose={closePreview}>
           <View style={styles.overlay}>
             <View accessibilityViewIsModal style={styles.dialog}>
               <Text accessibilityRole="header" style={styles.title}>
@@ -327,12 +337,7 @@ export default function NotificationInboxScreen() {
                   </View>
                 ))}
               </ScrollView>
-              <Pressable
-                accessibilityRole="button"
-                disabled={preview.loading}
-                style={styles.more}
-                onPress={() => setPreview(null)}
-              >
+              <Pressable accessibilityRole="button" style={styles.more} onPress={closePreview}>
                 <Text style={styles.title}>닫기</Text>
               </Pressable>
             </View>
