@@ -12,6 +12,7 @@ function setup(api, params = {}, profileId = 1) {
       Text: "Text",
       Pressable: "Pressable",
       ActivityIndicator: "ActivityIndicator",
+      Modal: "Modal",
       StyleSheet: { create: value => value },
     },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
@@ -109,7 +110,13 @@ test("blocking needs confirmation, never blocks self, and only shows success aft
     });
     expect(tree.toJSON()).toBeNull();
     await act(async () => tree.update(React.createElement(Component, { userId: 2 })));
-    await act(async () => tree.root.findByProps({ title: "사용자 차단" }).props.onPress());
+    expect(tree.root.findAllByProps({ accessibilityLabel: "사용자 차단" })).toHaveLength(0);
+    await act(async () =>
+      tree.root.findByProps({ accessibilityLabel: "사용자 메뉴" }).props.onPress()
+    );
+    await act(async () =>
+      tree.root.findByProps({ accessibilityLabel: "사용자 차단" }).props.onPress()
+    );
     expect(block).not.toHaveBeenCalled();
     await act(async () => tree.root.findByProps({ title: "사용자 차단 확인" }).props.onPress());
     expect(JSON.stringify(tree.toJSON())).toContain("차단 실패");

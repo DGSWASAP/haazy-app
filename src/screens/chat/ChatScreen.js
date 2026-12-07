@@ -168,6 +168,7 @@ export default function ChatScreen({
   conversationId,
   sendUnavailableReason = "메시지 전송은 준비 중입니다.",
   partnerAvatar = null,
+  partnerId = null,
   initialMessages: messages = [],
   onViewableItemsChanged,
   onSendMessage,
@@ -346,6 +347,10 @@ export default function ChatScreen({
     );
   }
 
+  function openProfile(userId) {
+    router.push({ pathname: ROUTES.PUBLIC_PROFILE, params: { userId: String(userId) } });
+  }
+
   function renderMessage({ item, index }) {
     const isMine = item.from === "user";
     const { text, canReport, canDelete } = messageActions(item, onDeletePhoto);
@@ -361,6 +366,7 @@ export default function ChatScreen({
     const connectsToNewer = sameSender(newerMessage);
     const connectsToOlder = sameSender(olderMessage);
     const showAvatar = !isMine && !connectsToNewer;
+    const profileAvailable = Boolean(item.senderId) && item.senderAvailable !== false;
     const imageUrl = item.imageUrl || item.attachment?.uri;
     const description =
       item.kind === "PHOTO"
@@ -387,10 +393,32 @@ export default function ChatScreen({
           (connectsToNewer || connectsToOlder) && styles.groupedMessageRow,
         ]}
       >
-        {!isMine && <View style={styles.avatarSlot}>{showAvatar && renderAvatar(30)}</View>}
+        {!isMine && (
+          <View style={styles.avatarSlot}>
+            {showAvatar ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${item.senderNickname || "상대방"} 프로필 사진`}
+                disabled={!profileAvailable}
+                onPress={() => openProfile(item.senderId)}
+                hitSlop={7}
+              >
+                {renderAvatar(30)}
+              </Pressable>
+            ) : null}
+          </View>
+        )}
         <View style={styles.messageBody}>
           {!isMine && !connectsToOlder ? (
-            <Text style={styles.readReceipt}>{item.senderNickname || "발신자 정보 없음"}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.senderNickname || "상대방"} 프로필`}
+              disabled={!profileAvailable}
+              onPress={() => openProfile(item.senderId)}
+              hitSlop={7}
+            >
+              <Text style={styles.readReceipt}>{item.senderNickname || "발신자 정보 없음"}</Text>
+            </Pressable>
           ) : null}
           <MessageBubble
             id={item.id}
@@ -482,12 +510,18 @@ export default function ChatScreen({
           >
             <BackIcon />
           </Pressable>
-          <View style={styles.profileArea}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="상대방 프로필"
+            disabled={!partnerId}
+            onPress={() => openProfile(partnerId)}
+            style={styles.profileArea}
+          >
             {renderAvatar(40)}
             <Text numberOfLines={1} style={styles.headerName}>
               {conversationName}
             </Text>
-          </View>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="채팅 정보"

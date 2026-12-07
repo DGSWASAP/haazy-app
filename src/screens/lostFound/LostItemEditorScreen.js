@@ -14,6 +14,7 @@ import DateTimeField from "../../components/DateTimeField";
 import PostLocationField from "../../components/PostLocationField";
 import { PostFormField, postForm, showPostCreatedAlert } from "../../components/PostForm";
 import PhotoPostDraft from "../../components/PhotoPostDraft";
+import usePostPhotos from "../../hooks/usePostPhotos";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { LOST_TYPES } from "../../constants/lostFound";
@@ -24,6 +25,7 @@ import {
   getLostCategories,
   getLostItem,
   updateLostItem,
+  uploadLostPhoto,
 } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
 import { useLostTheme } from "./styles";
@@ -40,10 +42,14 @@ const emptyDraft = () => ({
 });
 
 export default function LostItemEditorScreen() {
-  const { palette, styles } = useLostTheme();
   const { id } = useLocalSearchParams();
-  const router = useRouter(),
-    { profile } = useCurrentUser();
+  const { profile } = useCurrentUser();
+  return <LostItemForm key={JSON.stringify([id, profile.id])} id={id} profile={profile} />;
+}
+
+function LostItemForm({ id, profile }) {
+  const { palette, styles } = useLostTheme();
+  const router = useRouter();
   const [draft, setDraft] = useState(emptyDraft),
     [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true),
@@ -54,6 +60,7 @@ export default function LostItemEditorScreen() {
   const [draftRevision, setDraftRevision] = useState(0);
   const [locating, setLocating] = useState(false);
   const viewKey = `${profile.id}:${id ?? "new"}`;
+  const { created, selectPhotos, saveWithPhotos, resetPhotos } = usePostPhotos();
   const initialized = useRef(null),
     currentView = useRef(null);
   const pending = useRef(null),
@@ -149,17 +156,30 @@ export default function LostItemEditorScreen() {
     setError("");
     try {
       const payload = { ...draft, occurredDate: draft.occurredDate.trim() };
-      const saved = id
-        ? await updateLostItem(id, payload, token.current)
-        : await createLostItem(payload, token.current);
+      const saveItem = async () => {
+        const saved = id
+          ? await updateLostItem(id, payload, token.current)
+          : await createLostItem(payload, token.current);
+        if (saved.authorId !== profile.id)
+          throw new Error("저장 결과의 작성자 정보를 확인하지 못했습니다.");
+        return saved.id;
+      };
+      if (id) await saveItem();
+      else if (
+        !(await saveWithPhotos(
+          saveItem,
+          (postId, asset, requestId) => uploadLostPhoto(postId, asset, requestId, token.current),
+          () => revision === generation.current
+        ))
+      )
+        return;
       if (revision !== generation.current) return;
-      if (saved.authorId !== profile.id)
-        throw new Error("저장 결과의 작성자 정보를 확인하지 못했습니다.");
       if (id) {
         initialized.current = null;
         back();
       } else {
         setDraft(emptyDraft());
+        resetPhotos();
         setDraftRevision(previous => previous + 1);
         showPostCreatedAlert(() => {
           if (revision === generation.current) back();
@@ -177,8 +197,8 @@ export default function LostItemEditorScreen() {
       }
     }
   };
-  const disabled = loading || saving || locked;
-  const saveDisabled = disabled || locating || !categories.length;
+  const disabled = loading || saving || locked || created;
+  const saveDisabled = loading || saving || locked || locating || !categories.length;
   const inputStyle = [
     postForm.input,
     { color: palette.textPrimary, backgroundColor: palette.surfaceElevated },
@@ -215,6 +235,8 @@ export default function LostItemEditorScreen() {
               title={draft.title}
               content={draft.content}
               disabled={disabled}
+              maxPhotos={5}
+              onPhotosChange={selectPhotos}
               onFillBody={content => change("content", content)}
             />
           </View>

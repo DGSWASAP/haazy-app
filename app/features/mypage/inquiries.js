@@ -1,12 +1,15 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
+import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import {
   OperationField,
   OperationsPage,
   operationStyles as styles,
 } from "../../../src/components/mypage/OperationsUI";
+import { SEMANTIC } from "../../../src/constants/theme/color";
 import useAccountScope from "../../../src/hooks/useAccountScope";
 import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
 import {
@@ -27,7 +30,8 @@ function InquiryContent() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(null);
   const [data, setData] = useState(null);
-  const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const [composing, setComposing] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -41,7 +45,7 @@ function InquiryContent() {
     const controller = new AbortController();
     reading.current = controller;
     setData(null);
-    setError("");
+    setReadError("");
     (async () => {
       try {
         const { token, signal } = await capture();
@@ -53,22 +57,23 @@ function InquiryContent() {
         if (!controller.signal.aborted && !signal.aborted) setData(value);
       } catch (error) {
         if (!controller.signal.aborted)
-          setError(error.message || "문의 내역을 불러오지 못했습니다.");
+          setReadError(error.message || "문의 내역을 불러오지 못했습니다.");
       }
     })();
   }, [capture, selected, page]);
   useFocusEffect(
     useCallback(() => {
+      if (composing) return;
       load();
       return () => reading.current?.abort();
-    }, [load])
+    }, [composing, load])
   );
 
   const submit = async () => {
     if (pending.current || !title.trim() || !content.trim()) return;
     pending.current = true;
     setSaving(true);
-    setError("");
+    setSubmitError("");
     let scope;
     try {
       scope = await capture();
@@ -89,7 +94,7 @@ function InquiryContent() {
       setData(value);
     } catch (error) {
       if (!scope?.signal.aborted)
-        setError(
+        setSubmitError(
           error.status === 429
             ? "문의가 많습니다. 잠시 후 같은 내용으로 다시 시도해주세요."
             : error.message || "문의 접수에 실패했습니다."
@@ -100,8 +105,28 @@ function InquiryContent() {
     }
   };
 
+  const error = composing ? submitError : readError;
+
   return (
-    <OperationsPage title="문의하기·내 문의">
+    <OperationsPage
+      title="문의하기·내 문의"
+      rightAction={
+        !composing && selected == null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="새 문의 작성"
+            onPress={() => {
+              reading.current?.abort();
+              setComposing(true);
+              setSubmitError("");
+            }}
+            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="add" size={28} color={SEMANTIC.textPrimary} accessible={false} />
+          </Pressable>
+        ) : null
+      }
+    >
       {composing ? (
         <>
           <OperationField
@@ -125,26 +150,11 @@ function InquiryContent() {
             disabled={!title.trim() || !content.trim()}
             onPress={submit}
           />
-          <PrimaryButton
-            title="작성 닫기"
-            disabled={saving}
-            onPress={() => {
-              setComposing(false);
-              setError("");
-            }}
-          />
+          <PrimaryButton title="작성 닫기" disabled={saving} onPress={() => setComposing(false)} />
         </>
       ) : (
         <>
-          {selected == null ? (
-            <PrimaryButton
-              title="새 문의 작성"
-              onPress={() => {
-                setComposing(true);
-                setError("");
-              }}
-            />
-          ) : (
+          {selected != null ? (
             <PrimaryButton
               title="문의 목록"
               onPress={() => {
@@ -152,7 +162,7 @@ function InquiryContent() {
                 setSelected(null);
               }}
             />
-          )}
+          ) : null}
           {!data && !error ? <ActivityIndicator accessibilityLabel="문의 불러오는 중" /> : null}
           {data && selected != null ? (
             <View style={styles.card}>
@@ -166,7 +176,9 @@ function InquiryContent() {
             </View>
           ) : data ? (
             <>
-              {!data.content.length ? <Text>접수한 문의가 없습니다.</Text> : null}
+              {!data.content.length ? (
+                <Text style={styles.text}>접수한 문의가 없습니다.</Text>
+              ) : null}
               {data.content.map(item => (
                 <Pressable
                   key={item.id}
@@ -179,28 +191,24 @@ function InquiryContent() {
                   style={styles.card}
                 >
                   <Text style={styles.label}>{item.title}</Text>
-                  <Text>{INQUIRY_LABELS[item.status]}</Text>
+                  <Text style={styles.muted}>{INQUIRY_LABELS[item.status]}</Text>
                 </Pressable>
               ))}
-              <View style={styles.row}>
-                <PrimaryButton
-                  title="이전 페이지"
-                  disabled={page === 0}
-                  onPress={() => setPage(page - 1)}
-                />
-                <Text>{page + 1} 페이지</Text>
-                <PrimaryButton
-                  title="다음 페이지"
-                  disabled={page + 1 >= data.totalPages}
-                  onPress={() => setPage(page + 1)}
-                />
-              </View>
+              <OperationPagination
+                page={page}
+                hasNext={page + 1 < data.totalPages}
+                onPage={setPage}
+              />
             </>
           ) : null}
         </>
       )}
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
-      {!composing ? <PrimaryButton title="새로고침" onPress={load} /> : null}
+      {error ? (
+        <>
+          <Text accessibilityRole="alert">{error}</Text>
+          {!composing ? <PrimaryButton title="다시 불러오기" onPress={load} /> : null}
+        </>
+      ) : null}
     </OperationsPage>
   );
 }

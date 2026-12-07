@@ -1,16 +1,6 @@
 import { StyleSheet } from "react-native";
 
 export default StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 28,
-    paddingBottom: 12,
-    backgroundColor: "#F2F2F2",
-  },
-  glass: { backgroundColor: "#F8F8F8", borderWidth: 1, borderColor: "#FFFFFF", borderRadius: 24 },
-  tools: { flexDirection: "row" },
-  menu: { marginHorizontal: 28, padding: 12, borderRadius: 24, backgroundColor: "#FFFFFF", gap: 4 },
   content: {
     flexGrow: 1,
     paddingHorizontal: 28,

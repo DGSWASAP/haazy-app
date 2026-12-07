@@ -4,6 +4,8 @@ import { getErrandRole, normalizeErrand } from "./errand/errandApi";
 import { REGEX } from "../../constants/regex";
 import { AVATAR_PRESETS } from "../../constants/profile";
 import { isPageRequest, matchesPage } from "./pagination";
+import { positiveId } from "./id";
+import { integerJson } from "./integerJson";
 
 /**
  * 1. 마이페이지 내 정보 조회 (GET /api/users/me)
@@ -23,14 +25,17 @@ const activityCount = value => (Number.isSafeInteger(value) && value >= 0 ? valu
 
 function normalizeProfile(res, publicProfile = false) {
   if (
-    !Number.isSafeInteger(res?.id) ||
-    res.id <= 0 ||
-    (!publicProfile && (typeof res.email !== "string" || !res.email.trim())) ||
-    typeof res.nickname !== "string" ||
+    (!publicProfile &&
+      (!Number.isSafeInteger(res?.id) ||
+        res.id <= 0 ||
+        typeof res.email !== "string" ||
+        !res.email.trim())) ||
+    typeof res?.nickname !== "string" ||
     !res.nickname.trim()
   ) {
     throw new Error("사용자 정보를 확인하지 못했습니다. 다시 시도해주세요.");
   }
+  if (publicProfile) positiveId(res.id);
   if (res.pointBalance != null && !Number.isSafeInteger(res.pointBalance))
     throw new Error("포인트 잔액 응답이 올바르지 않습니다. 다시 확인해주세요.");
   return {
@@ -76,15 +81,20 @@ export async function updateProfile({ name, nickname, avatarId, introduction } =
 }
 
 export async function getPublicProfile(userId, { page = 0, size = 20 } = {}, token, signal) {
-  if (!Number.isSafeInteger(userId) || userId <= 0 || !isPageRequest(page, size))
-    throw new Error("회원 또는 페이지 정보를 확인해주세요.");
-  const res = await request(`/api/users/${userId}/profile`, token, {
+  const id = positiveId(userId);
+  if (!isPageRequest(page, size)) throw new Error("회원 또는 페이지 정보를 확인해주세요.");
+  const res = await request(`/api/users/${id}/profile`, token, {
     query: { page, size },
     signal,
+    json: integerJson,
   });
   const profile = normalizeProfile(res, true);
   const list = res.recruitingErrands;
-  if (profile.id !== userId || !matchesPage(list, page, size) || typeof list.hasNext !== "boolean")
+  if (
+    String(profile.id) !== id ||
+    !matchesPage(list, page, size) ||
+    typeof list.hasNext !== "boolean"
+  )
     throw new Error("공개 프로필 응답이 올바르지 않습니다.");
   return { ...profile, recruitingErrands: { ...list, content: list.content.map(normalizeErrand) } };
 }

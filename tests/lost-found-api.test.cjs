@@ -131,7 +131,7 @@ test("photo upload retries preserve UUID, validate limits, and authenticated dow
   assert.equal(h.calls.length, before);
   h.reply("bytes");
   assert.equal(await h.api.getLostPhoto(15, 3, "token"), "bytes");
-  assert.equal(h.calls.at(-1).responseType, "blob");
+  assert.equal(h.calls.at(-1).responseType, "bytes");
   assert.equal(h.calls.at(-1).path, "/lost/items/15/photos/3");
   assert.ok(
     mediaContract.paths["/lost/items/{itemId}/photos/{photoId}"].get.responses[200].content[
@@ -264,7 +264,9 @@ test("binary photo requests refresh 401 and preserve structured permission error
                 ? { accessToken: "rotated", refreshToken: "b".repeat(43), expiresIn: 3600 }
                 : {}
             ),
-          blob: async () => "jpeg-bytes",
+          headers: { get: () => "image/jpeg" },
+          arrayBuffer: async () => Uint8Array.of(255, 216, 255).buffer,
+          blob: async () => assert.fail("Native photo responses must bypass React Native Blob"),
         };
       },
     }
@@ -274,10 +276,13 @@ test("binary photo requests refresh 401 and preserve structured permission error
     refreshToken: "a".repeat(43),
     expiresIn: 3600,
   });
+  const photo = await load("src/services/api/lostFound/lostFoundApi.js").getLostPhoto(15, 3);
   assert.equal(
-    await load("src/services/api/lostFound/lostFoundApi.js").getLostPhoto(15, 3),
-    "jpeg-bytes"
+    load("src/services/api/photoResponse.js").photoDataUri(photo),
+    "data:image/jpeg;base64,/9j/"
   );
+  assert.equal(photo.type, "image/jpeg");
+  assert.equal(photo.size, 3);
   assert.equal(calls.length, 3);
   assert.equal(calls[2].options.headers.Authorization, "Bearer rotated");
   assert.equal(calls[0].options.redirect, "error");
@@ -290,35 +295,43 @@ test("binary photo requests refresh 401 and preserve structured permission error
   );
 });
 
-test("binary bytes from an old account are rejected after an account switch", async () => {
-  let start, finish;
-  const started = new Promise(resolve => {
-    start = resolve;
+for (const platform of ["web", "ios"]) {
+  test(`binary bytes from an old account are rejected after an account switch on ${platform}`, async () => {
+    let start, finish;
+    const started = new Promise(resolve => {
+      start = resolve;
+    });
+    const bytes = new Promise(resolve => {
+      finish = resolve;
+    });
+    const load = createLoader(
+      { "react-native": { Platform: { OS: platform } } },
+      {
+        process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://backend.example.com" } },
+        fetch: async () => {
+          start();
+          return {
+            ok: true,
+            status: 200,
+            headers: { get: () => "image/jpeg" },
+            arrayBuffer: () => bytes,
+            blob: () => bytes,
+          };
+        },
+      }
+    );
+    const session = load("src/services/session.js");
+    await session.saveSession({ accessToken: "account-a", expiresIn: 3600 });
+    const photo = load("src/services/api/lostFound/lostFoundApi.js").getLostPhoto(15, 3);
+    await started;
+    await session.saveSession({ accessToken: "account-b", expiresIn: 3600 });
+    finish(platform === "web" ? "private-jpeg" : Uint8Array.of(255, 216, 255).buffer);
+    await assert.rejects(
+      () => photo,
+      error => error.code === "SESSION_CHANGED"
+    );
   });
-  const bytes = new Promise(resolve => {
-    finish = resolve;
-  });
-  const load = createLoader(
-    {},
-    {
-      process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://backend.example.com" } },
-      fetch: async () => {
-        start();
-        return { ok: true, status: 200, blob: () => bytes };
-      },
-    }
-  );
-  const session = load("src/services/session.js");
-  await session.saveSession({ accessToken: "account-a", expiresIn: 3600 });
-  const photo = load("src/services/api/lostFound/lostFoundApi.js").getLostPhoto(15, 3);
-  await started;
-  await session.saveSession({ accessToken: "account-b", expiresIn: 3600 });
-  finish("private-jpeg");
-  await assert.rejects(
-    () => photo,
-    error => error.code === "SESSION_CHANGED"
-  );
-});
+}
 
 test("lost listing loads every server page before filtering and deduplicates moving entries", async () => {
   const pages = [

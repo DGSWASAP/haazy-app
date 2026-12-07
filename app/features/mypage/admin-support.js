@@ -1,16 +1,8 @@
-import { SEMANTIC } from "@constants/theme/color";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import SubPageHeader from "../../../src/components/mypage/SubPageHeader";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import OperationPagination from "../../../src/components/mypage/OperationPagination";
+import { OperationsPage, operationStyles } from "../../../src/components/mypage/OperationsUI";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
 import { getSession } from "../../../src/services/session";
@@ -47,56 +39,53 @@ function SupportPage() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(null);
   return (
-    <View style={styles.screen}>
-      <SubPageHeader title="신고·문의 처리" />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {selected == null && (
-          <>
+    <OperationsPage title="신고·문의 처리">
+      {selected == null && (
+        <>
+          <View style={styles.row}>
+            {[
+              ["reports", "신고"],
+              ["inquiries", "문의"],
+            ].map(([value, label]) => (
+              <Choice
+                key={value}
+                label={label}
+                selected={kind === value}
+                onPress={() => {
+                  setKind(value);
+                  setPage(0);
+                  setFilter("");
+                }}
+              />
+            ))}
+          </View>
+          {kind === "reports" && (
             <View style={styles.row}>
-              {[
-                ["reports", "신고"],
-                ["inquiries", "문의"],
-              ].map(([value, label]) => (
+              {Object.entries({ "": "전체", ...REPORT_STATUSES }).map(([value, label]) => (
                 <Choice
                   key={value}
                   label={label}
-                  selected={kind === value}
+                  selected={filter === value}
                   onPress={() => {
-                    setKind(value);
+                    setFilter(value);
                     setPage(0);
-                    setFilter("");
                   }}
                 />
               ))}
             </View>
-            {kind === "reports" && (
-              <View style={styles.row}>
-                {Object.entries({ "": "전체", ...REPORT_STATUSES }).map(([value, label]) => (
-                  <Choice
-                    key={value}
-                    label={label}
-                    selected={filter === value}
-                    onPress={() => {
-                      setFilter(value);
-                      setPage(0);
-                    }}
-                  />
-                ))}
-              </View>
-            )}
-          </>
-        )}
-        <SupportContent
-          key={`${kind}:${filter}:${page}:${selected}`}
-          kind={kind}
-          filter={filter}
-          page={page}
-          selected={selected}
-          onSelect={setSelected}
-          onPage={setPage}
-        />
-      </ScrollView>
-    </View>
+          )}
+        </>
+      )}
+      <SupportContent
+        key={`${kind}:${filter}:${page}:${selected}`}
+        kind={kind}
+        filter={filter}
+        page={page}
+        selected={selected}
+        onSelect={setSelected}
+        onPage={setPage}
+      />
+    </OperationsPage>
   );
 }
 
@@ -380,50 +369,33 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
           </>
         ) : (
           <>
-            {!data.content.length && <Text style={styles.text}>접수된 내역이 없습니다.</Text>}
+            {!data.content.length && (
+              <Text style={operationStyles.text}>접수된 내역이 없습니다.</Text>
+            )}
             {data.content.map(item => (
               <Pressable
                 key={item.id}
                 accessibilityRole="button"
                 accessibilityLabel={`${reports ? "신고" : "문의"} ${item.id} 상세`}
-                style={styles.card}
+                style={operationStyles.card}
                 onPress={() => onSelect(item.id)}
               >
-                <Text style={styles.title}>
+                <Text style={operationStyles.label}>
                   {reports ? `${item.targetType} #${item.targetId}` : item.title}
                 </Text>
-                <Text style={styles.text} numberOfLines={2}>
+                <Text style={operationStyles.text} numberOfLines={2}>
                   {reports ? item.reason : item.content}
                 </Text>
-                <Text style={styles.meta}>{statuses[item.status]}</Text>
+                <Text style={operationStyles.muted}>{statuses[item.status]}</Text>
               </Pressable>
             ))}
-            <View style={styles.row}>
-              <Choice label="이전 페이지" disabled={page === 0} onPress={() => onPage(page - 1)} />
-              <Text style={styles.text}>
-                {page + 1} / {Math.max(1, data.totalPages)}
-              </Text>
-              <Choice
-                label="다음 페이지"
-                disabled={page + 1 >= data.totalPages}
-                onPress={() => onPage(page + 1)}
-              />
-            </View>
+            <OperationPagination page={page} hasNext={page + 1 < data.totalPages} onPage={onPage} />
           </>
         ))}
     </View>
   );
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: SEMANTIC.background },
-  content: {
-    width: "100%",
-    maxWidth: 640,
-    alignSelf: "center",
-    padding: 20,
-    gap: 16,
-    paddingBottom: 80,
-  },
   section: { gap: 16 },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
   card: { backgroundColor: "#FFFFFF", padding: 20, borderRadius: 18, gap: 12 },
