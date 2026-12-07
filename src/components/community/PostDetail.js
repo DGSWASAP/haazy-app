@@ -127,7 +127,14 @@ export default function PostDetail({
     if (edit && !isAuthor(edit.comment)) return;
     return run(async () => {
       if (edit) {
-        await updateComment(post.id, edit.comment.id, draft.trim(), token);
+        const updated = await updateComment(post.id, edit.comment.id, draft.trim(), token);
+        if (updated?.id === edit.comment.id && typeof updated.content === "string") {
+          setComments(current =>
+            current.map(item =>
+              item.id === updated.id ? { ...item, content: updated.content } : item
+            )
+          );
+        }
         setEditing(null);
       } else {
         const added =

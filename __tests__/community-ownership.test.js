@@ -350,10 +350,16 @@ test("reply menu edits or deletes the selected reply without affecting its paren
   let replies = [{ id: 3, authorId: 1, parentId: 2, content: "내 답글" }];
   const updateComment = jest.fn(async (_postId, _commentId, content) => {
     replies = [{ ...replies[0], content }];
+    return replies[0];
   });
   const deleteReply = jest.fn(async () => {
     replies = [];
   });
+  const listReplies = jest
+    .fn()
+    .mockImplementationOnce(async () => replies)
+    .mockRejectedValueOnce(new Error("대댓글 재조회 실패"))
+    .mockImplementation(async () => replies);
   await detail(
     1,
     async root => {
@@ -379,7 +385,7 @@ test("reply menu edits or deletes the selected reply without affecting its paren
     },
     undefined,
     {},
-    { updateComment, deleteReply, listReplies: async () => replies }
+    { updateComment, deleteReply, listReplies }
   );
 });
 
