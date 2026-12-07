@@ -107,7 +107,7 @@ function fields({ categoryId, title, content, price, location }) {
   };
 }
 export function createErrand(body, token) {
-  return request("/api/errands", token, { method: "POST", body: fields(body) });
+  return request("/api/errands", token, { method: "POST", body: fields(body), json: integerJson });
 }
 export function updateErrand(errandId, body, token) {
   return request(`/api/errands/${encodeURIComponent(errandId)}`, token, {

@@ -1,4 +1,5 @@
 import { request } from "../api";
+import { integerJson } from "../integerJson";
 import { appendPhoto } from "../photoFormData";
 import { photoResponseType } from "../photoResponse";
 import { Platform } from "react-native";
@@ -121,7 +122,11 @@ export async function getLostCategories(token, signal) {
   });
 }
 export async function createLostItem(payload, token) {
-  const response = await request("/lost/items", token, { method: "POST", body: fields(payload) });
+  const response = await request("/lost/items", token, {
+    method: "POST",
+    body: fields(payload),
+    json: integerJson,
+  });
   try {
     return normalizeItem(response);
   } catch (error) {

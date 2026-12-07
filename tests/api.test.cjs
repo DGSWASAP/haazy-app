@@ -639,3 +639,23 @@ test("errand descriptions that resemble a location header stay intact", async ()
     assert.equal(loaded.location, undefined);
   }
 });
+
+test("successful errand and lost-item create receipts preserve server int64 IDs", async () => {
+  const local = harness();
+  const errands = local.load("src/services/api/errand/errandApi.js");
+  const lost = local.load("src/services/api/lostFound/lostFoundApi.js");
+  const id = "9007199254740993";
+  local.storage.set("userToken", "token");
+  local.setReply(200, id);
+  assert.equal(await errands.createErrand(errand, "token"), id);
+  const fields = {
+    type: "LOST",
+    categoryId: 9,
+    title: "지갑",
+    content: "검은 지갑",
+    location: "본관",
+    occurredDate: "2026-12-07",
+  };
+  local.setReply(201, `{"id":${id},"authorId":1,${JSON.stringify(fields).slice(1)}`);
+  assert.equal((await lost.createLostItem(fields, "token")).id, id);
+});
