@@ -1,10 +1,20 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { ActivityIndicator, Image, Platform, Pressable, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { getChatPhoto } from "../../services/api/chat/chatPhotoApi";
 import { photoDataUri } from "../../services/api/photoResponse";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-export default function ChatPhoto({ message, style }) {
+export default function ChatPhoto({ message, imageUrl, style, preview, onClose }) {
   const [uri, setUri] = useState(null),
     [error, setError] = useState("");
   const pending = useRef(null);
@@ -44,15 +54,17 @@ export default function ChatPhoto({ message, style }) {
   }, [message.chatRoomId, message.id]);
   useFocusEffect(
     useCallback(() => {
+      if (imageUrl) return;
       load();
       return () => pending.current?.();
-    }, [load])
+    }, [imageUrl, load])
   );
+  const source = uri || imageUrl;
   return (
     <View>
-      {uri && !error ? (
+      {source && !error ? (
         <Image
-          source={{ uri }}
+          source={{ uri: source }}
           style={style}
           accessibilityLabel="채팅 사진"
           onError={() => setError("사진을 표시하지 못했습니다.")}
@@ -61,13 +73,46 @@ export default function ChatPhoto({ message, style }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="채팅 사진 다시 불러오기"
-          onPress={load}
+          onPress={imageUrl ? () => setError("") : load}
         >
           <Text>{error} 다시 시도</Text>
         </Pressable>
       ) : (
         <ActivityIndicator accessibilityLabel="채팅 사진 불러오는 중" />
       )}
+      {preview && source && !error ? (
+        <Modal visible onRequestClose={onClose}>
+          <SafeAreaView
+            accessibilityViewIsModal
+            style={styles.viewer}
+            onKeyDown={
+              Platform.OS === "web"
+                ? event => {
+                    if (event.key === "Escape") onClose();
+                  }
+                : undefined
+            }
+          >
+            <Pressable accessibilityRole="button" onPress={onClose} style={styles.close}>
+              <Text style={styles.closeText}>사진 닫기</Text>
+            </Pressable>
+            <Image
+              accessibilityLabel="채팅 사진 전체"
+              source={{ uri: source }}
+              resizeMode="contain"
+              style={styles.fullImage}
+              onError={onClose}
+            />
+          </SafeAreaView>
+        </Modal>
+      ) : null}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  viewer: { flex: 1, backgroundColor: "#111111" },
+  fullImage: { flex: 1, width: "100%" },
+  close: { alignSelf: "flex-end", minHeight: 44, paddingHorizontal: 18, justifyContent: "center" },
+  closeText: { color: "#FFFFFF", fontSize: 16 },
+});

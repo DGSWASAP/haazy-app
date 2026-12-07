@@ -120,9 +120,16 @@ async function mount(
     appListeners = new Set();
   const sockets = [];
   const router = { push: jest.fn(), back: jest.fn() };
+  const timing = jest.fn(() => ({ start: jest.fn() }));
   const load = createLoader(
     {
       "react-native": {
+        AccessibilityInfo: {
+          isReduceMotionEnabled: async () => false,
+          addEventListener: () => ({ remove() {} }),
+        },
+        Animated: { View: "AnimatedView", Value: class {}, timing },
+        Easing: { in: () => "ease-in", out: () => "ease-out", quad: "quad" },
         ...Object.fromEntries(
           [
             "View",

@@ -6,7 +6,9 @@ import { uuid } from "expo-modules-core";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  Animated,
   BackHandler,
+  Easing,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -24,6 +26,7 @@ import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 import useChatPhoto from "../../hooks/useChatPhoto";
 import ChatMessageMenu from "../../components/chat/ChatMessageMenu";
 import ChatPhoto from "../../components/chat/ChatPhoto";
+import { useReducedMotion } from "../../components/GlassSelection";
 
 const BLUE = "#4BA5FF";
 const OTHER_BUBBLE = "rgba(231, 231, 231, 0.70)";
@@ -48,35 +51,53 @@ function messageActions(message, onDeletePhoto) {
   };
 }
 
-function MessageBubble({ id, label, style, onOpen, children }) {
+function MessageBubble({ id, label, style, onOpen, onPress, reduceMotion, children }) {
   const bubble = useRef(null);
+  const [scale] = useState(() => new Animated.Value(1));
   const open = () => onOpen?.(bubble.current);
+  const actionable = Boolean(onOpen || onPress);
+  const activate = () => (onPress ? onPress() : open());
+  const animate = pressed => {
+    if (reduceMotion) return;
+    Animated.timing(scale, {
+      toValue: pressed ? 0.94 : 1,
+      duration: pressed ? 120 : 170,
+      easing: pressed ? Easing.in(Easing.quad) : Easing.out(Easing.quad),
+      useNativeDriver: Platform.OS !== "web",
+      isInteraction: false,
+    }).start();
+  };
   return (
     <Pressable
       ref={bubble}
       testID={`message-${id}`}
-      accessibilityRole={onOpen ? "button" : "text"}
+      accessibilityRole={actionable ? "button" : "text"}
       accessibilityLabel={label}
+      accessibilityHint={onPress ? "사진 전체 보기" : undefined}
       accessibilityActions={onOpen ? [MESSAGE_MENU_ACTION] : undefined}
       onAccessibilityAction={event => {
         if (event.nativeEvent.actionName === MESSAGE_MENU_ACTION.name) open();
       }}
-      onAccessibilityTap={onOpen ? open : undefined}
+      onAccessibilityTap={actionable ? activate : undefined}
       onKeyDown={
-        Platform.OS === "web" && onOpen
+        Platform.OS === "web" && actionable
           ? event => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                open();
+                activate();
               }
             }
           : undefined
       }
       delayLongPress={1100}
       onLongPress={onOpen ? open : undefined}
-      style={style}
+      onPress={onPress}
+      onPressIn={() => animate(true)}
+      onPressOut={() => animate(false)}
     >
-      {children}
+      <Animated.View style={[style, !reduceMotion && { transform: [{ scale }] }]}>
+        {children}
+      </Animated.View>
     </Pressable>
   );
 }
@@ -190,6 +211,10 @@ export default function ChatScreen({
   const MessageListSurface =
     Platform.OS === "android" && NativeBlurTargetView ? NativeBlurTargetView : View;
   const [input, setInput] = useState("");
+  const reduceMotion = useReducedMotion(true);
+  const [photoId, setPhotoId] = useState(null);
+  const closePhoto = useCallback(() => setPhotoId(null), []);
+  useFocusEffect(useCallback(() => closePhoto, [closePhoto]));
   const {
     photo: attachment,
     select: selectPhoto,
@@ -368,6 +393,7 @@ export default function ChatScreen({
     const showAvatar = !isMine && !connectsToNewer;
     const profileAvailable = Boolean(item.senderId) && item.senderAvailable !== false;
     const imageUrl = item.imageUrl || item.attachment?.uri;
+    const hasPhoto = !item.photo?.deletedAt && (item.kind === "PHOTO" || Boolean(imageUrl));
     const description =
       item.kind === "PHOTO"
         ? item.photo?.deletedAt
@@ -424,16 +450,23 @@ export default function ChatScreen({
             id={item.id}
             label={`${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`}
             onOpen={hasActions ? bubble => showMessageMenu(item.id, bubble) : undefined}
+            onPress={hasPhoto ? () => setPhotoId(item.id) : undefined}
+            reduceMotion={reduceMotion}
             style={[
               styles.bubble,
               isMine ? styles.mineBubble : styles.otherBubble,
               connectedCornerStyle,
             ]}
           >
-            {item.kind === "PHOTO" && !item.photo?.deletedAt ? (
-              <ChatPhoto key={item.id} message={item} style={styles.messageImage} />
-            ) : imageUrl ? (
-              <Image source={{ uri: imageUrl }} style={styles.messageImage} />
+            {hasPhoto ? (
+              <ChatPhoto
+                key={item.id}
+                message={item}
+                imageUrl={item.kind === "PHOTO" ? undefined : imageUrl}
+                style={styles.messageImage}
+                preview={photoId === item.id}
+                onClose={closePhoto}
+              />
             ) : null}
             {!!item.text && (item.kind !== "PHOTO" || !!item.photo?.deletedAt) && (
               <Text style={[styles.messageText, { color: isMine ? "#FFFFFF" : "#000000" }]}>

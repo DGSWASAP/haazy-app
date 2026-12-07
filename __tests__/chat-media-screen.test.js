@@ -13,9 +13,16 @@ async function mount(props = {}, platform = "web") {
   const clear = jest.fn(() => {
     photo = null;
   });
+  const timing = jest.fn(() => ({ start: jest.fn() }));
   const load = createLoader(
     {
       "react-native": {
+        AccessibilityInfo: {
+          isReduceMotionEnabled: async () => false,
+          addEventListener: () => ({ remove() {} }),
+        },
+        Animated: { View: "AnimatedView", Value: class {}, timing },
+        Easing: { in: () => "ease-in", out: () => "ease-out", quad: "quad" },
         ...Object.fromEntries(
           [
             "View",
@@ -82,6 +89,7 @@ async function mount(props = {}, platform = "web") {
   return {
     tree,
     router,
+    timing,
     writeText,
     setStringAsync,
     clear,
@@ -229,6 +237,28 @@ test("the photo dropdown requires confirmation and server success to delete a li
     await act(async () => action("사진 삭제 확인").props.onPress());
     expect(remove).toHaveBeenLastCalledWith("42");
     expect(menu()).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("holding a message keeps its smaller scale until release and a photo tap opens the viewer", async () => {
+  const h = await mount({
+    initialMessages: [{ id: "42", from: "other", kind: "PHOTO", photo: {} }],
+  });
+  try {
+    const bubble = h.tree.root.findByProps({ testID: "message-42" }).props;
+    await act(async () => bubble.onPressIn());
+    expect(h.timing.mock.calls.map(([, config]) => [config.toValue, config.easing])).toEqual([
+      [0.94, "ease-in"],
+    ]);
+    await act(async () => bubble.onPressOut());
+    expect(h.timing.mock.calls.at(-1)[1]).toMatchObject({ toValue: 1, easing: "ease-out" });
+    await act(async () => bubble.onPress());
+    const photo = h.tree.root.findByType("ChatPhoto");
+    expect(photo.props.preview).toBe(true);
+    await act(async () => photo.props.onClose());
+    expect(h.tree.root.findByType("ChatPhoto").props.preview).toBe(false);
   } finally {
     await h.close();
   }

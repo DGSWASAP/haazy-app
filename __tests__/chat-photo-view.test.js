@@ -15,10 +15,13 @@ test("a late cancelled photo cannot replace the newer image or leave a URL alive
         View: "View",
         Text: "Text",
         Image: "Image",
+        Modal: "Modal",
+        StyleSheet: { create: styles => styles },
         Pressable: "Pressable",
         ActivityIndicator: "ActivityIndicator",
         Platform: { OS: "web" },
       },
+      "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
       "expo-router": { useFocusEffect: cb => React.useEffect(cb, [cb]) },
       "../../services/api/chat/chatPhotoApi": {
         getChatPhoto: (room, id, signal) =>
@@ -38,6 +41,21 @@ test("a late cancelled photo cannot replace the newer image or leave a URL alive
     expect(pending.get("A").signal.aborted).toBe(true);
     await act(async () => pending.get("B").resolve({ name: "B", close: closeB }));
     expect(tree.root.findByType("Image").props.source.uri).toBe("blob:B");
+    const onClose = jest.fn();
+    await act(async () =>
+      tree.update(
+        React.createElement(Photo, {
+          message: { id: "B", chatRoomId: "15" },
+          preview: true,
+          onClose,
+        })
+      )
+    );
+    const full = tree.root.findByProps({ accessibilityLabel: "채팅 사진 전체" });
+    expect(full.props).toMatchObject({ source: { uri: "blob:B" }, resizeMode: "contain" });
+    await act(async () => tree.root.findByType("Modal").props.onRequestClose());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => tree.update(render("B")));
     await act(async () => pending.get("A").resolve({ name: "A", close: closeA }));
     expect(tree.root.findByType("Image").props.source.uri).toBe("blob:B");
     expect(closeA).toHaveBeenCalledTimes(1);
@@ -68,10 +86,13 @@ test.each(["web", "ios"])(
           View: "View",
           Text: "Text",
           Image: "Image",
+          Modal: "Modal",
+          StyleSheet: { create: styles => styles },
           Pressable: "Pressable",
           ActivityIndicator: "ActivityIndicator",
           Platform: { OS: platform },
         },
+        "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
         "expo-router": {
           useFocusEffect: cb => React.useEffect(() => (focused ? cb() : undefined), [cb, focused]),
         },
