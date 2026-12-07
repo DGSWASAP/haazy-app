@@ -43,6 +43,7 @@ export default function LostFoundScreen() {
   const keyword = searchInput.query === query ? searchInput.value : query;
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  const [errandBoundary, setErrandBoundary] = useState(Infinity);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errandFailure, setErrandFailure] = useState(null);
@@ -66,10 +67,6 @@ export default function LostFoundScreen() {
       else {
         setLoading(true);
         setLoadingMore(false);
-        if (!lostOnly) {
-          setPage(0);
-          setHasMore(false);
-        }
         if (action === "refresh" || readLost) setLostFailure(null);
       }
       if (!lostOnly) setErrandFailure(null);
@@ -117,6 +114,11 @@ export default function LostFoundScreen() {
           ].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
         );
         if (result) {
+          setErrandBoundary(
+            result.items.length
+              ? Math.min(...result.items.map(item => Date.parse(item.createdAt) || 0))
+              : Infinity
+          );
           setHasMore(result.hasMore);
           setPage(nextPage);
         }
@@ -145,6 +147,9 @@ export default function LostFoundScreen() {
   useFocusEffect(
     useCallback(() => {
       setItems([]);
+      setPage(0);
+      setHasMore(false);
+      setErrandBoundary(Infinity);
       loadItems();
       return () => {
         pending.current?.abort();
@@ -229,6 +234,14 @@ export default function LostFoundScreen() {
     </View>
   );
 
+  // Older lost items stay buffered until the errand cursor has reached their date.
+  const visibleItems =
+    filter === "all" && hasMore
+      ? items.filter(
+          item => item.board === "errand" || (Date.parse(item.createdAt) || 0) >= errandBoundary
+        )
+      : items;
+
   let listContent = null;
   if (loading && items.length === 0) {
     listContent = (
@@ -272,7 +285,7 @@ export default function LostFoundScreen() {
       {header}
       <FlatList
         contentContainerStyle={styles.listContent}
-        data={listContent ? [] : items}
+        data={listContent ? [] : visibleItems}
         numColumns={2}
         columnWrapperStyle={styles.gridRow}
         keyExtractor={item => `${item.board}-${item.id}`}

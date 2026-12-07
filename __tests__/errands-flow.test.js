@@ -1417,7 +1417,7 @@ test("retrying failed errands keeps lost items and resumes errand pagination", a
     expect(ids(h.tree)).toEqual(["9"]);
     await act(async () => card(h.tree, retryLabel).props.onPress());
     expect(listLostItems).toHaveBeenCalledTimes(1);
-    expect(ids(h.tree)).toEqual(expect.arrayContaining(["1", "9"]));
+    expect(ids(h.tree)).toEqual(["1"]);
     expect(texts(h.tree)).not.toContain(retryLabel);
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
     expect(listErrands.mock.calls.map(([query]) => query.page)).toEqual([0, 0, 1]);
