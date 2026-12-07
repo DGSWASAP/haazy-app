@@ -1089,14 +1089,19 @@ test("comment_shortcut_returns_to_the_top_level_composer", () =>
     expect(input().props.value).toBe("댓글 초안");
   }));
 
-test("an uncertain photo create stays single-shot and offers a refreshed list", () => {
+test("an uncertain photo create shows the refreshed list without an old search", () => {
   const submit = jest.fn(async () => {
     throw Object.assign(new Error("timeout"), { code: "REQUEST_TIMEOUT" });
   });
   const createPost = jest.fn();
+  const created = { id: "20", title: "제목", body: "내용", name: "작성자", categoryId: 1 };
+  const listPosts = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([created]);
   return feed(
     1,
-    async (root, { listPosts }) => {
+    async root => {
+      const feedProps = () => root.findByType("HomeFeed").props;
+      await act(async () => feedProps().onSearchQueryChange("도서관"));
+      expect(feedProps().searchQuery).toBe("도서관");
       await act(async () => root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
       const editor = root.findByType("PostEditor");
       const photos = [{ uri: "file:///first.png" }, { uri: "file:///second.png" }];
@@ -1113,9 +1118,11 @@ test("an uncertain photo create stays single-shot and offers a refreshed list", 
       expect(createPost).not.toHaveBeenCalled();
       expect(root.findByType("PostEditor").props.disabled).toBe(true);
       await act(async () => root.findByProps({ label: "게시글 목록에서 확인" }).props.onPress());
-      expect(root.findByType("HomeFeed")).toBeDefined();
+      expect(feedProps().searchQuery).toBeNull();
+      expect(feedProps().posts).toEqual([created]);
       expect(listPosts).toHaveBeenCalledTimes(2);
+      expect(submit).toHaveBeenCalledTimes(1);
     },
-    { open: false, createPost, createPostWithPhotos: submit }
+    { open: false, listPosts, createPost, createPostWithPhotos: submit }
   );
 });

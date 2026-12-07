@@ -170,6 +170,7 @@ function CommunityContent({ profile }) {
     if (uncertainCreate.current) {
       uncertainCreate.current = false;
       setUncertain(false);
+      setSearchQuery(null);
       void load();
     }
     showScreen("feed");
