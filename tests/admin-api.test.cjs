@@ -78,6 +78,32 @@ test("server authorization and deletion conflict codes reach the screen intact",
   }
 });
 
+test("admin search and real charge bind the selected large user ID and the same request ID", async () => {
+  const h = harness();
+  const signal = new AbortController().signal;
+  const userId = "9007199254740993";
+  const requestId = "00000000-0000-4000-8000-000000000001";
+  h.reply([{ ...user, id: userId }]);
+  const [recipient] = await h.api.searchUsers(" MEMBER+ ", "admin-token", signal);
+  assert.deepEqual({ ...recipient }, { id: userId, email: user.email, name: user.name });
+  assert.equal(h.calls[0].path, "/auth/admin/users");
+  assert.deepEqual({ ...h.calls[0].query }, { email: "MEMBER+" });
+  assert.equal(h.calls[0].signal, signal);
+
+  h.reply(null);
+  await h.api.chargeUserPoints(recipient.id, { amount: 500, requestId }, "admin-token", signal);
+  assert.deepEqual(
+    { ...h.calls[1], body: { ...h.calls[1].body } },
+    {
+      path: `/auth/admin/users/${userId}/points`,
+      token: "admin-token",
+      method: "POST",
+      body: { amount: 500, requestId },
+      signal,
+    }
+  );
+});
+
 test("missing or different user responses cannot be reported as successful lookup or mutation", async () => {
   const h = harness();
   for (const value of [
