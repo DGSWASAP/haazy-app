@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
-import SubPageHeader from "../../components/mypage/SubPageHeader";
+import PostDetailHeader, { PostDetailMenu } from "../../components/PostDetailHeader";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import OpenChatButton from "../../components/chat/OpenChatButton";
 import { getLostStatusLabel } from "../../constants/lostFound";
@@ -30,6 +30,7 @@ export default function LostItemDetailScreen() {
     [error, setError] = useState("");
   const [changing, setChanging] = useState(false),
     [confirmComplete, setConfirmComplete] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const pending = useRef(null),
     generation = useRef(0),
     token = useRef(null),
@@ -63,6 +64,7 @@ export default function LostItemDetailScreen() {
       setDeleting(false);
       setChanging(false);
       setConfirmComplete(false);
+      setMenuOpen(false);
       load();
       return () => {
         generation.current += 1;
@@ -130,11 +132,61 @@ export default function LostItemDetailScreen() {
   const closed = ["COMPLETED", "CLOSED"].includes(item?.status);
   return (
     <View style={styles.screen}>
-      <SubPageHeader
+      <PostDetailHeader
+        key={item?.id}
         palette={palette}
-        title={item ? `${itemType} 상세` : "게시글 상세"}
+        homeLabel="분실물·습득물 홈"
         onBack={() => (router.canGoBack() ? router.back() : router.replace(ROUTES.LOST_FOUND))}
+        onHome={() => router.navigate({ pathname: ROUTES.LOST_FOUND, params: { board: "lost" } })}
+        onMore={item ? () => setMenuOpen(!menuOpen) : undefined}
+        menuOpen={menuOpen}
+        busy={deleting || changing}
+        post={
+          item && { path: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id }, title: item.title }
+        }
       />
+      {item && menuOpen ? (
+        <PostDetailMenu palette={palette}>
+          {own ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="게시글 수정"
+                disabled={deleting || changing}
+                onPress={() =>
+                  router.push({ pathname: ROUTES.LOST_FOUND_WRITE, params: { id: item.id } })
+                }
+                style={styles.secondaryAction}
+              >
+                <Text style={styles.detailValue}>게시글 수정</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="게시글 삭제"
+                disabled={deleting || changing}
+                onPress={remove}
+                style={styles.destructive}
+              >
+                <Text style={styles.error}>{deleting ? "삭제 중..." : "게시글 삭제"}</Text>
+              </Pressable>
+            </>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="게시글 신고"
+              onPress={() =>
+                router.push({
+                  pathname: ROUTES.REPORT,
+                  params: { targetType: "LOST_ITEM", targetId: item.id },
+                })
+              }
+              style={styles.secondaryAction}
+            >
+              <Text style={styles.detailValue}>게시글 신고</Text>
+            </Pressable>
+          )}
+        </PostDetailMenu>
+      ) : null}
       <ScrollView contentContainerStyle={styles.content}>
         {loading ? <ActivityIndicator accessibilityLabel="게시글 불러오는 중" /> : null}
         {error ? (
@@ -235,26 +287,13 @@ export default function LostItemDetailScreen() {
                 />
               </View>
             ) : null}
-            {own ? (
+            {own && !closed ? (
               <View style={styles.card}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="게시글 수정"
+                <PrimaryButton
+                  title={item.type === "LOST" ? "찾았어요" : "반환 완료"}
                   disabled={deleting || changing}
-                  onPress={() =>
-                    router.push({ pathname: ROUTES.LOST_FOUND_WRITE, params: { id: item.id } })
-                  }
-                  style={styles.secondaryAction}
-                >
-                  <Text style={styles.detailValue}>게시글 수정</Text>
-                </Pressable>
-                {!closed ? (
-                  <PrimaryButton
-                    title={item.type === "LOST" ? "찾았어요" : "반환 완료"}
-                    disabled={deleting || changing}
-                    onPress={() => setConfirmComplete(true)}
-                  />
-                ) : null}
+                  onPress={() => setConfirmComplete(true)}
+                />
                 {confirmComplete ? (
                   <View style={styles.details}>
                     <Text style={styles.text}>
@@ -279,19 +318,10 @@ export default function LostItemDetailScreen() {
                     />
                   </View>
                 ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="게시글 삭제"
-                  disabled={deleting || changing}
-                  onPress={remove}
-                  style={styles.destructive}
-                >
-                  <Text style={styles.error}>{deleting ? "삭제 중..." : "게시글 삭제"}</Text>
-                </Pressable>
               </View>
-            ) : (
+            ) : !own ? (
               <OpenChatButton key={item.id} kind="LOST_ITEM" targetId={item.id} />
-            )}
+            ) : null}
           </>
         ) : null}
       </ScrollView>

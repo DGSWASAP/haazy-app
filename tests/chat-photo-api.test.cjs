@@ -69,26 +69,33 @@ test("chat photos use multipart files, preserve retry UUIDs and reject wrong rec
   await assert.rejects(api.sendChatPhoto(args));
 });
 
-test("chat photo reads stay on the server path and deletion verifies the latest tombstone", async () => {
-  let reply = { ...message, revision: 2, photo: { url: null, deletedAt: "2026-12-02T00:00:00Z" } };
-  const calls = [];
-  const api = createLoader({
-    "expo-file-system": {},
-    "../api": {
-      request: async (...args) => {
-        calls.push(args);
-        return reply;
+for (const platform of ["web", "ios"]) {
+  test(`chat photo reads and deletion verify the server response on ${platform}`, async () => {
+    let reply = {
+      ...message,
+      revision: 2,
+      photo: { url: null, deletedAt: "2026-12-02T00:00:00Z" },
+    };
+    const calls = [];
+    const api = createLoader({
+      "react-native": { Platform: { OS: platform } },
+      "expo-file-system": {},
+      "../api": {
+        request: async (...args) => {
+          calls.push(args);
+          return reply;
+        },
       },
-    },
-  })("src/services/api/chat/chatPhotoApi.js");
-  assert.ok((await api.deleteChatPhoto("15", message.id)).photo.deletedAt);
-  assert.equal(calls[0][0], `/api/chat/rooms/15/messages/${message.id}/photo`);
-  assert.equal(calls[0][2].method, "DELETE");
-  reply = { ...reply, id: 7 };
-  await assert.rejects(api.deleteChatPhoto("15", message.id));
-  reply = { type: "image/jpeg", size: 4 };
-  assert.equal((await api.getChatPhoto("15", message.id)).type, "image/jpeg");
-  assert.equal(calls.at(-1)[2].responseType, "blob");
-  reply = { type: "image/svg+xml", size: 4 };
-  await assert.rejects(api.getChatPhoto("15", message.id));
-});
+    })("src/services/api/chat/chatPhotoApi.js");
+    assert.ok((await api.deleteChatPhoto("15", message.id)).photo.deletedAt);
+    assert.equal(calls[0][0], `/api/chat/rooms/15/messages/${message.id}/photo`);
+    assert.equal(calls[0][2].method, "DELETE");
+    reply = { ...reply, id: 7 };
+    await assert.rejects(api.deleteChatPhoto("15", message.id));
+    reply = { type: "image/jpeg", size: 4 };
+    assert.equal((await api.getChatPhoto("15", message.id)).type, "image/jpeg");
+    assert.equal(calls.at(-1)[2].responseType, platform === "web" ? "blob" : "bytes");
+    reply = { type: "image/svg+xml", size: 4 };
+    await assert.rejects(api.getChatPhoto("15", message.id));
+  });
+}

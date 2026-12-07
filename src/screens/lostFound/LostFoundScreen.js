@@ -56,7 +56,9 @@ export default function LostFoundScreen() {
     async (action = "refresh", nextPage = 0) => {
       const append = action === "append";
       const lostOnly = action === "lost";
-      if ((append || lostOnly) && pending.current) return;
+      const readErrands = filter !== "lost" && !lostOnly;
+      const readLost = filter !== "errand" && !append && action !== "errand";
+      if (action !== "refresh" && pending.current) return;
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
@@ -68,27 +70,25 @@ export default function LostFoundScreen() {
           setPage(0);
           setHasMore(false);
         }
-        setLostFailure(null);
+        if (action === "refresh" || readLost) setLostFailure(null);
       }
       if (!lostOnly) setErrandFailure(null);
       try {
         const token = await getAccessToken();
         if (controller.signal.aborted) return;
         const [errands, lost] = await Promise.allSettled([
-          filter === "lost" || lostOnly
+          !readErrands
             ? Promise.resolve({ content: [], totalPages: 0 })
             : listErrands(
                 { keyword: query.trim() || undefined, page: nextPage, size: PAGE_SIZE },
                 token,
                 controller.signal
               ),
-          append || filter === "errand"
-            ? Promise.resolve([])
-            : listLostItems(token, controller.signal),
+          readLost ? listLostItems(token, controller.signal) : Promise.resolve([]),
         ]);
         if (controller.signal.aborted) return;
         const result =
-          !lostOnly && errands.status === "fulfilled" ? unpackPage(errands.value) : null;
+          readErrands && errands.status === "fulfilled" ? unpackPage(errands.value) : null;
         const lostItems = lost.status === "fulfilled" ? lost.value : [];
         const nextItems = [
           ...(result?.items ?? []).map(item => ({ ...item, board: "errand" })),
@@ -108,8 +108,8 @@ export default function LostFoundScreen() {
                   item =>
                     append ||
                     (item.board === "errand"
-                      ? lostOnly || errands.status === "rejected"
-                      : lost.status === "rejected")
+                      ? !readErrands || errands.status === "rejected"
+                      : !readLost || lost.status === "rejected")
                 ),
                 ...nextItems,
               ].map(item => [`${item.board}-${item.id}`, item])
@@ -121,7 +121,11 @@ export default function LostFoundScreen() {
           setPage(nextPage);
         }
         if (errands.status === "rejected")
-          setErrandFailure({ error: errands.reason, action, page: nextPage });
+          setErrandFailure({
+            error: errands.reason,
+            action: append ? "append" : "errand",
+            page: nextPage,
+          });
         if (lost.status === "rejected") setLostFailure({ error: lost.reason, action: "lost" });
       } catch (loadError) {
         if (controller.signal.aborted) return;

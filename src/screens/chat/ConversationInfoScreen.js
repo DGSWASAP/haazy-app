@@ -88,6 +88,7 @@ export default function ConversationInfoScreen({ conversationId }) {
             <Text style={styles.initial}>{initial}</Text>
           </View>
           <Text style={styles.name}>{conversationName}</Text>
+          <Text style={styles.note}>참가자를 누르면 프로필을 확인할 수 있습니다.</Text>
         </View>
         <View style={styles.section}>
           {loading ? (
@@ -153,6 +154,7 @@ const styles = StyleSheet.create({
   avatarFallback: { alignItems: "center", justifyContent: "center" },
   initial: { color: "#FFFFFF", fontSize: 36, fontWeight: "700" },
   name: { color: "#111111", fontSize: 24, fontWeight: "700" },
+  note: { marginTop: 8, color: "#777777", fontSize: 14, textAlign: "center" },
   section: {
     marginHorizontal: 20,
     borderTopWidth: StyleSheet.hairlineWidth,

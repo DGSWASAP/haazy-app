@@ -226,3 +226,27 @@ test("review_opinions_use_documented_contract_and_require_content", async () => 
   await assert.rejects(() => api.submitErrandActionOpinion(15, 3, { content: "의견" }, "t"));
   assert.equal(calls.length, before);
 });
+
+test("review requests validate reason and accept only the matching action under review", async () => {
+  const reviewed = { ...workflow, workflowStatus: "UNDER_REVIEW", currentAction: { id: 5 } };
+  const { api, calls } = harness(reviewed);
+  for (const reason of ["", " ", "가".repeat(1001), null]) {
+    await assert.rejects(api.requestErrandReview(15, 5, { reason }, "token"));
+  }
+  assert.equal(calls.length, 0);
+  await api.requestErrandReview(15, 5, { reason: " 확인이 필요해요 " }, "token");
+  assert.equal(calls[0].path, "/api/errands/15/actions/5/review");
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].token, "token");
+  assert.equal(calls[0].body.reason, "확인이 필요해요");
+  assert.deepEqual(Object.keys(calls[0].body), ["reason"]);
+  for (const invalid of [
+    { ...reviewed, errandId: 16 },
+    { ...reviewed, currentAction: { id: 6 } },
+    { ...reviewed, workflowStatus: "COMPLETED" },
+  ]) {
+    await assert.rejects(
+      harness(invalid).api.requestErrandReview(15, 5, { reason: "검토" }, "token")
+    );
+  }
+});

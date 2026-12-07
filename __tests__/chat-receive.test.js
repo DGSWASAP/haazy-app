@@ -278,6 +278,71 @@ async function showMessages(harness, ...ids) {
   });
 }
 
+test.each(["DIRECT", "ERRAND", "LOST_ITEM"])(
+  "%s chat header and received message identity navigate to the matching public profile",
+  async kind => {
+    const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+      getChatRoom: async () => ({
+        ...room(15),
+        kind,
+        members: [
+          { id: "8", nickname: "나", available: true },
+          { id: "9", nickname: "친구", available: true },
+        ],
+      }),
+      syncChatMessages: async () => ({
+        messages: [
+          { id: "42", text: "안녕", senderId: "9", senderNickname: "친구", senderAvailable: true },
+          { id: "43", text: "이전 메시지", senderId: null, senderNickname: "발신자 정보 없음" },
+          {
+            id: "44",
+            text: "탈퇴",
+            senderId: "10",
+            senderNickname: "탈퇴한 사용자",
+            senderAvailable: false,
+          },
+        ],
+        nextCursor: "44",
+        hasMore: false,
+      }),
+    });
+    const action = accessibilityLabel => h.tree.root.findByProps({ accessibilityLabel });
+    try {
+      expect(action("상대방 프로필").props.disabled).toBe(false);
+      for (const label of ["상대방 프로필", "친구 프로필 사진", "친구 프로필"]) {
+        await act(async () => action(label).props.onPress());
+        expect(h.router.push).toHaveBeenLastCalledWith({
+          pathname: "/features/public-profile",
+          params: { userId: "9" },
+        });
+      }
+      expect(action("발신자 정보 없음 프로필").props.disabled).toBe(true);
+      expect(action("탈퇴한 사용자 프로필").props.disabled).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
+test("group chat header cannot navigate to an arbitrary participant", async () => {
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => ({
+      ...room(15),
+      kind: "GROUP",
+      members: [{ id: "9", nickname: "친구", available: true }],
+    }),
+    syncChatMessages: async () => ({ messages: [], nextCursor: "0", hasMore: false }),
+  });
+  try {
+    expect(h.tree.root.findByProps({ accessibilityLabel: "상대방 프로필" }).props.disabled).toBe(
+      true
+    );
+    expect(h.router.push).not.toHaveBeenCalled();
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("an incoming row behind the composer does not advance visibility until it scrolls clear", async () => {
   const report = jest.fn();
   const message = { id: "42", text: "읽을 메시지", from: "partner" };

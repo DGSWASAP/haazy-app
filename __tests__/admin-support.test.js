@@ -50,11 +50,12 @@ async function mount(overrides = {}, grade = "ADMIN") {
       ),
       StyleSheet: { create: x => x },
     },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "expo-router": {
+      useRouter: () => ({}),
       useFocusEffect: fn => React.useEffect(() => (focused ? fn() : undefined), [fn, focused]),
     },
-    "../../../src/components/mypage/SubPageHeader": { __esModule: true, default: "Header" },
     "../../../src/providers/CurrentUserProvider": {
       useCurrentUser: () => ({ status: "authenticated", profile }),
     },
@@ -240,6 +241,9 @@ test("list errors retry same page instead of claiming an empty result", async ()
   });
   const h = await mount({ listAdminReports });
   try {
+    expect(h.tree.root.findByProps({ accessibilityLabel: "이전 페이지" }).props.disabled).toBe(
+      true
+    );
     await h.press("다음 페이지");
     expect(h.text("offline")).toBe(true);
     expect(h.text("접수된 내역이 없습니다.")).toBe(false);

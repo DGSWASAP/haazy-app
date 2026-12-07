@@ -17,6 +17,7 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
   let focused = true,
     session = { identityRevision: 1, accessToken: "owner-token" };
   const subscribers = new Set();
+  const router = { back: jest.fn(), push: jest.fn() };
   const load = createLoader(
     {
       "react-native": {
@@ -35,7 +36,7 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
         AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
       },
       "expo-router": {
-        useRouter: () => ({ back: jest.fn() }),
+        useRouter: () => router,
         useFocusEffect: callback =>
           // The harness explicitly rerenders when focus changes.
           // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,6 +92,7 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
   const byLabel = label => tree.root.findByProps({ accessibilityLabel: label });
   return {
     tree,
+    router,
     byLabel,
     async selectMember(name = "친구") {
       await act(async () => byLabel("이름 검색").props.onChangeText(name));
@@ -479,6 +481,11 @@ test("direct chat information shows member profiles without report, block, or gr
     expect(info.tree.root.findAllByType("ChatManagementForm")).toHaveLength(0);
     expect(info.tree.root.findAllByType("MemberActions")).toHaveLength(0);
     expect(info.byLabel("친구 별명 프로필").props.disabled).toBe(false);
+    await act(async () => info.byLabel("친구 별명 프로필").props.onPress());
+    expect(info.router.push).toHaveBeenCalledWith({
+      pathname: "/features/public-profile",
+      params: { userId: "9" },
+    });
     expect(info.byLabel("탈퇴한 사용자 프로필").props.disabled).toBe(true);
     expect(JSON.stringify(info.tree.toJSON())).not.toContain("owner@dgsw.hs.kr");
   } finally {
