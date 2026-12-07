@@ -180,7 +180,7 @@ test("failed_invitation_keeps_selection_and_success_sends_a_pending_invite", asy
     await act(async () => h.submit());
     expect(h.byLabel("친구 선택 해제")).toBeDefined();
     expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toContain(
-      "만든 사용자만"
+      "이 채팅방에서 참여자를 초대할 수 없습니다."
     );
     await act(async () => h.submit());
     expect(inviteChatParticipant).toHaveBeenLastCalledWith(

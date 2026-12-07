@@ -166,7 +166,7 @@ export default function ChatManagementForm({
           uncertain
             ? `${failure.message || "생성 결과를 확인하지 못했습니다."} 방이 이미 생성되었을 수 있으니 방 목록을 먼저 확인해주세요.`
             : room && failure.status === 403
-              ? "채팅방을 만든 사용자만 참여자를 초대할 수 있습니다."
+              ? "이 채팅방에서 참여자를 초대할 수 없습니다."
               : failure.message || "요청을 처리하지 못했습니다. 다시 시도해주세요."
         );
       }

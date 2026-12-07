@@ -8,6 +8,7 @@ async function mount(props = {}, platform = "web", metrics) {
     sequence = 0,
     messages = props.initialMessages || [];
   const router = { push: jest.fn(), back: jest.fn() };
+  const saveChatPhoto = jest.fn().mockResolvedValue(undefined);
   const writeText = jest.fn().mockResolvedValue(undefined);
   const setStringAsync = jest.fn().mockResolvedValue(true);
   const clear = jest.fn(() => {
@@ -65,6 +66,7 @@ async function mount(props = {}, platform = "web", metrics) {
       "expo-clipboard": { setStringAsync },
       "expo-linear-gradient": {},
       "@react-native-masked-view/masked-view": {},
+      "../../services/api/chat/chatPhotoSave": { saveChatPhoto },
       "../../hooks/useChatPhoto": {
         default: () => ({ photo, clear, select: jest.fn(), picking: false, error: "" }),
         __esModule: true,
@@ -95,6 +97,7 @@ async function mount(props = {}, platform = "web", metrics) {
   return {
     tree,
     router,
+    saveChatPhoto,
     timing,
     writeText,
     setStringAsync,
@@ -301,6 +304,30 @@ test("typing does not repeat message calculations or render visible bubbles", as
     expect(counts).toEqual({ copies: 0, readScans: 0, rows: 0 });
     await h.messages([...messages, { id: "13", from: "user", text: "새 메시지", isRead: true }]);
     expect(h.tree.root.findByType("FlatList").props.data[0].id).toBe("13");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a long press saves the selected photo once and leaves deleted photos without a save action", async () => {
+  const h = await mount({
+    initialMessages: [
+      { id: "42", from: "user", kind: "PHOTO", photo: {} },
+      { id: "43", from: "other", kind: "PHOTO", photo: { deletedAt: "2026-12-07" } },
+    ],
+  });
+  try {
+    const message = id => h.tree.root.findByProps({ testID: `message-${id}` }).props;
+    await act(async () => message("42").onLongPress());
+    const save = h.tree.root.findByProps({ accessibilityLabel: "사진 저장하기" }).props.onPress;
+    await act(async () => {
+      await Promise.all([save(), save()]);
+    });
+    expect(h.saveChatPhoto).toHaveBeenCalledTimes(1);
+    expect(h.saveChatPhoto).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal));
+    expect(h.tree.root.findAllByProps({ accessibilityRole: "menu" })).toHaveLength(0);
+    await act(async () => message("43").onLongPress());
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "사진 저장하기" })).toHaveLength(0);
   } finally {
     await h.close();
   }

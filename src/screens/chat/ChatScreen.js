@@ -26,6 +26,7 @@ import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 import useChatPhoto from "../../hooks/useChatPhoto";
 import ChatMessageMenu from "../../components/chat/ChatMessageMenu";
 import ChatPhoto from "../../components/chat/ChatPhoto";
+import { saveChatPhoto } from "../../services/api/chat/chatPhotoSave";
 import { useReducedMotion } from "../../components/GlassSelection";
 
 const BLUE = "#4BA5FF";
@@ -40,15 +41,12 @@ const EMPTY_MESSAGES = [];
 const MESSAGE_MENU_ACTION = { name: "showMenu", label: "메시지 메뉴 열기" };
 
 function messageActions(message, onDeletePhoto) {
+  const canSave = message.kind === "PHOTO" && !message.photo?.deletedAt;
   return {
+    canSave,
     text: message.kind === "PHOTO" ? "" : message.text || "",
     canReport: message.from !== "user",
-    canDelete: Boolean(
-      onDeletePhoto &&
-      message.from === "user" &&
-      message.kind === "PHOTO" &&
-      !message.photo?.deletedAt
-    ),
+    canDelete: Boolean(onDeletePhoto && message.from === "user" && canSave),
   };
 }
 
@@ -503,8 +501,8 @@ export default function ChatScreen({
 
   function renderMessage({ item, index }) {
     const isMine = item.from === "user";
-    const { text, canReport, canDelete } = messageActions(item, onDeletePhoto);
-    const hasActions = Boolean(text || canReport || canDelete);
+    const { text, canReport, canDelete, canSave } = messageActions(item, onDeletePhoto);
+    const hasActions = Boolean(text || canReport || canDelete || canSave);
     // inverted list에서는 앞 항목이 시간상 더 최신(화면상 아래) 메시지입니다.
     const newerMessage = newestFirst[index - 1];
     const olderMessage = newestFirst[index + 1];
@@ -590,6 +588,7 @@ export default function ChatScreen({
                 imageUrl={item.kind === "PHOTO" ? undefined : imageUrl}
                 style={styles.messageImage}
                 preview={photoId === item.id}
+                reduceMotion={reduceMotion}
                 onClose={closePhoto}
               />
             ) : null}
@@ -739,7 +738,10 @@ export default function ChatScreen({
           onMessageSent={onMessageSent}
         />
         {selectedActions &&
-        (selectedActions.text || selectedActions.canReport || selectedActions.canDelete) ? (
+        (selectedActions.text ||
+          selectedActions.canReport ||
+          selectedActions.canDelete ||
+          selectedActions.canSave) ? (
           <ChatMessageMenu
             key={selected.id}
             anchor={menu.anchor}
@@ -755,6 +757,11 @@ export default function ChatScreen({
                       params: { targetType: "CHAT_MESSAGE", targetId: selected.id },
                     });
                   }
+                : undefined
+            }
+            onSave={
+              selectedActions.canSave
+                ? signal => saveChatPhoto(conversationId, selected.id, signal)
                 : undefined
             }
             onDelete={selectedActions.canDelete ? () => onDeletePhoto(selected.id) : undefined}
@@ -848,7 +855,7 @@ const styles = StyleSheet.create({
     color: "#8A8A8A",
     fontSize: 11,
   },
-  messageImage: { width: 190, height: 190, marginBottom: 7, borderRadius: 14, resizeMode: "cover" },
+  messageImage: { width: 190, height: 190, marginBottom: 7 },
   composerWrap: {
     position: "absolute",
     left: 0,

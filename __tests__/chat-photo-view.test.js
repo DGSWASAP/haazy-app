@@ -9,9 +9,20 @@ test("a late cancelled photo cannot replace the newer image or leave a URL alive
     closeB = jest.fn();
   const revoke = jest.fn(),
     createUrl = jest.fn(blob => `blob:${blob.name}`);
+  const timing = jest.fn(() => ({ start: jest.fn(), stop: jest.fn() }));
   const load = createLoader(
     {
       "react-native": {
+        Animated: {
+          View: "AnimatedView",
+          Value: class {
+            interpolate(range) {
+              return range.outputRange;
+            }
+          },
+          timing,
+        },
+        Easing: { in: () => "ease-in", quad: "quad" },
         View: "View",
         Text: "Text",
         Image: "Image",
@@ -35,7 +46,12 @@ test("a late cancelled photo cannot replace the newer image or leave a URL alive
   let tree;
   try {
     await act(async () => {
-      tree = create(render("A"));
+      tree = create(render("A"), {
+        createNodeMock: node => ({
+          measureInWindow: fn =>
+            node.props.onLayout ? fn(0, 60, 400, 600) : fn(12, 120, 190, 190),
+        }),
+      });
     });
     await act(async () => tree.update(render("B")));
     expect(pending.get("A").signal.aborted).toBe(true);
@@ -53,6 +69,19 @@ test("a late cancelled photo cannot replace the newer image or leave a URL alive
     );
     const full = tree.root.findByProps({ accessibilityLabel: "채팅 사진 전체" });
     expect(full.props).toMatchObject({ source: { uri: "blob:B" }, resizeMode: "contain" });
+    const surface = tree.root.findAllByType("View").find(node => node.props.onLayout);
+    await act(async () =>
+      surface.props.onLayout({ nativeEvent: { layout: { width: 400, height: 600 } } })
+    );
+    expect(timing).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ toValue: 1, easing: "ease-in" })
+    );
+    expect(full.parent.props.style[1]).toMatchObject({
+      left: [12, 0],
+      top: [60, 0],
+      width: [190, 400],
+    });
     await act(async () => tree.root.findByType("Modal").props.onRequestClose());
     expect(onClose).toHaveBeenCalledTimes(1);
     await act(async () => tree.update(render("B")));
