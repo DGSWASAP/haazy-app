@@ -103,7 +103,7 @@ test("retains only this post's server photo paths and sends authenticated same-o
 });
 
 test("surfaces old server errors and never falls back to a text-only create", async () => {
-  for (const status of [404, 405, 415]) {
+  for (const status of [405, 415]) {
     const { api, calls } = harness(() => new Response(null, { status }));
     await assert.rejects(create(api), /사진 첨부 등록을 사용할 수 없습니다/);
     assert.deepEqual(
@@ -111,6 +111,14 @@ test("surfaces old server errors and never falls back to a text-only create", as
       [base + "/community/posts/with-photos"]
     );
   }
+});
+
+test("preserves a category error from the photo upload endpoint", async () => {
+  const { api, calls } = harness(() =>
+    Response.json({ message: "카테고리를 찾을 수 없습니다." }, { status: 404 })
+  );
+  await assert.rejects(create(api), /카테고리를 찾을 수 없습니다/);
+  assert.equal(calls.length, 1);
 });
 
 test("a definitive photo authentication rejection refreshes the mobile session and submits the same draft once", async () => {

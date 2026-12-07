@@ -121,7 +121,7 @@ export async function createPostWithPhotos(title, content, token, categoryId, ph
         redirect: "error",
       });
     } catch (error) {
-      if ([404, 405, 415].includes(error?.status))
+      if ([405, 415].includes(error?.status))
         throw new Error(
           "현재 서버에서 사진 첨부 등록을 사용할 수 없습니다. 작성 내용은 유지됩니다."
         );
