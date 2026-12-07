@@ -34,7 +34,7 @@ test("point_history_error_is_visible_and_charge_preview_never_changes_server_bal
       Ionicons: "Ionicons",
       MaterialCommunityIcons: "MaterialCommunityIcons",
     },
-    "@services/requestId": { createRequestId: jest.fn() },
+    "@services/adminPointChargeRecord": { withAdminPointChargeRecord: jest.fn() },
     "@services/api/admin/adminApi": {},
     "@/hooks/useAccountScope": { default: () => jest.fn(), __esModule: true },
     "@/providers/CurrentUserProvider": {

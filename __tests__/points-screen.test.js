@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const React = require("react");
 const { act, create } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -19,6 +20,21 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
+function mockWebLocks() {
+  const held = new Set();
+  return {
+    async request(key, options, task = options) {
+      if (held.has(key)) return task(null);
+      held.add(key);
+      try {
+        return await task({ name: key });
+      } finally {
+        held.delete(key);
+      }
+    },
+  };
+}
+
 async function screen(
   check,
   summary = async () => ({
@@ -34,10 +50,18 @@ async function screen(
   const alerts = jest.fn();
   const refreshProfile = jest.fn(async () => {});
   const accountScope = async () => ({ token: "admin-token", signal: new AbortController().signal });
+  const stored = admin.stored ?? new Map();
+  const persistent = {
+    getItem: key => stored.get(key) ?? null,
+    setItem: admin.writePendingCharge ?? ((key, value) => stored.set(key, value)),
+    removeItem: key => stored.delete(key),
+  };
   let balance = null;
+  let identityRevision = 1;
   let owner = 1,
     focused = true;
-  const load = createLoader(
+  const createPointLoader = createLoader.bind(
+    null,
     {
       "react-native": {
         ...Object.fromEntries(
@@ -81,9 +105,21 @@ async function screen(
       "@services/requestId": {
         createRequestId: admin.createRequestId ?? (() => "00000000-0000-4000-8000-000000000001"),
       },
+      "expo-crypto": {
+        CryptoDigestAlgorithm: { SHA256: "sha256" },
+        digestStringAsync: async (algorithm, value) =>
+          createHash(algorithm).update(value).digest("hex"),
+      },
+      "expo-secure-store": {
+        getItemAsync: persistent.getItem,
+        setItemAsync: persistent.setItem,
+        deleteItemAsync: persistent.removeItem,
+      },
+      "./session": { withCurrentSession: async (_revision, task) => task() },
       "@/providers/CurrentUserProvider": {
         useCurrentUser: () => ({
           status: "authenticated",
+          identityRevision,
           profile: { id: owner, grade: admin.searchUsers ? "ADMIN" : "BRONZE" },
           stats: { points: balance },
           refreshProfile,
@@ -100,9 +136,16 @@ async function screen(
         },
       },
     },
-    { window: { alert: alerts } }
+    {
+      window: { alert: alerts },
+      globalThis: {
+        localStorage: persistent,
+        navigator: { locks: admin.webLocks ?? mockWebLocks() },
+      },
+    }
   );
-  const MyPoint = load("app/features/mypage/mypoint.js").default;
+  const load = () => createPointLoader()("app/features/mypage/mypoint.js").default;
+  let MyPoint = load();
   let tree;
   try {
     await act(async () => {
@@ -119,8 +162,11 @@ async function screen(
       },
       root: () => tree.root,
       list: () => tree.root.findByType("FlatList"),
-      remount: async () => {
+      restart: async (nextOwner = owner) => {
         await act(async () => tree.unmount());
+        owner = nextOwner;
+        identityRevision += 1;
+        MyPoint = load();
         await act(async () => {
           tree = create(React.createElement(MyPoint));
         });
@@ -324,38 +370,138 @@ test("pull_to_refresh_reloads_point_summary_and_recovers_from_failure", () => {
   );
 });
 
-test("admin retains the id of an uncertain charge after another charge and a screen remount", () => {
-  const searchUsers = jest.fn(async () => [{ id: 8, email: "student@example.com", name: "학생" }]);
-  const chargeUserPoints = jest.fn()
-    .mockRejectedValueOnce(new Error("연결 끊김"))
-    .mockResolvedValue(undefined);
-  const createRequestId = jest.fn()
-    .mockReturnValueOnce("00000000-0000-4000-8000-000000000001")
-    .mockReturnValueOnce("00000000-0000-4000-8000-000000000002")
-    .mockReturnValue("00000000-0000-4000-8000-000000000003");
+test.each(["ios", "web"])(
+  "admin retains an uncertain charge through an app restart on %s",
+  platform => {
+    const searchUsers = jest.fn(async () => [
+      { id: 8, email: "student@example.com", name: "학생" },
+    ]);
+    const chargeUserPoints = jest
+      .fn()
+      .mockRejectedValueOnce(new Error("연결 끊김"))
+      .mockResolvedValue(undefined);
+    const createRequestId = jest
+      .fn()
+      .mockReturnValueOnce("00000000-0000-4000-8000-000000000001")
+      .mockReturnValueOnce("00000000-0000-4000-8000-000000000002")
+      .mockReturnValueOnce("00000000-0000-4000-8000-000000000003")
+      .mockReturnValue("00000000-0000-4000-8000-000000000004");
 
-  return screen(async ({ root, alerts, remount }) => {
-    const control = label => root().findByProps({ accessibilityLabel: label }).props;
-    const select = async () => {
+    return screen(
+      async ({ root, alerts, restart }) => {
+        const control = label => root().findByProps({ accessibilityLabel: label }).props;
+        const select = async () => {
+          await act(async () => control("포인트 충전하기").onPress());
+          await act(async () => control("충전 대상 이메일 검색").onChangeText("Stu"));
+          await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
+          await act(async () => control("학생, student@example.com").onPress());
+        };
+        const charge = async amount => {
+          await act(async () => control("충전 금액").onChangeText(amount));
+          await act(async () => control("포인트 금액 확인").onPress());
+        };
+        await select();
+        await charge("500");
+        expect(alerts.mock.calls.at(-1)[0]).toContain("충전 결과 확인 필요");
+        await charge("600");
+        await restart(2);
+        await select();
+        await charge("500");
+        await restart(1);
+        await select();
+        await charge("500");
+        await restart();
+        await select();
+        await charge("500");
+        expect(chargeUserPoints).toHaveBeenCalledTimes(5);
+        const [first, second, otherAdmin, retry, next] = chargeUserPoints.mock.calls.map(
+          call => call[1].requestId
+        );
+        expect(second).not.toBe(first);
+        expect(otherAdmin).not.toBe(first);
+        expect(retry).toBe(first);
+        expect(next).not.toBe(first);
+      },
+      undefined,
+      { searchUsers, chargeUserPoints, createRequestId, platform }
+    );
+  }
+);
+
+test("admin does not submit a charge when the retry ID cannot be stored", () => {
+  const searchUsers = jest.fn(async () => [{ id: 8, email: "student@example.com", name: "학생" }]);
+  const chargeUserPoints = jest.fn();
+  const writePendingCharge = () => {
+    throw new Error("storage unavailable");
+  };
+  return screen(
+    async ({ root, alerts }) => {
+      const control = label => root().findByProps({ accessibilityLabel: label }).props;
       await act(async () => control("포인트 충전하기").onPress());
       await act(async () => control("충전 대상 이메일 검색").onChangeText("Stu"));
       await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
       await act(async () => control("학생, student@example.com").onPress());
-    };
-    const charge = async amount => {
-      await act(async () => control("충전 금액").onChangeText(amount));
+      await act(async () => control("충전 금액").onChangeText("500"));
       await act(async () => control("포인트 금액 확인").onPress());
-    };
-    await select();
-    await charge("500");
-    expect(alerts.mock.calls.at(-1)[0]).toContain("충전 결과 확인 필요");
-    await charge("600");
-    await remount();
-    await select();
-    await charge("500");
-    expect(chargeUserPoints).toHaveBeenCalledTimes(3);
-    const [first, second, retry] = chargeUserPoints.mock.calls.map(call => call[1].requestId);
-    expect(second).not.toBe(first);
-    expect(retry).toBe(first);
-  }, undefined, { searchUsers, chargeUserPoints, createRequestId });
+      expect(chargeUserPoints).not.toHaveBeenCalled();
+      expect(alerts.mock.calls.at(-1)[0]).toContain("충전 실패");
+    },
+    undefined,
+    { searchUsers, chargeUserPoints, writePendingCharge }
+  );
+});
+
+test("a second web tab waits for an in-flight charge and can then retry the original ID", () => {
+  const firstResponse = deferred();
+  const shared = {
+    platform: "web",
+    searchUsers: jest.fn(async () => [{ id: 8, email: "student@example.com", name: "학생" }]),
+    chargeUserPoints: jest.fn().mockReturnValueOnce(firstResponse.promise).mockResolvedValue(null),
+    createRequestId: jest.fn(() => "00000000-0000-4000-8000-000000000001"),
+    stored: new Map(),
+    webLocks: mockWebLocks(),
+  };
+  const prepareCharge = async ({ root }) => {
+    const control = label => root().findByProps({ accessibilityLabel: label }).props;
+    await act(async () => control("포인트 충전하기").onPress());
+    await act(async () => control("충전 대상 이메일 검색").onChangeText("Stu"));
+    await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
+    await act(async () => control("학생, student@example.com").onPress());
+    await act(async () => control("충전 금액").onChangeText("500"));
+    return () => control("포인트 금액 확인").onPress();
+  };
+  return screen(
+    firstTab =>
+      screen(
+        async secondTab => {
+          const firstCharge = await prepareCharge(firstTab);
+          const secondCharge = await prepareCharge(secondTab);
+          let pending;
+          await act(async () => {
+            pending = firstCharge();
+          });
+          try {
+            expect(shared.chargeUserPoints).toHaveBeenCalledTimes(1);
+            await act(async () => secondCharge());
+            expect(shared.chargeUserPoints).toHaveBeenCalledTimes(1);
+            expect(secondTab.alerts.mock.calls.at(-1)[0]).toContain("충전 처리 중");
+          } finally {
+            await act(async () => {
+              firstResponse.reject(new Error("응답 유실"));
+              await pending;
+            });
+          }
+          await act(async () => secondCharge());
+          expect(shared.chargeUserPoints).toHaveBeenCalledTimes(2);
+          expect(shared.chargeUserPoints.mock.calls[1][1]).toEqual(
+            shared.chargeUserPoints.mock.calls[0][1]
+          );
+          expect(shared.createRequestId).toHaveBeenCalledTimes(1);
+        },
+        undefined,
+        shared
+      ),
+    undefined,
+    shared
+  );
 });
