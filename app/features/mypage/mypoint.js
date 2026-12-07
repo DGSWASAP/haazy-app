@@ -1,9 +1,9 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { withAdminPointChargeRecord } from "@services/adminPointChargeRecord";
 import { chargeUserPoints, MAX_POINT_CHARGE, searchUsers } from "@services/api/admin/adminApi";
 import { getMyPointSummary, listMyPointTransactions } from "@services/api/mypageApi";
-import { createRequestId } from "@services/requestId";
 import useAccountScope from "@/hooks/useAccountScope";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -54,7 +54,6 @@ export default function MyPoint() {
   const pending = useRef(null);
   const [saving, setSaving] = useState(false);
   const savingAction = useRef(false);
-  const chargeAttempt = useRef(null);
   const [filter, setFilter] = useState("all");
   const [history, setHistory] = useState({ ownerId: profile.id, items: [] });
   const transactions = history.ownerId === profile.id ? history.items : [];
@@ -205,22 +204,29 @@ export default function MyPoint() {
     savingAction.current = true;
     setSaving(true);
     let chargeSignal;
+    let chargeSubmitted = false;
+    let chargeConfirmed = false;
     try {
       if (isAdmin) {
         const { token, signal } = await getScope();
         chargeSignal = signal;
         if (signal.aborted) return;
-        const previous = chargeAttempt.current;
-        const requestId =
-          previous?.identityRevision === identityRevision &&
-          previous?.recipientId === recipient.id &&
-          previous?.amount === amount
-            ? previous.requestId
-            : createRequestId();
-        chargeAttempt.current = { identityRevision, recipientId: recipient.id, amount, requestId };
-        await chargeUserPoints(recipient.id, { amount, requestId }, token, signal);
-        chargeAttempt.current = null;
+        const started = await withAdminPointChargeRecord(
+          { adminId: profile.id, recipientId: recipient.id, amount, identityRevision },
+          async requestId => {
+            if (signal.aborted) return false;
+            chargeSubmitted = true;
+            await chargeUserPoints(recipient.id, { amount, requestId }, token, signal);
+            if (signal.aborted) return false;
+            chargeConfirmed = true;
+            return true;
+          }
+        );
         if (signal.aborted) return;
+        if (!started) {
+          showChargeAlert("충전 처리 중", "같은 대상과 금액의 충전이 진행 중입니다.");
+          return;
+        }
         setModalOwner(null);
         if (String(recipient.id) === String(profile.id)) loadHistory();
         showChargeAlert(
@@ -251,7 +257,12 @@ export default function MyPoint() {
       );
     } catch (error) {
       if (chargeSignal?.aborted) return;
-      if (chargeSignal && (!error.status || error.status >= 500)) {
+      if (chargeConfirmed) {
+        showChargeAlert(
+          "충전은 완료됐습니다",
+          "재시도 기록을 정리하지 못했습니다. 같은 대상과 금액으로 다시 시도하면 기존 충전만 확인합니다."
+        );
+      } else if (chargeSubmitted && (!error.status || error.status >= 500)) {
         showChargeAlert(
           "충전 결과 확인 필요",
           "같은 대상과 금액으로 다시 시도하면 중복 충전 없이 결과를 확인할 수 있습니다."
