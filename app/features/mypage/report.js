@@ -4,7 +4,7 @@ import { Text } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import { OperationField, OperationsPage } from "../../../src/components/mypage/OperationsUI";
 import useAccountScope from "../../../src/hooks/useAccountScope";
-import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
+import { useIdentityRevision } from "../../../src/providers/CurrentUserProvider";
 import { ROUTES } from "../../../src/routes/routes";
 import {
   createReport,
@@ -15,7 +15,7 @@ import { createRequestId } from "../../../src/services/requestId";
 
 export default function Report() {
   const params = useLocalSearchParams();
-  const { identityRevision } = useCurrentUser();
+  const identityRevision = useIdentityRevision();
   return (
     <ReportForm key={`${identityRevision}:${params.targetType}:${params.targetId}`} {...params} />
   );

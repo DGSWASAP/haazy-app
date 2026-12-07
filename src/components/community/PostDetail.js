@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { Image } from "expo-image";
+import CommunityPhoto from "./CommunityPhoto";
 import ProfileAvatar from "../mypage/ProfileAvatar";
 import detailStyles from "./detailStyles";
 import {
@@ -9,90 +9,162 @@ import {
   deleteComment,
   deleteReply,
   getLikeCount,
-  likePost,
+  getMyLike,
   listComments,
   listReplies,
-  unlikePost,
   updateComment,
 } from "../../services/api/community/communityApi";
 import { Action, Icon } from "./CommunityUI";
-export default function PostDetail({ post, token, currentUserId, onProfile, onReport }) {
+import { changePostLike, PostLikeButton } from "./PostReactions";
+export default function PostDetail({
+  post,
+  token,
+  currentUserId,
+  liked,
+  onLikeChange,
+  onCountsChange,
+  onProfile,
+  onReport,
+}) {
   const isAuthor = item =>
     Number.isSafeInteger(currentUserId) && currentUserId > 0 && item?.authorId === currentUserId;
   const [comments, setComments] = useState([]);
-  const [replies, setReplies] = useState({});
-  const [count, setCount] = useState(null);
+  const [commentsComplete, setCommentsComplete] = useState(false);
+  const commentCount = commentsComplete ? comments.length : null;
+  const [count, setCount] = useState();
+  const countRequest = useRef(null);
   const [content, setContent] = useState("");
   const [openCommentId, setOpenCommentId] = useState(null);
   const [replyDrafts, setReplyDrafts] = useState({});
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const error = actionError || readError;
   const [mutating, setMutating] = useState(false);
-  const [loaded, setLoaded] = useState(null);
-  const busy = mutating || loaded?.postId !== post.id || loaded?.token !== token;
+  const [loadedComments, setLoadedComments] = useState(null);
+  const loadingComments = loadedComments?.post !== post || loadedComments?.token !== token;
+  const busy = mutating || loadingComments;
+  const visibleLikes = count === undefined ? post.likesCount : count;
+  const visibleComments = commentCount ?? post.commentsCount;
+  useEffect(() => {
+    if (count != null || commentCount != null) {
+      onCountsChange?.({
+        ...(count != null && { likesCount: count }),
+        ...(commentCount != null && { commentsCount: commentCount }),
+      });
+    }
+  }, [count, commentCount, onCountsChange]);
   const [menu, setMenu] = useState(null);
   const pending = useRef(false);
   const input = useRef(null);
   const replyInput = useRef(null);
   useEffect(() => {
+    if (mutating || !loadingComments) return;
     const controller = new AbortController();
-    pending.current = true;
-    Promise.all([
-      listComments(post.id, token, controller.signal),
-      getLikeCount(post.id, token, controller.signal),
-    ])
-      .then(([items, result]) => {
-        if (!controller.signal.aborted) {
-          setComments(items);
-          setCount(result.count);
-        }
+    const { signal } = controller;
+    listComments(post.id, token, signal)
+      .then(items => {
+        if (signal.aborted) return;
+        setComments(items);
+        setCommentsComplete(true);
+        setReadError("");
       })
-      .catch(e => {
-        if (!controller.signal.aborted) setError(e.message);
+      .catch(error => {
+        if (!signal.aborted) setReadError(error.message);
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
-          pending.current = false;
-          setLoaded({ postId: post.id, token });
-        }
+        if (!signal.aborted) setLoadedComments({ post, token });
       });
     return () => controller.abort();
-  }, [post.id, token]);
+  }, [post, token, loadingComments, mutating]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    countRequest.current = controller;
+    getLikeCount(post.id, token, signal)
+      .then(({ count }) => {
+        if (!signal.aborted) setCount(count);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [post, token]);
+  const [likeRead, setLikeRead] = useState(null);
+  const checkingLike = likeRead?.post !== post || likeRead?.token !== token;
+  useEffect(() => {
+    if (mutating || !checkingLike) return;
+    const controller = new AbortController();
+    getMyLike(post.id, token, controller.signal)
+      .then(value => {
+        if (!controller.signal.aborted) onLikeChange(value);
+      })
+      .catch(() => {
+        // Older servers lack likes/me. Keep the last confirmed choice, if any.
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLikeRead({ post, token });
+      });
+    return () => controller.abort();
+  }, [post, token, checkingLike, mutating, onLikeChange]);
   async function run(task) {
     if (pending.current) return;
     pending.current = true;
     setMutating(true);
-    setError("");
+    setActionError("");
+    setReadError("");
     try {
       await task();
     } catch (e) {
-      setError(e.message);
+      setActionError(e.message);
     } finally {
       pending.current = false;
       setMutating(false);
     }
   }
+  async function refreshComments() {
+    setComments(await listComments(post.id, token));
+    setCommentsComplete(true);
+  }
   async function refreshReplies(commentId) {
     const items = await listReplies(post.id, commentId, token);
-    setReplies(current => ({ ...current, [commentId]: items }));
+    setComments(current => [...current.filter(item => item.parentId !== commentId), ...items]);
+  }
+  function changeLike(nextLiked) {
+    return run(async () => {
+      await changePostLike(nextLiked, post.id, token);
+      countRequest.current?.abort();
+      onLikeChange(nextLiked);
+      setCount(null);
+      setCount((await getLikeCount(post.id, token)).count);
+    });
   }
   function publish(parent, edit, draft) {
     if (!draft.trim() || draft.length > 1000) return;
     if (edit && !isAuthor(edit.comment)) return;
     return run(async () => {
       if (edit) {
-        await updateComment(post.id, edit.comment.id, draft.trim(), token);
+        const updated = await updateComment(post.id, edit.comment.id, draft.trim(), token);
+        if (updated?.id === edit.comment.id && typeof updated.content === "string") {
+          setComments(current =>
+            current.map(item =>
+              item.id === updated.id ? { ...item, content: updated.content } : item
+            )
+          );
+        }
         setEditing(null);
-      } else if (parent !== null) {
-        await createReply(post.id, parent, draft.trim(), token);
-        setReplyDrafts(current => ({ ...current, [parent]: "" }));
       } else {
-        await createComment(post.id, draft.trim(), token);
-        setContent("");
+        const added =
+          parent === null
+            ? await createComment(post.id, draft.trim(), token)
+            : await createReply(post.id, parent, draft.trim(), token);
+        if (added?.id != null) {
+          setComments(current => [...current.filter(item => item.id !== added.id), added]);
+        }
+        if (parent === null) setContent("");
+        else setReplyDrafts(current => ({ ...current, [parent]: "" }));
       }
       if (parent !== null) await refreshReplies(parent);
-      else setComments(await listComments(post.id, token));
+      else await refreshComments();
     });
   }
   function toggleReplies(commentId) {
@@ -122,22 +194,15 @@ export default function PostDetail({ post, token, currentUserId, onProfile, onRe
       if (editing?.comment.id === comment.id || editing?.parent === comment.id) {
         setEditing(null);
       }
+      setComments(current =>
+        current.filter(item => item.id !== comment.id && item.parentId !== comment.id)
+      );
       if (parent !== null) {
-        setReplies(current => ({
-          ...current,
-          [parent]: current[parent]?.filter(item => item.id !== comment.id),
-        }));
         await refreshReplies(parent);
       } else {
         if (openCommentId === comment.id) setOpenCommentId(null);
         setReplyDrafts(current => ({ ...current, [comment.id]: "" }));
-        setComments(current => current.filter(item => item.id !== comment.id));
-        setReplies(current => {
-          const next = { ...current };
-          delete next[comment.id];
-          return next;
-        });
-        setComments(await listComments(post.id, token));
+        await refreshComments();
       }
     });
   }
@@ -243,6 +308,7 @@ export default function PostDetail({ post, token, currentUserId, onProfile, onRe
   function row(comment, parent) {
     const isReply = parent !== null;
     const expanded = !isReply && openCommentId === comment.id;
+    const replies = expanded ? comments.filter(item => item.parentId === comment.id) : [];
     const ownComment = isAuthor(comment);
     const menuOpen = menu?.id === comment.id && menu.parent === parent;
     const name =
@@ -308,8 +374,8 @@ export default function PostDetail({ post, token, currentUserId, onProfile, onRe
         </View>
         {expanded && (
           <>
-            {replies[comment.id]?.map(item => row(item, comment.id))}
-            {loadingReplies && !replies[comment.id] && (
+            {replies.map(item => row(item, comment.id))}
+            {loadingReplies && replies.length === 0 && (
               <ActivityIndicator accessibilityLabel="대댓글 불러오는 중" color="#737373" />
             )}
             {composer(comment.id)}
@@ -319,122 +385,92 @@ export default function PostDetail({ post, token, currentUserId, onProfile, onRe
     );
   }
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={detailStyles.content}>
-      <View style={detailStyles.author}>
-        {Number.isSafeInteger(post.authorId) && post.authorId > 0 && onProfile ? (
-          <Action label="게시글 작성자 프로필" onPress={() => onProfile(post.authorId)}>
+    <View style={detailStyles.detail}>
+      <ScrollView
+        style={detailStyles.scroll}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={detailStyles.content}
+      >
+        <View style={detailStyles.author}>
+          {Number.isSafeInteger(post.authorId) && post.authorId > 0 && onProfile ? (
+            <Action label="게시글 작성자 프로필" onPress={() => onProfile(post.authorId)}>
+              <ProfileAvatar size={40} />
+            </Action>
+          ) : (
             <ProfileAvatar size={40} />
-          </Action>
-        ) : (
-          <ProfileAvatar size={40} />
+          )}
+          <View style={{ flex: 1 }}>
+            <Text style={detailStyles.name}>{post.name}</Text>
+            <Text style={detailStyles.date}>{post.time}</Text>
+          </View>
+        </View>
+        {!!post.imageUrls?.length && (
+          <View style={detailStyles.photos}>
+            {post.imageUrls.map((uri, index) => (
+              <View key={`${uri}-${index}`} style={detailStyles.photoCard}>
+                <CommunityPhoto
+                  path={uri}
+                  postId={post.id}
+                  label={`게시글 사진 ${index + 1}`}
+                  style={detailStyles.photo}
+                  fitHeight
+                  retry
+                />
+              </View>
+            ))}
+          </View>
         )}
-        <View style={{ flex: 1 }}>
-          <Text style={detailStyles.name}>{post.name}</Text>
-          <Text style={detailStyles.date}>{post.time}</Text>
+        <View style={detailStyles.article}>
+          <View style={detailStyles.stats}>
+            <PostLikeButton
+              liked={liked}
+              count={visibleLikes}
+              missingCount="—"
+              disabled={mutating || checkingLike}
+              onChange={changeLike}
+              style={detailStyles.stat}
+            />
+            <Action
+              label={`댓글 작성으로 이동, ${visibleComments == null ? "개수 미확인" : `${visibleComments}개`}`}
+              disabled={busy}
+              style={detailStyles.stat}
+              onPress={() => {
+                setMenu(null);
+                setOpenCommentId(null);
+                if (editing?.parent === null) setEditing(null);
+                input.current?.focus();
+              }}
+            >
+              <Icon name="chatbubble-outline" size={21} color="#202020" />
+              <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
+                {visibleComments ?? "—"}
+              </Text>
+            </Action>
+          </View>
+          {!!post.title && (
+            <Text accessibilityRole="header" style={detailStyles.title}>
+              {post.title}
+            </Text>
+          )}
+          <Text style={detailStyles.body}>{post.body}</Text>
         </View>
-      </View>
-      {!!post.imageUrls?.length && (
-        <View style={detailStyles.photos}>
-          {post.imageUrls.map((uri, index) => (
-            <PostPhoto key={`${uri}-${index}`} uri={uri} index={index} />
-          ))}
+        <View accessibilityLabel="댓글" style={detailStyles.comments}>
+          {loadingComments ? (
+            <ActivityIndicator accessibilityLabel="댓글 불러오는 중" color="#737373" />
+          ) : commentCount === 0 && !error ? (
+            <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>
+          ) : null}
+          {comments.filter(item => item.parentId == null).map(item => row(item, null))}
         </View>
-      )}
-      <View style={detailStyles.article}>
-        <View style={detailStyles.stats}>
-          <Action
-            label="좋아요 추가"
-            disabled={busy}
-            onPress={() =>
-              run(async () => {
-                await likePost(post.id, token);
-                setCount((await getLikeCount(post.id, token)).count);
-              })
-            }
-            style={detailStyles.stat}
-          >
-            <Icon name="heart-outline" size={23} color="#202020" />
-          </Action>
-          <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
-            좋아요 {count ?? "—"}
+      </ScrollView>
+      <View style={detailStyles.footer}>
+        {composer()}
+        {error ? (
+          <Text accessibilityRole="alert" style={detailStyles.error}>
+            {error}
           </Text>
-          <Action
-            label="댓글 작성으로 이동"
-            disabled={busy}
-            onPress={() => {
-              setMenu(null);
-              setOpenCommentId(null);
-              if (editing?.parent === null) setEditing(null);
-              input.current?.focus();
-            }}
-          >
-            <Icon name="chatbubble-outline" size={21} color="#202020" />
-          </Action>
-          <Action
-            label="좋아요 취소"
-            disabled={busy}
-            onPress={() =>
-              run(async () => {
-                await unlikePost(post.id, token);
-                setCount((await getLikeCount(post.id, token)).count);
-              })
-            }
-          >
-            <Text style={detailStyles.meta}>좋아요 취소</Text>
-          </Action>
-        </View>
-        {!!post.title && (
-          <Text accessibilityRole="header" style={detailStyles.title}>
-            {post.title}
-          </Text>
-        )}
-        <Text style={detailStyles.body}>{post.body}</Text>
-      </View>
-      <View accessibilityLabel="댓글" style={detailStyles.comments}>
-        {loaded?.postId !== post.id || loaded?.token !== token ? (
-          <ActivityIndicator accessibilityLabel="댓글 불러오는 중" color="#737373" />
-        ) : comments.length === 0 && !error ? (
-          <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>
         ) : null}
-        {comments.filter(item => item.parentId == null).map(item => row(item, null))}
       </View>
-      {composer()}
-      {error ? (
-        <Text accessibilityRole="alert" style={detailStyles.error}>
-          {error}
-        </Text>
-      ) : null}
-    </ScrollView>
-  );
-}
-
-function PostPhoto({ uri, index }) {
-  const [ratio, setRatio] = useState(1);
-  const [failed, setFailed] = useState(false);
-  return (
-    <View style={detailStyles.photoCard}>
-      {failed ? (
-        <View>
-          <Text accessibilityRole="alert" style={detailStyles.photoError}>
-            사진을 불러오지 못했습니다.
-          </Text>
-          <Action label={`게시글 사진 ${index + 1} 다시 불러오기`} onPress={() => setFailed(false)}>
-            <Text style={detailStyles.meta}>다시 불러오기</Text>
-          </Action>
-        </View>
-      ) : (
-        <Image
-          source={{ uri }}
-          accessibilityLabel={`게시글 사진 ${index + 1}`}
-          accessible
-          contentFit="contain"
-          style={[detailStyles.photo, { aspectRatio: ratio }]}
-          onLoad={({ source }) => {
-            if (source.width > 0 && source.height > 0) setRatio(source.width / source.height);
-          }}
-          onError={() => setFailed(true)}
-        />
-      )}
     </View>
   );
 }
