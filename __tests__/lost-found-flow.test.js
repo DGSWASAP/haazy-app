@@ -1119,3 +1119,21 @@ test("all board buffers older lost posts until newer errand pages are displayed"
     await h.dispose();
   }
 });
+
+test("all board orders page boundaries at server microsecond precision", async () => {
+  const errands = [
+    { id: "501", title: "첫 심부름", price: 1, createdAt: "2026-12-07T09:00:00.123800+09:00" },
+    { id: "502", title: "다음 심부름", price: 2, createdAt: "2026-12-07T00:00:00.123500Z" },
+  ];
+  const h = await mount("src/screens/lostFound/LostFoundScreen.js", {
+    listErrands: async ({ page }) => ({ content: [errands[page]], number: page, totalPages: 2 }),
+    listLostItems: async () => [lostItem(701, { createdAt: "2026-12-07T00:00:00.123400Z" })],
+  });
+  try {
+    expect(ids(h)).toEqual(["501"]);
+    await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
+    expect(ids(h)).toEqual(["501", "502", "701"]);
+  } finally {
+    await h.dispose();
+  }
+});
