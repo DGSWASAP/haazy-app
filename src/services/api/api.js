@@ -105,7 +105,7 @@ export async function request(path, token, options = {}) {
     return await sendForSession(path, snapshot, options);
   } catch (error) {
     if (!isSessionUnauthorized(error)) throw error;
-    if (!refreshed && canRefresh(snapshot)) {
+    if (options.retryUnauthorized !== false && !refreshed && canRefresh(snapshot)) {
       const next = await refreshSession(snapshot);
       await assertCurrent(next);
       try {

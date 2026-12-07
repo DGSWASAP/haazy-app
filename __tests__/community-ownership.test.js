@@ -23,11 +23,17 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
     { id: 4, authorId: 2, parentId: 2, content: "다른 답글" },
   ];
   const load = createLoader({
-    "react-native": { ...hosts, StyleSheet: { create: styles => styles } },
+    "react-native": { ...hosts, Platform: { OS: "ios" }, StyleSheet: { create: styles => styles } },
+    "expo-router": { useFocusEffect: effect => React.useEffect(effect, [effect]) },
     "./CommunityUI": { Avatar: "Avatar", Action: "Action", Icon: "Icon", styles: {} },
     "expo-image": { Image: "Image" },
     "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
     "../../services/api/community/communityApi": {
+      getCommunityPhoto: async (_post, path) => ({
+        type: "image/jpeg",
+        size: 1,
+        bytes: Uint8Array.of(path.endsWith("/1") ? 1 : 2),
+      }),
       listComments: async () => [
         { id: 1, authorId: 1, content: "내 댓글", parentId: null },
         { id: 2, authorId: 2, authorNickname: "댓글 별명", content: "다른 댓글", parentId: null },
@@ -167,6 +173,9 @@ async function feed(authorId, check, options = {}) {
       updatePost,
       deletePost,
       createPost: options.createPost,
+      createPostWithPhotos: options.createPostWithPhotos,
+      isUncertainCreate: error => error?.code === "REQUEST_TIMEOUT",
+      UNCERTAIN_CREATE_MESSAGE: "등록 결과를 확인하지 못했습니다. 게시글 목록을 먼저 확인해주세요.",
       listComments: async () => [],
       getLikeCount: async () => ({ count: 0 }),
       getMyLike: async () => false,
@@ -981,8 +990,8 @@ test("post_photos_keep_order_use_intrinsic_ratio_and_show_load_failure", () =>
     async root => {
       const photos = root.findAllByType("Image");
       expect(photos.map(photo => photo.props.source.uri)).toEqual([
-        "https://example.com/one.png",
-        "https://example.com/two.png",
+        "data:image/jpeg;base64,AQ==",
+        "data:image/jpeg;base64,Ag==",
       ]);
       await act(async () => photos[0].props.onLoad({ source: { width: 600, height: 900 } }));
       expect(root.findAllByType("Image")[0].props.style[1].aspectRatio).toBe(600 / 900);
@@ -996,7 +1005,7 @@ test("post_photos_keep_order_use_intrinsic_ratio_and_show_load_failure", () =>
       expect(root.findAllByType("Image")).toHaveLength(2);
     },
     undefined,
-    { imageUrls: ["https://example.com/one.png", "https://example.com/two.png"] }
+    { imageUrls: ["/community/posts/10/photos/1", "/community/posts/10/photos/2"] }
   ));
 
 test("text_only_post_has_no_photo_placeholder_or_body_truncation", () =>
@@ -1011,16 +1020,22 @@ test("text_only_post_has_no_photo_placeholder_or_body_truncation", () =>
     { body: "긴 본문" }
   ));
 
-test("normalize_post_keeps_only_explicit_http_image_urls", () => {
+test("normalize_post_keeps_only_this_posts_photo_paths", () => {
   const { normalizePost } = createLoader()("src/services/api/community/communityApi.js");
   const post = { id: 1, title: "글", content: "본문" };
   expect(normalizePost(post).imageUrls).toEqual([]);
   expect(
     normalizePost({
       ...post,
-      imageUrls: [null, "file:///secret", "javascript:alert(1)", "https://example.com/photo.png"],
+      imageUrls: [
+        null,
+        "file:///secret",
+        "javascript:alert(1)",
+        "https://example.com/photo.png",
+        "/community/posts/1/photos/2",
+      ],
     }).imageUrls
-  ).toEqual(["https://example.com/photo.png"]);
+  ).toEqual(["/community/posts/1/photos/2"]);
 });
 
 test("bottom_bar_respects_active_route_tab_bar_visibility", async () => {
@@ -1073,3 +1088,34 @@ test("comment_shortcut_returns_to_the_top_level_composer", () =>
     expect(root.findAllByProps({ accessibilityLabel: "대댓글 내용" })).toHaveLength(0);
     expect(input().props.value).toBe("댓글 초안");
   }));
+
+test("an uncertain photo create stays single-shot and offers a refreshed list", () => {
+  const submit = jest.fn(async () => {
+    throw Object.assign(new Error("timeout"), { code: "REQUEST_TIMEOUT" });
+  });
+  const createPost = jest.fn();
+  return feed(
+    1,
+    async (root, { listPosts }) => {
+      await act(async () => root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
+      const editor = root.findByType("PostEditor");
+      const photos = [{ uri: "file:///first.png" }, { uri: "file:///second.png" }];
+      await act(async () => {
+        editor.props.onTitleChange("제목");
+        editor.props.onBodyChange("내용");
+        editor.props.onPhotosChange(photos);
+      });
+      const save = root.findByProps({ label: "게시글 저장" }).props.onPress;
+      await act(async () => save());
+      await act(async () => save());
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(submit.mock.calls[0][4]).toEqual(photos);
+      expect(createPost).not.toHaveBeenCalled();
+      expect(root.findByType("PostEditor").props.disabled).toBe(true);
+      await act(async () => root.findByProps({ label: "게시글 목록에서 확인" }).props.onPress());
+      expect(root.findByType("HomeFeed")).toBeDefined();
+      expect(listPosts).toHaveBeenCalledTimes(2);
+    },
+    { open: false, createPost, createPostWithPhotos: submit }
+  );
+});

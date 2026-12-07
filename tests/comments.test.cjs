@@ -19,7 +19,7 @@ for (const editingReply of [false, true]) {
       },
       "./CommunityUI": { Action: "Action", Icon: "Icon" },
       "./detailStyles": { __esModule: true, default: {} },
-      "expo-image": { Image: "Image" },
+      "./CommunityPhoto": { __esModule: true, default: "CommunityPhoto" },
       "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
       "../../services/api/community/communityApi": {
         listComments: async () => {

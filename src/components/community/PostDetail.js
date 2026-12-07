@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { Image } from "expo-image";
+import CommunityPhoto from "./CommunityPhoto";
 import ProfileAvatar from "../mypage/ProfileAvatar";
 import detailStyles from "./detailStyles";
 import {
@@ -378,7 +378,16 @@ export default function PostDetail({
         {!!post.imageUrls?.length && (
           <View style={detailStyles.photos}>
             {post.imageUrls.map((uri, index) => (
-              <PostPhoto key={`${uri}-${index}`} uri={uri} index={index} />
+              <View key={`${uri}-${index}`} style={detailStyles.photoCard}>
+                <CommunityPhoto
+                  path={uri}
+                  postId={post.id}
+                  label={`게시글 사진 ${index + 1}`}
+                  style={detailStyles.photo}
+                  fitHeight
+                  retry
+                />
+              </View>
             ))}
           </View>
         )}
@@ -463,37 +472,6 @@ export default function PostDetail({
           </Text>
         ) : null}
       </View>
-    </View>
-  );
-}
-
-function PostPhoto({ uri, index }) {
-  const [ratio, setRatio] = useState(1);
-  const [failed, setFailed] = useState(false);
-  return (
-    <View style={detailStyles.photoCard}>
-      {failed ? (
-        <View>
-          <Text accessibilityRole="alert" style={detailStyles.photoError}>
-            사진을 불러오지 못했습니다.
-          </Text>
-          <Action label={`게시글 사진 ${index + 1} 다시 불러오기`} onPress={() => setFailed(false)}>
-            <Text style={detailStyles.meta}>다시 불러오기</Text>
-          </Action>
-        </View>
-      ) : (
-        <Image
-          source={{ uri }}
-          accessibilityLabel={`게시글 사진 ${index + 1}`}
-          accessible
-          contentFit="contain"
-          style={[detailStyles.photo, { aspectRatio: ratio }]}
-          onLoad={({ source }) => {
-            if (source.width > 0 && source.height > 0) setRatio(source.width / source.height);
-          }}
-          onError={() => setFailed(true)}
-        />
-      )}
     </View>
   );
 }
