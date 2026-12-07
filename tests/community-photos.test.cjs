@@ -16,12 +16,25 @@ const create = api =>
     selected("blue.png", "blue"),
   ]);
 
-function harness(handler) {
+function harness(handler, { mobile = false, ...globals } = {}) {
   const calls = [];
   const loader = createLoader(
     {
-      "../session": { getSession: async () => ({ accessToken: "session", identityRevision: 1 }) },
       "../../constants/api": { BASE_URL: base },
+      ...(mobile
+        ? {
+            "react-native": { Platform: { OS: "ios" } },
+            "expo-file-system": {
+              File: function ExpoFile(uri) {
+                return new File([uri], uri.slice("blob:".length), { type: "image/png" });
+              },
+            },
+          }
+        : {
+            "../session": {
+              getSession: async () => ({ accessToken: "session", identityRevision: 1 }),
+            },
+          }),
     },
     {
       Blob,
@@ -30,9 +43,14 @@ function harness(handler) {
         calls.push({ url, ...options });
         return handler(url, options);
       },
+      ...globals,
     }
   );
-  return { api: loader("src/services/api/community/communityApi.js"), calls };
+  return {
+    api: loader("src/services/api/community/communityApi.js"),
+    calls,
+    ...(mobile ? { session: loader("src/services/session.js") } : {}),
+  };
 }
 
 test("sends the typed post JSON and ordered files once, and keeps the existing JSON API", async () => {
@@ -93,6 +111,82 @@ test("surfaces old server errors and never falls back to a text-only create", as
       [base + "/community/posts/with-photos"]
     );
   }
+});
+
+test("a definitive photo authentication rejection refreshes the mobile session and submits the same draft once", async () => {
+  const refreshToken = "a".repeat(43);
+  const authRejection = { code: "UNAUTHORIZED", message: "토큰이 만료되었습니다." };
+  let created = 0;
+  const { api, calls, session } = harness(
+    (url, options) => {
+      if (url === base + "/auth/user/refresh")
+        return Response.json({
+          accessToken: "rotated",
+          refreshToken: "b".repeat(43),
+          expiresIn: 3600,
+        });
+      if (options.headers.Authorization === "Bearer session")
+        return Response.json(authRejection, { status: 401 });
+      created += 1;
+      return Response.json(post, { status: 201 });
+    },
+    { mobile: true }
+  );
+  await session.saveSession({ accessToken: "session", refreshToken, expiresIn: 3600 });
+  const original = await session.getSession();
+
+  assert.deepEqual(await create(api), post);
+  assert.deepEqual(
+    calls.map(request => [new URL(request.url).pathname, request.headers.Authorization]),
+    [
+      ["/community/posts/with-photos", "Bearer session"],
+      ["/auth/user/refresh", undefined],
+      ["/community/posts/with-photos", "Bearer rotated"],
+    ]
+  );
+  assert.deepEqual(JSON.parse(calls[1].body), { refreshToken });
+  assert.equal(calls[0].body, calls[2].body);
+  assert.equal(created, 1);
+  const refreshed = await session.getSession();
+  assert.equal(refreshed.accessToken, "rotated");
+  assert.equal(refreshed.identityRevision, original.identityRevision);
+});
+
+test("a timed-out photo upload never replays even with a refreshable mobile session", async () => {
+  let started, timeOut;
+  const requestStarted = new Promise(resolve => {
+    started = resolve;
+  });
+  const { api, calls, session } = harness(
+    (_url, { signal }) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        started();
+      }),
+    {
+      mobile: true,
+      setTimeout: callback => {
+        timeOut = callback;
+        return 1;
+      },
+      clearTimeout: () => {},
+    }
+  );
+  await session.saveSession({
+    accessToken: "session",
+    refreshToken: "a".repeat(43),
+    expiresIn: 3600,
+  });
+
+  const outcome = assert.rejects(create(api), error => api.isUncertainCreate(error));
+  await requestStarted;
+  timeOut();
+  await outcome;
+  assert.deepEqual(
+    calls.map(call => call.url),
+    [base + "/community/posts/with-photos"]
+  );
+  assert.equal((await session.getSession()).accessToken, "session");
 });
 
 test("lost responses, HTTP 5xx and incomplete success are uncertain without replay", async () => {

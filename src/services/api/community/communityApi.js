@@ -119,7 +119,6 @@ export async function createPostWithPhotos(title, content, token, categoryId, ph
         body,
         timeoutMs: 60000,
         redirect: "error",
-        retryUnauthorized: false,
       });
     } catch (error) {
       if ([404, 405, 415].includes(error?.status))
