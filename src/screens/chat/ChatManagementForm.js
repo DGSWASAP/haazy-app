@@ -12,6 +12,8 @@ import {
 
 export default function ChatManagementForm({
   room,
+  pendingInvites,
+  onInvited,
   onSuccess,
   onPendingChange,
   onUncertainResult,
@@ -144,6 +146,7 @@ export default function ChatManagementForm({
       if (controller.signal.aborted || current?.identityRevision !== owner.current) return;
       creationRequested.current = false;
       if (room) {
+        onInvited?.(selected[0]);
         setQuery("");
         setSelected([]);
         setNotice("초대를 보냈습니다. 상대가 수락하면 참여자로 추가됩니다.");
@@ -179,7 +182,8 @@ export default function ChatManagementForm({
   const availableResults = results?.filter(
     person =>
       !selected.some(item => item.id === person.id) &&
-      !room?.members?.some(member => member.id === person.id)
+      !room?.members?.some(member => member.id === person.id) &&
+      !pendingInvites?.some(member => member.id === person.id)
   );
   return (
     <View style={styles.form}>

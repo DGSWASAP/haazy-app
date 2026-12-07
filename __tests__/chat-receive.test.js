@@ -572,6 +572,13 @@ test("missing_send_callback_disables_composer_instead_of_creating_local_success"
       pathname: "/info",
       params: { conversationId: "15" },
     });
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "채팅방, 참여자 보기" }).props.onPress()
+    );
+    expect(h.router.push).toHaveBeenLastCalledWith({
+      pathname: "/chat-members",
+      params: { conversationId: "15" },
+    });
   } finally {
     await h.dispose();
   }

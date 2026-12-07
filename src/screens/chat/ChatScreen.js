@@ -543,18 +543,29 @@ export default function ChatScreen({
           >
             <BackIcon />
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="상대방 프로필"
-            disabled={!partnerId}
-            onPress={() => openProfile(partnerId)}
-            style={styles.profileArea}
-          >
-            {renderAvatar(40)}
-            <Text numberOfLines={1} style={styles.headerName}>
-              {conversationName}
-            </Text>
-          </Pressable>
+          <View style={styles.profileArea}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="상대방 프로필"
+              disabled={!partnerId}
+              onPress={() => openProfile(partnerId)}
+            >
+              {renderAvatar(40)}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${conversationName}, 참여자 보기`}
+              disabled={!conversationId}
+              onPress={() =>
+                router.push({ pathname: ROUTES.CONVERSATION_MEMBERS, params: { conversationId } })
+              }
+              style={styles.headerTitleButton}
+            >
+              <Text numberOfLines={1} style={styles.headerName}>
+                {conversationName}
+              </Text>
+            </Pressable>
+          </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="채팅 정보"
@@ -759,6 +770,7 @@ const styles = StyleSheet.create({
     borderColor: "#949494",
   },
   avatarInitial: { color: "#FFFFFF", fontWeight: "700" },
+  headerTitleButton: { flexShrink: 1, minHeight: 44, justifyContent: "center" },
   headerName: {
     flexShrink: 1,
     color: "#000000",

@@ -17,7 +17,7 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
   let focused = true,
     session = { identityRevision: 1, accessToken: "owner-token" };
   const subscribers = new Set();
-  const router = { back: jest.fn(), push: jest.fn() };
+  const router = { back: jest.fn(), push: jest.fn(), dismissTo: jest.fn() };
   const load = createLoader(
     {
       "react-native": {
@@ -46,6 +46,7 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
       "expo-status-bar": { StatusBar: "StatusBar" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "../../components/LiquidGlass": { default: "Glass", __esModule: true },
+      "../../components/mypage/SubPageHeader": { default: "SubPageHeader", __esModule: true },
       "../../components/mypage/ProfileAvatar": { default: "ProfileAvatar", __esModule: true },
       "../../components/community/MemberActions": { default: "MemberActions", __esModule: true },
       "../../services/session": {
@@ -63,6 +64,7 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
         },
         fetchConversations: async () => [room],
         getChatRoom: async () => room,
+        listPendingChatInvites: async () => [],
         searchChatCandidates: async name =>
           [
             { id: "9", nickname: "친구" },
@@ -438,7 +440,7 @@ test("list creation selects the server room and the plus button opens group invi
     await list.dispose();
   }
   const info = await mount({
-    file: "ConversationInfoScreen",
+    file: "ConversationMembersScreen",
     props: { conversationId: "15" },
     formMock: true,
     api: {
@@ -461,9 +463,9 @@ test("list creation selects the server room and the plus button opens group invi
   }
 });
 
-test("direct chat information shows member profiles without report, block, or group invites", async () => {
+test("direct chat participants shows member profiles without report, block, or group invites", async () => {
   const info = await mount({
-    file: "ConversationInfoScreen",
+    file: "ConversationMembersScreen",
     props: { conversationId: "15" },
     formMock: true,
     api: {
@@ -490,5 +492,68 @@ test("direct chat information shows member profiles without report, block, or gr
     expect(JSON.stringify(info.tree.toJSON())).not.toContain("owner@dgsw.hs.kr");
   } finally {
     await info.dispose();
+  }
+});
+
+test("participants show server-confirmed pending invites beside avatars until they join", async () => {
+  const person = { id: "17", nickname: "초대된 친구", avatarId: "default", available: true };
+  const getChatRoom = jest
+    .fn()
+    .mockResolvedValueOnce({ ...room, members: [] })
+    .mockResolvedValue({ ...room, members: [person] });
+  const listPendingChatInvites = jest.fn().mockResolvedValueOnce([person]).mockResolvedValue([]);
+  const h = await mount({
+    file: "ConversationMembersScreen",
+    props: { conversationId: "15" },
+    api: { getChatRoom, listPendingChatInvites },
+  });
+  try {
+    expect(h.byLabel("초대된 친구 프로필, 초대 대기 중")).toBeDefined();
+    expect(h.tree.root.findByProps({ testID: "pending-invite-17" }).props.style).toMatchObject({
+      top: 0,
+      right: 0,
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+    });
+    await h.blur();
+    await h.refocus();
+    expect(h.tree.root.findAllByProps({ testID: "pending-invite-17" })).toHaveLength(0);
+    expect(h.byLabel("초대된 친구 프로필")).toBeDefined();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("conversation info leaves only after confirmation and a successful server response", async () => {
+  const request = deferred();
+  const leaveChatRoom = jest.fn(() => request.promise);
+  const h = await mount({
+    file: "ConversationInfoScreen",
+    props: { conversationId: "15" },
+    api: { leaveChatRoom },
+  });
+  const press = children =>
+    h.tree.root.findAllByType("Pressable").find(node => node.findAllByProps({ children }).length)
+      .props.onPress;
+  try {
+    await act(async () => press("채팅방 나가기")());
+    expect(leaveChatRoom).not.toHaveBeenCalled();
+    let waiting;
+    const confirm = press("나가기 확인");
+    await act(async () => {
+      waiting = confirm();
+      confirm();
+    });
+    expect(leaveChatRoom).toHaveBeenCalledTimes(1);
+    expect(leaveChatRoom).toHaveBeenCalledWith("15", undefined, expect.any(AbortSignal));
+    expect(h.router.dismissTo).not.toHaveBeenCalled();
+    await act(async () => {
+      request.resolve();
+      await waiting;
+    });
+    expect(h.router.dismissTo).toHaveBeenCalledWith("/features/(tabs)/chat");
+  } finally {
+    await h.dispose();
   }
 });

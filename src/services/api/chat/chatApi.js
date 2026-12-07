@@ -174,6 +174,13 @@ export async function getChatRoom(conversationId, accessToken, signal) {
   if (room.id !== id) throw new Error("다른 채팅방의 응답을 받았습니다.");
   return room;
 }
+export function leaveChatRoom(conversationId, token, signal) {
+  return requestChat(`/api/chat/rooms/${roomId(conversationId)}/participants/me`, token, {
+    method: "DELETE",
+    signal,
+  });
+}
+
 export async function fetchChatMessages({ conversationId, accessToken, signal }) {
   const id = roomId(conversationId);
   const response = await requestChat(`/api/chat/rooms/${id}/messages`, accessToken, { signal });
@@ -226,6 +233,12 @@ function candidates(value) {
     nickname: item.nickname,
     avatarId: item.avatarId,
   }));
+}
+
+export async function listPendingChatInvites(conversationId, token, signal) {
+  return candidates(
+    await requestChat(`/api/chat/rooms/${roomId(conversationId)}/invitations`, token, { signal })
+  );
 }
 
 export async function searchChatCandidates(name, token, signal) {

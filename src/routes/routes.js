@@ -29,6 +29,7 @@ export const ROUTES = {
   CHAT: "/features/(tabs)/chat",
   CHAT_ROOM: "/chat",
   CONVERSATION_INFO: "/info",
+  CONVERSATION_MEMBERS: "/chat-members",
   LOST_FOUND: "/features/(tabs)/lost-found",
   LOST_FOUND_DETAIL: "/features/lost-found/detail",
   LOST_FOUND_WRITE: "/features/lost-found/write",
