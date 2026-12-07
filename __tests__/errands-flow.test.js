@@ -28,6 +28,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
   let params = initialParams;
   const router = {
     push: jest.fn(),
+    replace: jest.fn(),
     navigate: jest.fn(),
     back: jest.fn(),
     canGoBack: () => true,
@@ -1692,3 +1693,28 @@ test.each([
     }
   }
 );
+
+test("uncertain errand creation locks resubmission and links to my errands", async () => {
+  const createErrand = jest.fn(async () => {
+    throw Object.assign(new Error("응답 시간 초과"), { code: "REQUEST_TIMEOUT", status: 0 });
+  });
+  const h = await mount("app/features/(tabs)/errands-write.js", { createErrand });
+  try {
+    await act(async () => {
+      const fields = h.tree.root.findAllByType("TextInput");
+      fields[0].props.onChangeText("제목");
+      fields[1].props.onChangeText("설명");
+      fields[3].props.onChangeText("20");
+    });
+    const submit = card(h.tree, "작성 완료").props.onPress;
+    await act(async () => submit());
+    expect(card(h.tree, "작성 완료").props.disabled).toBe(true);
+    expect(h.tree.root.findByProps({ accessibilityLabel: "제목" }).props.editable).toBe(false);
+    await act(async () => submit());
+    expect(createErrand).toHaveBeenCalledTimes(1);
+    await pressLabel(h, "내 심부름에서 등록 결과 확인");
+    expect(h.router.replace).toHaveBeenCalledWith("/features/mypage/myerrand");
+  } finally {
+    await h.dispose();
+  }
+});

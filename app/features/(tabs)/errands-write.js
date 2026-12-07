@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import PhotoPostDraft from "../../../src/components/PhotoPostDraft";
-import usePostPhotos from "../../../src/hooks/usePostPhotos";
+import usePostPhotos, { POST_CREATION_UNCERTAIN_MESSAGE } from "../../../src/hooks/usePostPhotos";
 import PostLocationField from "../../../src/components/PostLocationField";
 import {
   PostFormField as FormField,
@@ -54,7 +54,7 @@ function ErrandForm({ id, userId }) {
   const focusedView = useRef(null);
   const [editItem, setEditItem] = useState(null);
   const [loadError, setLoadError] = useState("");
-  const { created, selectPhotos, saveWithPhotos, resetPhotos } = usePostPhotos();
+  const { created, uncertain, selectPhotos, saveWithPhotos, resetPhotos } = usePostPhotos();
 
   useFocusEffect(
     useCallback(() => {
@@ -103,7 +103,14 @@ function ErrandForm({ id, userId }) {
 
   async function submit() {
     const view = focusedView.current;
-    if (!view || view.signal.aborted || pending.current || locating || (editing && !editItem))
+    if (
+      !view ||
+      view.signal.aborted ||
+      pending.current ||
+      uncertain ||
+      locating ||
+      (editing && !editItem)
+    )
       return;
     if (!title.trim()) return Alert.alert("제목을 입력해 주세요.");
     if (!description.trim()) return Alert.alert("자세한 설명을 입력해 주세요.");
@@ -192,7 +199,7 @@ function ErrandForm({ id, userId }) {
                 postType="ERRAND"
                 title={title}
                 content={description}
-                disabled={busy || created}
+                disabled={busy || created || uncertain}
                 maxPhotos={MAX_ERRAND_PHOTOS}
                 onPhotosChange={selectPhotos}
                 onFillBody={setDescription}
@@ -210,7 +217,7 @@ function ErrandForm({ id, userId }) {
               placeholderTextColor="#aaa"
               style={form.input}
               value={title}
-              editable={!created && !busy}
+              editable={!created && !uncertain && !busy}
             />
           </FormField>
           <FormField label="자세한 설명">
@@ -227,7 +234,7 @@ function ErrandForm({ id, userId }) {
               style={[form.input, form.descriptionInput]}
               textAlignVertical="top"
               value={description}
-              editable={!created && !busy}
+              editable={!created && !uncertain && !busy}
             />
           </FormField>
           <PostLocationField
@@ -235,7 +242,7 @@ function ErrandForm({ id, userId }) {
             onChange={setLocation}
             locating={locating}
             setLocating={setLocating}
-            disabled={busy || created}
+            disabled={busy || created || uncertain}
             optional
           />
           <FormField label="가격">
@@ -250,13 +257,26 @@ function ErrandForm({ id, userId }) {
               placeholderTextColor="#aaa"
               style={[form.input, form.priceInput]}
               value={point}
-              editable={!created && !busy}
+              editable={!created && !uncertain && !busy}
             />
           </FormField>
+          {uncertain ? (
+            <View>
+              <Text accessibilityRole="alert">{POST_CREATION_UNCERTAIN_MESSAGE}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="내 심부름에서 등록 결과 확인"
+                style={{ minHeight: 44, justifyContent: "center" }}
+                onPress={() => router.replace(ROUTES.MYERRAND)}
+              >
+                <Text>내 심부름에서 등록 결과 확인</Text>
+              </Pressable>
+            </View>
+          ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: busy || locating }}
-            disabled={busy || locating}
+            accessibilityState={{ disabled: busy || locating || uncertain }}
+            disabled={busy || locating || uncertain}
             onPress={submit}
             style={({ pressed }) => [form.submitButton, pressed && form.pressed]}
           >
