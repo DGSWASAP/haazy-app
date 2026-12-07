@@ -219,11 +219,17 @@ export function deleteReply(postId, commentId, replyId, token) {
     { method: "DELETE" }
   );
 }
-export function likePost(postId, token) {
-  return requestCommunity(`/community/posts/${id(postId)}/likes`, token, { method: "POST" });
+export function likePost(postId, token, signal) {
+  return requestCommunity(`/community/posts/${id(postId)}/likes`, token, {
+    method: "POST",
+    signal,
+  });
 }
-export function unlikePost(postId, token) {
-  return requestCommunity(`/community/posts/${id(postId)}/likes`, token, { method: "DELETE" });
+export function unlikePost(postId, token, signal) {
+  return requestCommunity(`/community/posts/${id(postId)}/likes`, token, {
+    method: "DELETE",
+    signal,
+  });
 }
 export async function getMyLike(postId, token, signal) {
   const result = await requestCommunity(`/community/posts/${id(postId)}/likes/me`, token, {

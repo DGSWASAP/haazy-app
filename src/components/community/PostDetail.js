@@ -10,19 +10,19 @@ import {
   deleteReply,
   getLikeCount,
   getMyLike,
-  likePost,
   listComments,
   listReplies,
-  unlikePost,
   updateComment,
 } from "../../services/api/community/communityApi";
 import { Action, Icon } from "./CommunityUI";
+import { changePostLike, PostLikeButton } from "./PostReactions";
 export default function PostDetail({
   post,
   token,
   currentUserId,
   liked,
   onLikeChange,
+  onCountsChange,
   onProfile,
   onReport,
 }) {
@@ -45,6 +45,16 @@ export default function PostDetail({
   const [loaded, setLoaded] = useState(null);
   const loadingReactions = loaded?.post !== post || loaded?.token !== token;
   const busy = mutating || loadingReactions;
+  const visibleLikes = count ?? post.likesCount;
+  const visibleComments = commentCount ?? post.commentsCount;
+  useEffect(() => {
+    if (count != null || commentCount != null) {
+      onCountsChange?.({
+        ...(count != null && { likesCount: count }),
+        ...(commentCount != null && { commentsCount: commentCount }),
+      });
+    }
+  }, [count, commentCount, onCountsChange]);
   const [menu, setMenu] = useState(null);
   const pending = useRef(false);
   const input = useRef(null);
@@ -111,12 +121,7 @@ export default function PostDetail({
   }
   function changeLike(nextLiked) {
     return run(async () => {
-      const mutateLike = nextLiked ? likePost : unlikePost;
-      try {
-        await mutateLike(post.id, token);
-      } catch (error) {
-        if (error.status !== (nextLiked ? 409 : 404)) throw error;
-      }
+      await changePostLike(nextLiked, post.id, token);
       onLikeChange(nextLiked);
       setCount(null);
       setCount((await getLikeCount(post.id, token)).count);
@@ -402,43 +407,16 @@ export default function PostDetail({
         )}
         <View style={detailStyles.article}>
           <View style={detailStyles.stats}>
-            {liked === undefined ? (
-              <>
-                <Text style={detailStyles.meta}>
-                  {checkingLike ? "내 좋아요 확인 중" : "내 좋아요 미확인"} · 좋아요 {count ?? "—"}
-                  개
-                </Text>
-                {!checkingLike && (
-                  <>
-                    <Action label="좋아요 추가" disabled={busy} onPress={() => changeLike(true)}>
-                      <Text>좋아요 추가</Text>
-                    </Action>
-                    <Action label="좋아요 취소" disabled={busy} onPress={() => changeLike(false)}>
-                      <Text>좋아요 취소</Text>
-                    </Action>
-                  </>
-                )}
-              </>
-            ) : (
-              <Action
-                label={`${liked ? "좋아요 취소" : "좋아요 추가"}, ${count == null ? "개수 미확인" : `${count}개`}`}
-                disabled={busy || checkingLike}
-                selected={liked}
-                onPress={() => changeLike(!liked)}
-                style={detailStyles.stat}
-              >
-                <Icon
-                  name={liked ? "heart" : "heart-outline"}
-                  size={23}
-                  color={liked ? "#D32F2F" : "#202020"}
-                />
-                <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
-                  {count ?? "—"}
-                </Text>
-              </Action>
-            )}
+            <PostLikeButton
+              liked={liked}
+              count={visibleLikes}
+              missingCount="—"
+              disabled={busy || checkingLike}
+              onChange={changeLike}
+              style={detailStyles.stat}
+            />
             <Action
-              label={`댓글 작성으로 이동, ${commentCount == null ? "개수 미확인" : `${commentCount}개`}`}
+              label={`댓글 작성으로 이동, ${visibleComments == null ? "개수 미확인" : `${visibleComments}개`}`}
               disabled={busy}
               style={detailStyles.stat}
               onPress={() => {
@@ -450,7 +428,7 @@ export default function PostDetail({
             >
               <Icon name="chatbubble-outline" size={21} color="#202020" />
               <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
-                {commentCount ?? "—"}
+                {visibleComments ?? "—"}
               </Text>
             </Action>
           </View>

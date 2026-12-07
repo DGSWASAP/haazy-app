@@ -5,13 +5,13 @@ import {
   BackHandler,
   KeyboardAvoidingView,
   Platform,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
 import BackIcon from "../../components/BackIcon";
 import PostDetailHeader, { PostDetailMenu } from "../../components/PostDetailHeader";
-import { Action, BLUE, styles } from "../../components/community/CommunityUI";
-import detailStyles from "../../components/community/detailStyles";
+import { Action, BLUE, Icon, styles } from "../../components/community/CommunityUI";
 import PostDetail from "../../components/community/PostDetail";
 import PostEditor from "../../components/community/PostEditor";
 import HomeFeed from "../../components/home/HomeFeed";
@@ -59,9 +59,20 @@ function CommunityContent({ profile }) {
   const [selected, setSelected] = useState(null);
   const [likedPosts, setLikedPosts] = useState(() => new Map());
   const selectedId = selected?.id;
+  const rememberPostLike = useCallback(
+    (id, liked) => setLikedPosts(current => new Map(current).set(id, liked)),
+    []
+  );
   const rememberLike = useCallback(
-    liked => setLikedPosts(current => new Map(current).set(selectedId, liked)),
-    [selectedId]
+    liked => rememberPostLike(selectedId, liked),
+    [rememberPostLike, selectedId]
+  );
+  const rememberCounts = useCallback((id, counts) => {
+    setPosts(current => current.map(post => (post.id === id ? { ...post, ...counts } : post)));
+  }, []);
+  const rememberDetailCounts = useCallback(
+    counts => rememberCounts(selectedId, counts),
+    [rememberCounts, selectedId]
   );
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState("");
@@ -356,7 +367,7 @@ function CommunityContent({ profile }) {
           onBack={back}
           onHome={back}
           onMore={
-            selected && !loading
+            selected?.authorId != null && !loading
               ? () => {
                   setMenuOpen(open => !open);
                   setConfirmDelete(false);
@@ -419,6 +430,10 @@ function CommunityContent({ profile }) {
       {screen === "feed" ? (
         <HomeFeed
           posts={posts}
+          token={token}
+          likedPosts={likedPosts}
+          onLikeChange={rememberPostLike}
+          onCountsChange={rememberCounts}
           community={communityMode}
           onCommunityChange={setCommunityMode}
           searchQuery={searchQuery}
@@ -465,11 +480,11 @@ function CommunityContent({ profile }) {
         selected && (
           <>
             {menuOpen && (
-              <PostDetailMenu>
-                <Text style={detailStyles.meta}>{selected.category}</Text>
+              <PostDetailMenu style={menuStyles.popup}>
                 {!canManageSelected && selected.authorId != null ? (
                   <Action
                     label="게시글 신고"
+                    style={menuStyles.item}
                     disabled={busy}
                     onPress={() =>
                       router.push({
@@ -478,6 +493,7 @@ function CommunityContent({ profile }) {
                       })
                     }
                   >
+                    <Icon name="flag-outline" size={24} color={BLUE} />
                     <Text style={styles.link}>신고</Text>
                   </Action>
                 ) : null}
@@ -498,15 +514,10 @@ function CommunityContent({ profile }) {
                         </Action>
                       </>
                     ) : (
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          justifyContent: "flex-end",
-                          gap: 16,
-                        }}
-                      >
+                      <>
                         <Action
                           label="게시글 수정"
+                          style={menuStyles.item}
                           disabled={busy}
                           onPress={() => {
                             setEditingId(selected.id);
@@ -515,16 +526,19 @@ function CommunityContent({ profile }) {
                             showScreen("compose");
                           }}
                         >
+                          <Icon name="create-outline" size={24} color={BLUE} />
                           <Text style={styles.link}>수정</Text>
                         </Action>
                         <Action
                           label="게시글 삭제"
+                          style={menuStyles.item}
                           disabled={busy}
                           onPress={() => setConfirmDelete(true)}
                         >
-                          <Text style={{ color: "#B43C3C" }}>삭제</Text>
+                          <Icon name="trash-outline" size={24} color="#B43C3C" />
+                          <Text style={menuStyles.deleteLabel}>삭제</Text>
                         </Action>
-                      </View>
+                      </>
                     )}
                   </>
                 )}
@@ -537,6 +551,7 @@ function CommunityContent({ profile }) {
               currentUserId={profile?.id}
               liked={likedPosts.get(selected.id)}
               onLikeChange={rememberLike}
+              onCountsChange={rememberDetailCounts}
               onReport={(targetType, targetId) =>
                 router.push({
                   pathname: ROUTES.REPORT,
@@ -553,3 +568,25 @@ function CommunityContent({ profile }) {
     </KeyboardAvoidingView>
   );
 }
+
+const menuStyles = StyleSheet.create({
+  popup: {
+    position: "absolute",
+    top: 50,
+    right: 28,
+    zIndex: 2,
+    elevation: 4,
+    marginHorizontal: 0,
+    minWidth: 130,
+    borderRadius: 14,
+    padding: 8,
+    boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+  },
+  item: {
+    flexDirection: "row",
+    justifyContent: "flex-start",
+    gap: 16,
+    paddingHorizontal: 12,
+  },
+  deleteLabel: { color: "#B43C3C", fontSize: 14, fontWeight: "700" },
+});

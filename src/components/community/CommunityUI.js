@@ -9,17 +9,32 @@ export const ME = "이동현";
 export function Icon({ name, color = "#89909F", size = 20 }) {
   return <Ionicons name={name} size={size} color={color} />;
 }
-export function Action({ onPress, label, children, style, disabled = false, selected }) {
+export function Action({
+  onPress,
+  onLongPress,
+  label,
+  accessibilityHint,
+  accessibilityActions,
+  onAccessibilityAction,
+  children,
+  style,
+  disabled = false,
+  selected,
+}) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={accessibilityHint}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
       accessibilityState={{
         disabled,
         ...(selected === undefined ? {} : { selected }),
       }}
       disabled={disabled}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={({ pressed }) => [styles.action, style, (pressed || disabled) && { opacity: 0.5 }]}
     >
       {children}

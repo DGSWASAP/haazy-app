@@ -13,6 +13,7 @@ for (const editingReply of [false, true]) {
         ActivityIndicator: "ActivityIndicator",
         Pressable: "Pressable",
         ScrollView: "ScrollView",
+        StyleSheet: { create: styles => styles },
         Text: "Text",
         TextInput: "Input",
         View: "View",

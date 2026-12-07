@@ -1,43 +1,47 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import CommunityPhoto from "./CommunityPhoto";
+import PostReactions from "./PostReactions";
 import ProfileAvatar from "../mypage/ProfileAvatar";
 import { SEMANTIC } from "../../constants/theme/color";
 
-export default function PostCard({ post, onOpen }) {
+export default function PostCard({ post, token, liked, onOpen, onLikeChange, onCountsChange }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${post.name}, ${post.category}, ${post.title}, 게시글 보기`}
-      onPress={() => onOpen(post.id)}
-      style={({ pressed }) => [styles.post, pressed && styles.pressed]}
-    >
-      <View style={styles.postAuthor}>
-        <ProfileAvatar size={24} />
-        <Text style={styles.name}>{post.name}</Text>
-        <Text style={styles.muted}>{post.time}</Text>
-        <Ionicons name="chevron-forward" size={15} color={SEMANTIC.textSecondary} />
-      </View>
-      {post.imageUrls?.length > 0 && (
-        <CommunityPhoto
-          key={post.imageUrls[0]}
-          path={post.imageUrls[0]}
-          postId={post.id}
-          label={`${post.title} 사진`}
-          style={styles.postImage}
-        />
-      )}
-      <Text style={styles.postTitle}>{post.title}</Text>
-      <Text numberOfLines={6} style={styles.body}>
-        {post.body}
-      </Text>
-      <View style={styles.postActions}>
-        <Ionicons name="heart-outline" size={19} color={SEMANTIC.secondary} />
-        <Text style={styles.postCount}>{post.likesCount ?? "—"}</Text>
-        <Ionicons name="chatbubble-outline" size={18} color={SEMANTIC.secondary} />
-        <Text style={styles.postCount}>{post.commentsCount ?? "—"}</Text>
-      </View>
-    </Pressable>
+    <View style={styles.post}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${post.name}, ${post.category}, ${post.title}, 게시글 보기`}
+        onPress={() => onOpen(post.id)}
+        style={({ pressed }) => pressed && styles.pressed}
+      >
+        <View style={styles.postAuthor}>
+          <ProfileAvatar size={24} />
+          <Text style={styles.name}>{post.name}</Text>
+          <Text style={styles.muted}>{post.time}</Text>
+          <Ionicons name="chevron-forward" size={15} color={SEMANTIC.textSecondary} />
+        </View>
+        {post.imageUrls?.length > 0 && (
+          <CommunityPhoto
+            key={post.imageUrls[0]}
+            path={post.imageUrls[0]}
+            postId={post.id}
+            label={`${post.title} 사진`}
+            style={styles.postImage}
+          />
+        )}
+        <Text style={styles.postTitle}>{post.title}</Text>
+        <Text numberOfLines={6} style={styles.body}>
+          {post.body}
+        </Text>
+      </Pressable>
+      <PostReactions
+        post={post}
+        token={token}
+        liked={liked}
+        onLikeChange={onLikeChange}
+        onCountsChange={onCountsChange}
+      />
+    </View>
   );
 }
 
@@ -60,8 +64,6 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   postImage: { width: "100%", aspectRatio: 1, borderRadius: 24, marginBottom: 16 },
-  postActions: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 18 },
-  postCount: { fontSize: 12, color: SEMANTIC.textSecondary, marginRight: 8 },
   body: { fontSize: 13, lineHeight: 20, color: SEMANTIC.secondary },
   muted: { fontSize: 12, lineHeight: 18, color: SEMANTIC.textSecondary },
   pressed: { opacity: 0.7 },

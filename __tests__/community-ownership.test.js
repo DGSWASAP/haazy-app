@@ -227,11 +227,14 @@ test("another_authors_post_has_no_edit_or_delete_actions", () =>
   }));
 test("own_post_keeps_management_and_passes_verified_id_to_comments", () =>
   feed(1, root => {
-    expect(
-      root
-        .findAllByType("Action")
-        .filter(node => ["게시글 수정", "게시글 삭제"].includes(node.props.label))
-    ).toHaveLength(2);
+    const menuItems = root
+      .findAllByType("Action")
+      .filter(node => ["게시글 수정", "게시글 삭제"].includes(node.props.label));
+    expect(menuItems.map(item => item.findByType("Icon").props.name)).toEqual([
+      "create-outline",
+      "trash-outline",
+    ]);
+    expect(menuItems[0].parent).toBe(menuItems[1].parent);
     expect(root.findByType("PostDetail").props.currentUserId).toBe(1);
   }));
 
@@ -559,6 +562,104 @@ test("the same heart submits and cancels a like even if the count refresh fails"
   );
 });
 
+test("a list card loads missing counts and toggles its heart without opening the post", async () => {
+  const getLikeCount = jest
+    .fn()
+    .mockResolvedValueOnce({ count: 2 })
+    .mockResolvedValueOnce({ count: 3 })
+    .mockResolvedValueOnce({ count: 2 });
+  const listComments = jest.fn(async () => [{ id: 1 }, { id: 2, parentId: 1 }]);
+  const getMyLike = jest.fn(async () => false);
+  const likePost = jest.fn();
+  const unlikePost = jest.fn();
+  const onOpen = jest.fn();
+  const onLikeChange = jest.fn();
+  const onCountsChange = jest.fn();
+  const load = createLoader({
+    "react-native": { ...hosts, StyleSheet: { create: styles => styles } },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "./CommunityPhoto": { __esModule: true, default: "CommunityPhoto" },
+    "./CommunityUI": { Action: "Action", Icon: "Icon" },
+    "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
+    "../../services/api/community/communityApi": {
+      getLikeCount,
+      listComments,
+      getMyLike,
+      likePost,
+      unlikePost,
+    },
+  });
+  const PostCard = load("src/components/community/PostCard.js").default;
+  const post = { id: "10", name: "작성자", title: "게시글", body: "본문", category: "일상" };
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(
+        React.createElement(PostCard, {
+          post,
+          token: "token",
+          onOpen,
+          onLikeChange,
+          onCountsChange,
+        })
+      );
+    });
+    const root = tree.root;
+    expect(
+      root.findByProps({ accessibilityLabel: "댓글 2개" }).findByType("Text").props.children
+    ).toBe(2);
+    const heart = () => root.findAllByType("Action")[0];
+    expect(heart().props.label).toBe("좋아요 추가, 2개");
+    await act(async () => heart().props.onPress());
+    expect(likePost).toHaveBeenCalledWith("10", "token", expect.any(AbortSignal));
+    expect(heart().props.label).toBe("좋아요 취소, 3개");
+    expect(heart().props.selected).toBe(true);
+    expect(onCountsChange).toHaveBeenLastCalledWith("10", { likesCount: 3 });
+    await act(async () => heart().props.onPress());
+    expect(unlikePost).toHaveBeenCalledWith("10", "token", expect.any(AbortSignal));
+    expect(heart().props.label).toBe("좋아요 추가, 2개");
+    expect(onLikeChange).toHaveBeenLastCalledWith("10", false);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(listComments).toHaveBeenCalledTimes(1);
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test("a known list count of zero displays without fetching it again", async () => {
+  const listComments = jest.fn();
+  const getLikeCount = jest.fn();
+  const load = createLoader({
+    "react-native": { ...hosts, StyleSheet: { create: styles => styles } },
+    "./CommunityUI": { Action: "Action", Icon: "Icon" },
+    "../../services/api/community/communityApi": {
+      getLikeCount,
+      listComments,
+      getMyLike: async () => false,
+    },
+  });
+  const PostReactions = load("src/components/community/PostReactions.js").default;
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(
+        React.createElement(PostReactions, {
+          post: { id: "10", likesCount: 0, commentsCount: 0 },
+          token: "token",
+        })
+      );
+    });
+    expect(reaction(tree.root, "좋아요 추가").findByType("Text").props.children).toBe(0);
+    expect(
+      tree.root.findByProps({ accessibilityLabel: "댓글 0개" }).findByType("Text").props.children
+    ).toBe(0);
+    expect(getLikeCount).not.toHaveBeenCalled();
+    expect(listComments).not.toHaveBeenCalled();
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
 test("a previously liked post opens selected and can be unliked in one tap", async () => {
   const getMyLike = jest.fn(async () => true);
   const unlikePost = jest.fn(async () => {});
@@ -578,14 +679,17 @@ test("a previously liked post opens selected and can be unliked in one tap", asy
   );
 });
 
-test("an unavailable personal like state allows explicit cancellation without adding a like", async () => {
+test("an unavailable personal like state keeps one heart and allows an explicit cancellation", async () => {
   const likePost = jest.fn();
   const unlikePost = jest.fn(async () => {});
   await detail(
     1,
     async root => {
-      expect(root.findByProps({ label: "좋아요 추가" }).props.selected).toBeUndefined();
-      await act(async () => root.findByProps({ label: "좋아요 취소" }).props.onPress());
+      const heart = reaction(root, "좋아요 추가");
+      expect(heart.findByType("Icon").props.name).toBe("heart-outline");
+      expect(root.findAllByProps({ label: "좋아요 추가" })).toHaveLength(0);
+      expect(root.findAllByProps({ label: "좋아요 취소" })).toHaveLength(0);
+      await act(async () => heart.props.onLongPress());
       expect(likePost).not.toHaveBeenCalled();
       expect(unlikePost).toHaveBeenCalledTimes(1);
       expect(reaction(root, "좋아요 추가").props.selected).toBe(false);
