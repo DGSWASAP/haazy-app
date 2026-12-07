@@ -10,10 +10,15 @@ test("point_history_error_is_visible_and_charge_preview_never_changes_server_bal
   const load = createLoader({
     "react-native": {
       ...Object.fromEntries(
-        ["View", "Text", "TextInput", "Pressable", "Modal", "ActivityIndicator"].map(type => [
-          type,
-          type,
-        ])
+        [
+          "View",
+          "Text",
+          "TextInput",
+          "Pressable",
+          "Modal",
+          "ActivityIndicator",
+          "KeyboardAvoidingView",
+        ].map(type => [type, type])
       ),
       StyleSheet: { create: value => value },
       Platform: { OS: "ios" },
@@ -29,6 +34,9 @@ test("point_history_error_is_visible_and_charge_preview_never_changes_server_bal
       Ionicons: "Ionicons",
       MaterialCommunityIcons: "MaterialCommunityIcons",
     },
+    "@services/adminPointChargeRecord": { withAdminPointChargeRecord: jest.fn() },
+    "@services/api/admin/adminApi": {},
+    "@/hooks/useAccountScope": { default: () => jest.fn(), __esModule: true },
     "@/providers/CurrentUserProvider": {
       useCurrentUser: () => {
         const [delta, setDelta] = React.useState(0);
@@ -65,6 +73,9 @@ test("point_history_error_is_visible_and_charge_preview_never_changes_server_bal
     ).toBe(true);
     await act(async () =>
       tree.root.findByProps({ accessibilityLabel: "포인트 충전하기" }).props.onPress()
+    );
+    expect(tree.root.findAllByProps({ accessibilityLabel: "충전 대상 이메일 검색" })).toHaveLength(
+      0
     );
     await act(async () => tree.root.findByType("TextInput").props.onChangeText("500"));
     await act(async () =>

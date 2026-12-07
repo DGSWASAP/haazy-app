@@ -4,7 +4,7 @@ import BackIcon from "../../components/BackIcon";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../../components/LiquidGlassBackdrop";
 import { uuid } from "expo-modules-core";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
   FlatList,
@@ -33,6 +33,7 @@ const COMPOSER_MIN_HEIGHT = 48;
 const COMPOSER_PADDING = { paddingTop: 7, paddingBottom: 10 };
 const INITIAL_COMPOSER_HEIGHT =
   COMPOSER_MIN_HEIGHT + COMPOSER_PADDING.paddingTop + COMPOSER_PADDING.paddingBottom;
+const EMPTY_MESSAGES = [];
 const MESSAGE_MENU_ACTION = { name: "showMenu", label: "메시지 메뉴 열기" };
 
 function messageActions(message, onDeletePhoto) {
@@ -163,13 +164,177 @@ function FadingTopBlur({ blurTarget, style }) {
   );
 }
 
+function ChatComposer({
+  bottomInset,
+  onLayout,
+  conversationId,
+  photoOwnerId,
+  canSendPhoto,
+  isSending,
+  sendUnavailableReason,
+  onSendMessage,
+  onMessageSent,
+}) {
+  const [input, setInput] = useState("");
+  const {
+    photo: attachment,
+    select: selectPhoto,
+    clear: clearPhoto,
+    error: photoError,
+    picking,
+  } = useChatPhoto(photoOwnerId, conversationId);
+  const sendPending = useRef(false);
+  const attempt = useRef(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const sending = isSending || submitting;
+  async function pickPhoto() {
+    if (!onSendMessage || !canSendPhoto || sending || picking) return;
+    await selectPhoto();
+  }
+
+  async function handleSend() {
+    if (!onSendMessage || sending || sendPending.current) return;
+    const text = attachment ? "" : input.trim();
+    if (!text && !attachment) return;
+    sendPending.current = true;
+    setSubmitting(true);
+    setSendError("");
+    try {
+      if (attempt.current?.text !== text || attempt.current?.attachment !== attachment)
+        attempt.current = { text, attachment, requestId: uuid.v4() };
+      const newMessage = attempt.current;
+      if ((await onSendMessage(newMessage)) !== true) {
+        setSendError("메시지를 보내지 못했습니다. 다시 시도해주세요.");
+        return;
+      }
+      attempt.current = null;
+      if (!attachment) setInput("");
+      clearPhoto();
+      onMessageSent?.(newMessage);
+    } catch (error) {
+      setSendError(error.message || "메시지를 보내지 못했습니다.");
+    } finally {
+      sendPending.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.composerWrap, { bottom: bottomInset }]}
+      onLayout={onLayout}
+    >
+      {!onSendMessage ? (
+        <Text style={{ padding: 12, textAlign: "center", color: "#64748B" }}>
+          {sendUnavailableReason}
+        </Text>
+      ) : null}
+      {photoError ? (
+        <Text accessibilityRole="alert" style={styles.photoNote}>
+          {photoError}
+        </Text>
+      ) : null}
+      {attachment ? (
+        <Text style={styles.photoNote}>
+          {attachment.recovered ? "복구된 사진입니다. 이 대화로 보낼 사진인지 확인해주세요. " : ""}
+          사진만 전송합니다. 입력한 글은 초안으로 유지됩니다.
+        </Text>
+      ) : null}
+      {!!sendError && (
+        <View style={styles.sendFeedback}>
+          <Text accessibilityRole="alert" style={[styles.errorText, styles.sendError]}>
+            {sendError}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="메시지 전송 다시 시도"
+            disabled={!onSendMessage || sending}
+            accessibilityState={{ disabled: !onSendMessage || sending }}
+            onPress={handleSend}
+            style={styles.retrySend}
+          >
+            <Text style={styles.errorText}>다시 보내기</Text>
+          </Pressable>
+        </View>
+      )}
+      <View style={[styles.composer, !hasNativeLiquidGlass && styles.composerFallback]}>
+        {hasNativeLiquidGlass && (
+          <LiquidGlassBackdrop effect="clear" style={styles.composerGlass} />
+        )}
+        <View pointerEvents="none" style={styles.composerRim} />
+        {attachment && (
+          <View style={styles.attachmentPreview}>
+            <Image source={{ uri: attachment.uri }} style={styles.attachmentImage} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="첨부 사진 제거"
+              disabled={sending}
+              onPress={clearPhoto}
+              style={styles.removeAttachment}
+            >
+              <Ionicons name="close-circle" size={16} color="#555555" />
+            </Pressable>
+          </View>
+        )}
+        <TextInput
+          editable={Boolean(onSendMessage) && !sending && !attachment}
+          accessibilityLabel="메시지 입력"
+          style={[styles.input, styles.composerForeground]}
+          value={input}
+          onChangeText={value => {
+            setInput(value);
+            setSendError("");
+          }}
+          placeholder={attachment ? "사진 전송 후 글을 따로 보내주세요" : "메시지를 입력하세요"}
+          placeholderTextColor="#696969"
+          multiline
+          maxLength={CHAT_MESSAGE_LIMIT}
+          textAlignVertical="center"
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="사진 첨부"
+          disabled={!onSendMessage || !canSendPhoto || !photoOwnerId || sending || picking}
+          hitSlop={10}
+          onPress={pickPhoto}
+          style={styles.iconButton}
+        >
+          <Ionicons
+            name="add-circle-outline"
+            size={28}
+            color="#66686B"
+            style={styles.composerForeground}
+          />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="메시지 보내기"
+          disabled={!onSendMessage || (!input.trim() && !attachment) || sending}
+          hitSlop={10}
+          onPress={handleSend}
+          style={styles.sendButton}
+        >
+          <Ionicons
+            name={sending ? "time-outline" : "send-outline"}
+            size={29}
+            color={(input.trim() || attachment) && !sending ? "#0088FF" : "#A9A9A9"}
+            style={styles.composerForeground}
+          />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export default function ChatScreen({
   conversationName = "채팅방",
   conversationId,
   sendUnavailableReason = "메시지 전송은 준비 중입니다.",
   partnerAvatar = null,
   partnerId = null,
-  initialMessages: messages = [],
+  initialMessages: messages = EMPTY_MESSAGES,
   onViewableItemsChanged,
   onSendMessage,
   photoOwnerId,
@@ -189,14 +354,6 @@ export default function ChatScreen({
   const blurTarget = useRef(null);
   const MessageListSurface =
     Platform.OS === "android" && NativeBlurTargetView ? NativeBlurTargetView : View;
-  const [input, setInput] = useState("");
-  const {
-    photo: attachment,
-    select: selectPhoto,
-    clear: clearPhoto,
-    error: photoError,
-    picking,
-  } = useChatPhoto(photoOwnerId, conversationId);
   const [composerHeight, setComposerHeight] = useState(INITIAL_COMPOSER_HEIGHT);
   const rowLayouts = useRef(new Map());
   const visibility = useRef({ offset: 0, covered: INITIAL_COMPOSER_HEIGHT, items: [] });
@@ -205,10 +362,6 @@ export default function ChatScreen({
     reportViewableItems.current = onViewableItemsChanged;
   }, [onViewableItemsChanged]);
   const flatListRef = useRef(null);
-  const sendPending = useRef(false);
-  const attempt = useRef(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [sendError, setSendError] = useState("");
   const frame = useRef(null);
   const openingMenu = useRef(null);
   const [menu, setMenu] = useState(null);
@@ -227,9 +380,13 @@ export default function ChatScreen({
     });
     return () => back.remove();
   }, [closeMenu, menu]);
-  const sending = isSending || submitting;
-  const newestFirst = [...messages].reverse();
-  const latestReadMessage = newestFirst.find(message => message.from === "user" && message.isRead);
+  const { newestFirst, latestReadMessage } = useMemo(() => {
+    const newestFirst = [...messages].reverse();
+    return {
+      newestFirst,
+      latestReadMessage: newestFirst.find(message => message.from === "user" && message.isRead),
+    };
+  }, [messages]);
 
   const reportVisibleMessages = useCallback(() => {
     const { offset, covered, items } = visibility.current;
@@ -273,38 +430,6 @@ export default function ChatScreen({
     },
     [reportVisibleMessages]
   );
-
-  async function pickPhoto() {
-    if (!onSendMessage || !canSendPhoto || sending || picking) return;
-    await selectPhoto();
-  }
-
-  async function handleSend() {
-    if (!onSendMessage || sending || sendPending.current) return;
-    const text = attachment ? "" : input.trim();
-    if (!text && !attachment) return;
-    sendPending.current = true;
-    setSubmitting(true);
-    setSendError("");
-    try {
-      if (attempt.current?.text !== text || attempt.current?.attachment !== attachment)
-        attempt.current = { text, attachment, requestId: uuid.v4() };
-      const newMessage = attempt.current;
-      if ((await onSendMessage(newMessage)) !== true) {
-        setSendError("메시지를 보내지 못했습니다. 다시 시도해주세요.");
-        return;
-      }
-      attempt.current = null;
-      if (!attachment) setInput("");
-      clearPhoto();
-      onMessageSent?.(newMessage);
-    } catch (error) {
-      setSendError(error.message || "메시지를 보내지 못했습니다.");
-    } finally {
-      sendPending.current = false;
-      setSubmitting(false);
-    }
-  }
 
   function showMessageMenu(id, bubble) {
     const request = {};
@@ -553,117 +678,22 @@ export default function ChatScreen({
           </Pressable>
         )}
 
-        <View
-          pointerEvents="box-none"
-          style={[styles.composerWrap, { bottom: bottomInset }]}
+        <ChatComposer
+          bottomInset={bottomInset}
           onLayout={event => {
             const height = event.nativeEvent.layout.height;
             visibility.current.covered = height;
             setComposerHeight(height);
             reportVisibleMessages();
           }}
-        >
-          {!onSendMessage ? (
-            <Text style={{ padding: 12, textAlign: "center", color: "#64748B" }}>
-              {sendUnavailableReason}
-            </Text>
-          ) : null}
-          {photoError ? (
-            <Text accessibilityRole="alert" style={styles.photoNote}>
-              {photoError}
-            </Text>
-          ) : null}
-          {attachment ? (
-            <Text style={styles.photoNote}>
-              {attachment.recovered
-                ? "복구된 사진입니다. 이 대화로 보낼 사진인지 확인해주세요. "
-                : ""}
-              사진만 전송합니다. 입력한 글은 초안으로 유지됩니다.
-            </Text>
-          ) : null}
-          {!!sendError && (
-            <View style={styles.sendFeedback}>
-              <Text accessibilityRole="alert" style={[styles.errorText, styles.sendError]}>
-                {sendError}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="메시지 전송 다시 시도"
-                disabled={!onSendMessage || sending}
-                accessibilityState={{ disabled: !onSendMessage || sending }}
-                onPress={handleSend}
-                style={styles.retrySend}
-              >
-                <Text style={styles.errorText}>다시 보내기</Text>
-              </Pressable>
-            </View>
-          )}
-          <View style={[styles.composer, !hasNativeLiquidGlass && styles.composerFallback]}>
-            {hasNativeLiquidGlass && (
-              <LiquidGlassBackdrop effect="clear" style={styles.composerGlass} />
-            )}
-            <View pointerEvents="none" style={styles.composerRim} />
-            {attachment && (
-              <View style={styles.attachmentPreview}>
-                <Image source={{ uri: attachment.uri }} style={styles.attachmentImage} />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="첨부 사진 제거"
-                  disabled={sending}
-                  onPress={clearPhoto}
-                  style={styles.removeAttachment}
-                >
-                  <Ionicons name="close-circle" size={16} color="#555555" />
-                </Pressable>
-              </View>
-            )}
-            <TextInput
-              editable={Boolean(onSendMessage) && !sending && !attachment}
-              accessibilityLabel="메시지 입력"
-              style={[styles.input, styles.composerForeground]}
-              value={input}
-              onChangeText={value => {
-                setInput(value);
-                setSendError("");
-              }}
-              placeholder={attachment ? "사진 전송 후 글을 따로 보내주세요" : "메시지를 입력하세요"}
-              placeholderTextColor="#696969"
-              multiline
-              maxLength={CHAT_MESSAGE_LIMIT}
-              textAlignVertical="center"
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="사진 첨부"
-              disabled={!onSendMessage || !canSendPhoto || !photoOwnerId || sending || picking}
-              hitSlop={10}
-              onPress={pickPhoto}
-              style={styles.iconButton}
-            >
-              <Ionicons
-                name="add-circle-outline"
-                size={28}
-                color="#66686B"
-                style={styles.composerForeground}
-              />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="메시지 보내기"
-              disabled={!onSendMessage || (!input.trim() && !attachment) || sending}
-              hitSlop={10}
-              onPress={handleSend}
-              style={styles.sendButton}
-            >
-              <Ionicons
-                name={sending ? "time-outline" : "send-outline"}
-                size={29}
-                color={(input.trim() || attachment) && !sending ? "#0088FF" : "#A9A9A9"}
-                style={styles.composerForeground}
-              />
-            </Pressable>
-          </View>
-        </View>
+          conversationId={conversationId}
+          photoOwnerId={photoOwnerId}
+          canSendPhoto={canSendPhoto}
+          isSending={isSending}
+          sendUnavailableReason={sendUnavailableReason}
+          onSendMessage={onSendMessage}
+          onMessageSent={onMessageSent}
+        />
         {selectedActions &&
         (selectedActions.text || selectedActions.canReport || selectedActions.canDelete) ? (
           <ChatMessageMenu

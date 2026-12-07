@@ -31,6 +31,10 @@ const COMMUNITY_MODES = [
 
 export default function HomeFeed({
   posts,
+  token,
+  likedPosts,
+  onLikeChange,
+  onCountsChange,
   community,
   onCommunityChange,
   searchQuery,
@@ -286,7 +290,16 @@ export default function HomeFeed({
           ref={list}
           data={community === "feed" ? filteredPosts : []}
           keyExtractor={item => item.id}
-          renderItem={({ item }) => <PostCard post={item} onOpen={onOpen} />}
+          renderItem={({ item }) => (
+            <PostCard
+              post={item}
+              token={token}
+              liked={likedPosts?.get(item.id)}
+              onOpen={onOpen}
+              onLikeChange={onLikeChange}
+              onCountsChange={onCountsChange}
+            />
+          )}
           ListHeaderComponent={header}
           ListEmptyComponent={
             community === "feed" && !loading && !error ? (

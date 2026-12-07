@@ -1,16 +1,22 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { withAdminPointChargeRecord } from "@services/adminPointChargeRecord";
+import { chargeUserPoints, MAX_POINT_CHARGE, searchUsers } from "@services/api/admin/adminApi";
 import { getMyPointSummary, listMyPointTransactions } from "@services/api/mypageApi";
+import useAccountScope from "@/hooks/useAccountScope";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -23,8 +29,15 @@ const FILTERS = [
   { id: "spend", label: "사용 (-)" },
 ];
 
+function showChargeAlert(title, message) {
+  if (Platform.OS === "web") window.alert(`${title}\n${message}`);
+  else Alert.alert(title, message);
+}
+
 export default function MyPoint() {
   const {
+    status,
+    identityRevision,
     profile,
     stats,
     error: profileError,
@@ -32,20 +45,55 @@ export default function MyPoint() {
     previewPointsDelta,
     updatePreviewPoints,
   } = useCurrentUser();
+  const isAdmin = status === "authenticated" && profile.grade === "ADMIN";
+  const getScope = useAccountScope();
   const points = stats.points;
   const [historyError, setHistoryError] = useState(null);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const pending = useRef(null);
-  const [savingPreview, setSavingPreview] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingAction = useRef(false);
   const [filter, setFilter] = useState("all");
   const [history, setHistory] = useState({ ownerId: profile.id, items: [] });
   const transactions = history.ownerId === profile.id ? history.items : [];
   const [loading, setLoading] = useState(true);
 
-  // 충전 / 출금 모달 상태
-  const [actionModalVisible, setActionModalVisible] = useState(false);
+  const [modalOwner, setModalOwner] = useState(null);
+  const actionModalVisible =
+    modalOwner?.id === profile.id &&
+    modalOwner?.identityRevision === identityRevision &&
+    modalOwner?.isAdmin === isAdmin;
   const [inputAmount, setInputAmount] = useState("");
+  const [emailSearch, setEmailSearch] = useState("");
+  const [recipient, setRecipient] = useState(null);
+  const [search, setSearchResult] = useState(null);
+  const query = emailSearch.trim();
+  const searchResult = search?.query === query ? search : null;
+  const normalizedQuery = query.toLowerCase();
+  const matchingUsers = search?.users?.filter(user =>
+    user.email.toLowerCase().includes(normalizedQuery)
+  );
+
+  useEffect(() => {
+    if (!actionModalVisible || !isAdmin || recipient || query.length < 2) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const { token, signal } = await getScope();
+        if (signal.aborted || controller.signal.aborted) return;
+        const users = await searchUsers(query, token, controller.signal);
+        if (!signal.aborted && !controller.signal.aborted) setSearchResult({ query, users });
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setSearchResult({ query, error: error.message || "회원 검색에 실패했습니다." });
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [actionModalVisible, getScope, isAdmin, query, recipient]);
 
   // 보관·사용 가능·지급 대기액. undefined는 불러오는 중, null은 조회 실패.
   const [summary, setSummary] = useState({ ownerId: profile.id, value: undefined });
@@ -115,6 +163,7 @@ export default function MyPoint() {
     useCallback(() => {
       loadHistory();
       return () => {
+        setModalOwner(null);
         pending.current?.abort();
         pending.current = null;
         summaryRequest.current?.abort();
@@ -128,23 +177,64 @@ export default function MyPoint() {
       Alert.alert("준비 중", "현금 출금 기능은 아직 제공하지 않습니다.");
       return;
     }
+    if (savingAction.current) return;
     setInputAmount("");
-    setActionModalVisible(true);
+    setEmailSearch("");
+    setRecipient(null);
+    setSearchResult(null);
+    setModalOwner({ id: profile.id, identityRevision, isAdmin });
+  };
+
+  const closeActionModal = () => {
+    if (!savingAction.current) setModalOwner(null);
   };
 
   const handleConfirmAction = async () => {
+    if (!actionModalVisible || savingAction.current || (isAdmin && !recipient)) return;
     const amount = Number(inputAmount);
     if (
       !/^\d+$/.test(inputAmount) ||
       !Number.isSafeInteger(amount) ||
       amount <= 0 ||
-      !Number.isSafeInteger(previewPointsDelta + amount)
+      (isAdmin ? amount > MAX_POINT_CHARGE : !Number.isSafeInteger(previewPointsDelta + amount))
     ) {
-      Alert.alert("알림", "올바른 금액을 입력해주세요.");
+      showChargeAlert("알림", "올바른 금액을 입력해주세요.");
       return;
     }
-    setSavingPreview(true);
+    savingAction.current = true;
+    setSaving(true);
+    let chargeSignal;
+    let chargeSubmitted = false;
+    let chargeConfirmed = false;
     try {
+      if (isAdmin) {
+        const { token, signal } = await getScope();
+        chargeSignal = signal;
+        if (signal.aborted) return;
+        const started = await withAdminPointChargeRecord(
+          { adminId: profile.id, recipientId: recipient.id, amount, identityRevision },
+          async requestId => {
+            if (signal.aborted) return false;
+            chargeSubmitted = true;
+            await chargeUserPoints(recipient.id, { amount, requestId }, token, signal);
+            if (signal.aborted) return false;
+            chargeConfirmed = true;
+            return true;
+          }
+        );
+        if (signal.aborted) return;
+        if (!started) {
+          showChargeAlert("충전 처리 중", "같은 대상과 금액의 충전이 진행 중입니다.");
+          return;
+        }
+        setModalOwner(null);
+        if (String(recipient.id) === String(profile.id)) loadHistory();
+        showChargeAlert(
+          "포인트 충전 완료",
+          `${recipient.name}님에게 ${amount.toLocaleString()} P를 충전했습니다.`
+        );
+        return;
+      }
       await updatePreviewPoints(previewPointsDelta + amount);
       setHistory(previous => ({
         ownerId: profile.id,
@@ -160,15 +250,29 @@ export default function MyPoint() {
           ...(previous.ownerId === profile.id ? previous.items : []),
         ],
       }));
-      setActionModalVisible(false);
-      Alert.alert(
+      setModalOwner(null);
+      showChargeAlert(
         "충전 체험 완료",
         `${amount.toLocaleString()} P를 체험용으로 추가했습니다. 실제 사용 가능한 잔액에는 반영되지 않습니다.`
       );
     } catch (error) {
-      Alert.alert("저장 실패", error.message);
+      if (chargeSignal?.aborted) return;
+      if (chargeConfirmed) {
+        showChargeAlert(
+          "충전은 완료됐습니다",
+          "재시도 기록을 정리하지 못했습니다. 같은 대상과 금액으로 다시 시도하면 기존 충전만 확인합니다."
+        );
+      } else if (chargeSubmitted && (!error.status || error.status >= 500)) {
+        showChargeAlert(
+          "충전 결과 확인 필요",
+          "같은 대상과 금액으로 다시 시도하면 중복 충전 없이 결과를 확인할 수 있습니다."
+        );
+      } else {
+        showChargeAlert(isAdmin ? "충전 실패" : "저장 실패", error.message);
+      }
     } finally {
-      setSavingPreview(false);
+      savingAction.current = false;
+      setSaving(false);
     }
   };
 
@@ -227,7 +331,9 @@ export default function MyPoint() {
                 <Text accessibilityRole="alert">보관·사용 가능 포인트를 확인하지 못했습니다.</Text>
               ) : null}
 
-              <Text>충전 체험 포인트: {previewPointsDelta.toLocaleString()} P</Text>
+              {!isAdmin ? (
+                <Text>충전 체험 포인트: {previewPointsDelta.toLocaleString()} P</Text>
+              ) : null}
               {profileError ? (
                 <Pressable
                   accessibilityRole="button"
@@ -374,7 +480,11 @@ export default function MyPoint() {
               <Text style={styles.guideText}>
                 심부름 보상은 요청자가 완료를 확인한 뒤 지급됩니다.{"\n"}
                 물건 구매 비용은 참여자끼리 별도로 정산합니다.{"\n"}
-                충전은 체험 기능이며 현금 결제·출금은 준비 중입니다.
+                {isAdmin
+                  ? "관리자는 선택한 회원에게 포인트를 충전할 수 있습니다."
+                  : "충전은 체험 기능입니다."}
+                {"\n"}
+                현금 결제·출금은 준비 중입니다.
               </Text>
             </View>
           </>
@@ -386,21 +496,82 @@ export default function MyPoint() {
         visible={actionModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setActionModalVisible(false)}
+        onRequestClose={closeActionModal}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>포인트 충전 체험</Text>
-            <Text style={styles.modalSub}>체험할 금액(P)을 입력해주세요.</Text>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <View style={styles.modalContent} accessibilityViewIsModal>
+            <Text style={styles.modalTitle}>{isAdmin ? "포인트 충전" : "포인트 충전 체험"}</Text>
+            <Text style={styles.modalSub}>
+              {isAdmin ? "충전할 회원과 금액(P)을 입력해주세요." : "체험할 금액(P)을 입력해주세요."}
+            </Text>
+
+            {isAdmin ? (
+              <View style={styles.recipientField}>
+                <TextInput
+                  accessibilityLabel="충전 대상 이메일 검색"
+                  accessibilityHint="이메일을 두 글자 이상 입력하면 회원을 검색합니다."
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoFocus
+                  editable={!saving}
+                  keyboardType="email-address"
+                  maxLength={254}
+                  onChangeText={value => {
+                    if (value.trim().length < 2) setSearchResult(null);
+                    setRecipient(null);
+                    setEmailSearch(value);
+                  }}
+                  placeholder="이메일 검색"
+                  placeholderTextColor="#64748B"
+                  style={styles.modalInput}
+                  value={emailSearch}
+                />
+                {recipient ? (
+                  <Text style={styles.recipientStatus}>선택한 회원 · {recipient.name}</Text>
+                ) : null}
+                {!recipient && query.length >= 2 ? (
+                  matchingUsers?.length ? (
+                    <ScrollView style={styles.recipientResults} keyboardShouldPersistTaps="handled">
+                      {matchingUsers.map(user => (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${user.name}, ${user.email}`}
+                          key={user.id}
+                          onPress={() => {
+                            setRecipient(user);
+                            setEmailSearch(user.email);
+                            setSearchResult(null);
+                          }}
+                          style={styles.recipientResult}
+                        >
+                          <Text style={styles.recipientName}>{user.name}</Text>
+                          <Text style={styles.recipientStatus}>{user.email}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  ) : (
+                    <Text accessibilityLiveRegion="polite" style={styles.recipientStatus}>
+                      {searchResult?.error ??
+                        (searchResult ? "검색 결과가 없습니다." : "회원 검색 중...")}
+                    </Text>
+                  )
+                ) : null}
+              </View>
+            ) : null}
 
             <TextInput
+              accessibilityLabel="충전 금액"
+              editable={!saving}
               keyboardType="number-pad"
               placeholder="예: 5000"
               placeholderTextColor="#94A3B8"
               value={inputAmount}
               onChangeText={setInputAmount}
               style={styles.modalInput}
-              autoFocus
+              autoFocus={!isAdmin}
             />
 
             {/* 빠른 입력 칩 */}
@@ -408,6 +579,8 @@ export default function MyPoint() {
               {[1000, 5000, 10000].map(val => (
                 <Pressable
                   key={val}
+                  accessibilityRole="button"
+                  disabled={saving}
                   onPress={() => setInputAmount(String((parseInt(inputAmount, 10) || 0) + val))}
                   style={styles.quickAddChip}
                 >
@@ -419,7 +592,8 @@ export default function MyPoint() {
             <View style={styles.modalButtonsRow}>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setActionModalVisible(false)}
+                disabled={saving}
+                onPress={closeActionModal}
                 style={[styles.modalBtn, styles.modalCancelBtn]}
               >
                 <Text style={styles.modalCancelText}>취소</Text>
@@ -427,17 +601,19 @@ export default function MyPoint() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="포인트 금액 확인"
-                disabled={savingPreview}
+                disabled={saving || (isAdmin && !recipient)}
                 onPress={handleConfirmAction}
-                style={[styles.modalBtn, styles.modalConfirmBtn]}
+                style={[
+                  styles.modalBtn,
+                  styles.modalConfirmBtn,
+                  (saving || (isAdmin && !recipient)) && styles.modalDisabledBtn,
+                ]}
               >
-                <Text style={styles.modalConfirmText}>
-                  {savingPreview ? "저장 중..." : "충전하기"}
-                </Text>
+                <Text style={styles.modalConfirmText}>{saving ? "저장 중..." : "충전하기"}</Text>
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -700,6 +876,31 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: "#111111",
   },
+  recipientField: {
+    marginBottom: 12,
+  },
+  recipientResults: {
+    maxHeight: 144,
+    marginTop: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  recipientResult: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "#E2E8F0",
+  },
+  recipientName: {
+    color: "#111111",
+    fontWeight: "600",
+  },
+  recipientStatus: {
+    color: "#475569",
+    fontSize: 13,
+    marginTop: 4,
+  },
   quickAddRow: {
     flexDirection: "row",
     gap: 8,
@@ -737,6 +938,9 @@ const styles = StyleSheet.create({
   },
   modalConfirmBtn: {
     backgroundColor: PALETTE.green,
+  },
+  modalDisabledBtn: {
+    opacity: 0.5,
   },
   modalConfirmText: {
     color: "#FFFFFF",

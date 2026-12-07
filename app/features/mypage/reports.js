@@ -8,7 +8,7 @@ import {
   operationStyles as styles,
 } from "../../../src/components/mypage/OperationsUI";
 import useAccountScope from "../../../src/hooks/useAccountScope";
-import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
+import { useIdentityRevision } from "../../../src/providers/CurrentUserProvider";
 import {
   getMyReport,
   listMyReports,
@@ -17,7 +17,7 @@ import {
 } from "../../../src/services/api/settings/safetyApi";
 
 export default function Reports() {
-  const { identityRevision } = useCurrentUser();
+  const identityRevision = useIdentityRevision();
   return <ReportHistory key={identityRevision} />;
 }
 
