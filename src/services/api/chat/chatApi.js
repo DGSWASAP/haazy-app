@@ -351,7 +351,13 @@ export async function lookupChatMessages(conversationId, messageIds, signal) {
   });
 }
 
-export async function createChatMessage({ conversationId, content, requestId, signal }) {
+export async function createChatMessage({
+  conversationId,
+  content,
+  requestId,
+  accessToken,
+  signal,
+}) {
   const id = roomId(conversationId);
   const text = stripServerWhitespace(
     typeof content === "string"
@@ -362,7 +368,7 @@ export async function createChatMessage({ conversationId, content, requestId, si
     throw new Error("메시지를 1~1000자로 입력해주세요.");
   const key = normalizeChatRequestId(requestId);
   if (!key) throw new Error("메시지 요청 ID를 확인해주세요.");
-  const response = await requestChat(`/api/chat/rooms/${id}/messages`, undefined, {
+  const response = await requestChat(`/api/chat/rooms/${id}/messages`, accessToken, {
     method: "POST",
     body: { content: text, requestId: key },
     signal,

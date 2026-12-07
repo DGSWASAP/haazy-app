@@ -88,6 +88,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     "expo-linking": {
       createURL: (path, { queryParams }) => `haazyrn://${path}?${new URLSearchParams(queryParams)}`,
     },
+    "./chat/SharePostToChat": { __esModule: true, default: "SharePostToChat" },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "expo-modules-core": { requireOptionalNativeModule: () => ({}) },
@@ -431,9 +432,16 @@ test("errand detail tools share the post, open its board and report another auth
   );
   try {
     await pressLabel(h, "게시글 공유");
+    await pressLabel(h, "외부로 공유");
     expect(h.share).toHaveBeenCalledWith({
       title: "심부름 15",
       message: "haazyrn:///features/errand-detail?id=15",
+    });
+    await pressLabel(h, "게시글 공유");
+    await pressLabel(h, "채팅으로 공유");
+    expect(h.tree.root.findByType("SharePostToChat").props.post).toMatchObject({
+      path: "/features/(tabs)/errand-detail",
+      params: { id: "15" },
     });
     await pressLabel(h, "심부름 홈");
     expect(h.router.navigate).toHaveBeenCalledWith({

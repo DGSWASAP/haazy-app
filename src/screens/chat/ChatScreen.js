@@ -22,10 +22,12 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { ROUTES } from "../../routes/routes";
+import { readSharedPost } from "../../routes/sharedPost";
 import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 import useChatPhoto from "../../hooks/useChatPhoto";
 import ChatMessageMenu from "../../components/chat/ChatMessageMenu";
 import ChatPhoto from "../../components/chat/ChatPhoto";
+import SharedPostCard from "../../components/chat/SharedPostCard";
 import { saveChatPhoto } from "../../services/api/chat/chatPhotoSave";
 import { useReducedMotion } from "../../components/GlassSelection";
 
@@ -50,7 +52,16 @@ function messageActions(message, onDeletePhoto) {
   };
 }
 
-function MessageBubble({ id, label, style, onOpen, onPress, reduceMotion, children }) {
+function MessageBubble({
+  id,
+  label,
+  style,
+  onOpen,
+  onPress,
+  accessibilityHint,
+  reduceMotion,
+  children,
+}) {
   const bubble = useRef(null);
   const [scale] = useState(() => new Animated.Value(1));
   const open = () => onOpen?.(bubble.current);
@@ -72,7 +83,7 @@ function MessageBubble({ id, label, style, onOpen, onPress, reduceMotion, childr
       testID={`message-${id}`}
       accessibilityRole={actionable ? "button" : "text"}
       accessibilityLabel={label}
-      accessibilityHint={onPress ? "사진 전체 보기" : undefined}
+      accessibilityHint={accessibilityHint}
       accessibilityActions={onOpen ? [MESSAGE_MENU_ACTION] : undefined}
       onAccessibilityAction={event => {
         if (event.nativeEvent.actionName === MESSAGE_MENU_ACTION.name) open();
@@ -517,6 +528,7 @@ export default function ChatScreen({
     const profileAvailable = Boolean(item.senderId) && item.senderAvailable !== false;
     const imageUrl = item.imageUrl || item.attachment?.uri;
     const hasPhoto = !item.photo?.deletedAt && (item.kind === "PHOTO" || Boolean(imageUrl));
+    const sharedPost = !hasPhoto && item.kind !== "PHOTO" ? readSharedPost(item.text) : null;
     const description =
       item.kind === "PHOTO"
         ? item.photo?.deletedAt
@@ -571,15 +583,30 @@ export default function ChatScreen({
           ) : null}
           <MessageBubble
             id={item.id}
-            label={`${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`}
+            label={
+              sharedPost
+                ? undefined
+                : `${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`
+            }
             onOpen={hasActions ? bubble => showMessageMenu(item.id, bubble) : undefined}
-            onPress={hasPhoto ? () => setPhotoId(item.id) : undefined}
+            onPress={
+              sharedPost
+                ? () => router.push(sharedPost.href)
+                : hasPhoto
+                  ? () => setPhotoId(item.id)
+                  : undefined
+            }
+            accessibilityHint={sharedPost ? "게시글 보기" : hasPhoto ? "사진 전체 보기" : undefined}
             reduceMotion={reduceMotion}
-            style={[
-              styles.bubble,
-              isMine ? styles.mineBubble : styles.otherBubble,
-              connectedCornerStyle,
-            ]}
+            style={
+              sharedPost
+                ? undefined
+                : [
+                    styles.bubble,
+                    isMine ? styles.mineBubble : styles.otherBubble,
+                    connectedCornerStyle,
+                  ]
+            }
           >
             {hasPhoto ? (
               <ChatPhoto
@@ -592,10 +619,15 @@ export default function ChatScreen({
                 onClose={closePhoto}
               />
             ) : null}
-            {!!item.text && (item.kind !== "PHOTO" || !!item.photo?.deletedAt) && (
-              <Text style={[styles.messageText, { color: isMine ? "#FFFFFF" : "#000000" }]}>
-                {item.text}
-              </Text>
+            {sharedPost ? (
+              <SharedPostCard shared={sharedPost} />
+            ) : (
+              !!item.text &&
+              (item.kind !== "PHOTO" || !!item.photo?.deletedAt) && (
+                <Text style={[styles.messageText, { color: isMine ? "#FFFFFF" : "#000000" }]}>
+                  {item.text}
+                </Text>
+              )
             )}
           </MessageBubble>
           {showReadReceipt && <Text style={styles.readReceipt}>읽음</Text>}

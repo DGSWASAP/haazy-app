@@ -59,6 +59,7 @@ async function mount(
   const load = createLoader(
     {
       "../../components/chat/OpenChatButton": { default: "OpenChatButton", __esModule: true },
+      "./chat/SharePostToChat": { __esModule: true, default: "SharePostToChat" },
       "expo-image-picker": {
         launchImageLibraryAsync: pick,
         getPendingResultAsync: native.recover ?? (async () => null),
@@ -853,9 +854,16 @@ test("lost detail tools share the post, open its board and report another author
   );
   try {
     await act(async () => button(h, "게시글 공유").props.onPress());
+    await act(async () => button(h, "외부로 공유").props.onPress());
     expect(h.share).toHaveBeenCalledWith({
       title: "물건 15",
       url: "haazyrn:///features/lost-found/detail?id=15",
+    });
+    await act(async () => button(h, "게시글 공유").props.onPress());
+    await act(async () => button(h, "채팅으로 공유").props.onPress());
+    expect(h.tree.root.findByType("SharePostToChat").props.post).toMatchObject({
+      path: "/features/lost-found/detail",
+      params: { id: "15" },
     });
     await act(async () => button(h, "분실물·습득물 홈").props.onPress());
     expect(h.router.navigate).toHaveBeenCalledWith({

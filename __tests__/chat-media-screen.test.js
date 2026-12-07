@@ -72,6 +72,41 @@ async function mount(props = {}, platform = "web", metrics) {
         __esModule: true,
       },
       "../../components/chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
+      "../community/CommunityPhoto": { default: "CommunityPhoto", __esModule: true },
+      "../errand/ErrandPhoto": { ErrandPhoto: "ErrandPhoto" },
+      "../lostFound/LostPhoto": { default: "LostPhoto", __esModule: true },
+      "../errand/useAuthorProfile": {
+        useAuthorProfile: id => (id ? { nickname: "게시글 작성자" } : null),
+      },
+      "../../services/api/community/communityApi": {
+        getPost: async id => ({
+          id,
+          title: "커뮤니티 제목",
+          name: "에이셴",
+          imageUrls: ["/cover"],
+          likesCount: 10,
+        }),
+        listComments: async () => [{}, {}],
+      },
+      "../../services/api/errand/errandApi": {
+        getErrand: async id => ({
+          id,
+          title: "심부름 제목",
+          requesterId: 8,
+          price: 10000,
+          photos: [{ url: "/errand-cover" }],
+        }),
+        getErrandPhotos: post => post?.photos || [],
+      },
+      "../../services/api/lostFound/lostFoundApi": {
+        getLostItem: async id => ({
+          id,
+          title: "물건 제목",
+          authorId: 8,
+          type: id === "12" ? "FOUND" : "LOST",
+          photos: [{ id: "20" }],
+        }),
+      },
     },
     { navigator: { clipboard: { writeText } } }
   );
@@ -140,6 +175,65 @@ test("photos send alone, failed sends keep the asset and UUID, and the text stay
     await act(async () => press());
     expect(send.mock.calls[2][0]).toMatchObject({ text: "따로 보낼 글", attachment: null });
     expect(h.tree.root.findByType("TextInput").props.value).toBe("");
+  } finally {
+    await h.close();
+  }
+});
+
+test("shared cards display board-specific details, open the post, and leave other links as text", async () => {
+  const shared = [
+    ["/features/lost-found/detail", "/features/lost-found/detail", "id", "11"],
+    ["/features/lost-found/detail", "/features/lost-found/detail", "id", "12"],
+    ["/features/errand-detail", "/features/(tabs)/errand-detail", "id"],
+    ["/features/home/Home", "/features/(tabs)/home/Home", "postId"],
+  ];
+  const postId = "9007199254740993";
+  const messages = shared.map(([path, , param, id = postId], index) => ({
+    id: String(index + 1),
+    from: "other",
+    kind: "TEXT",
+    text: `게시글 제목\nhaazyrn://${path}?${param}=${id}`,
+  }));
+  const invalid = [
+    "게시글\nhttps://example.com/features/lost-found/detail?id=3",
+    "게시글\nhaazyrn:///features/lost-found/detail?id=3&extra=1",
+    "게시글\nhaazyrn:///chat?conversationId=3",
+  ];
+  messages.push(
+    ...invalid.map((text, index) => ({
+      id: String(index + shared.length + 1),
+      from: "other",
+      kind: "TEXT",
+      text,
+    }))
+  );
+  const h = await mount({ initialMessages: messages });
+  try {
+    const bubble = id => h.tree.root.findByProps({ testID: `message-${id}` });
+    shared.forEach(([, pathname, param, id = postId], index) => {
+      expect(bubble(index + 1).props.accessibilityHint).toBe("게시글 보기");
+      bubble(index + 1).props.onPress();
+      expect(h.router.push).toHaveBeenNthCalledWith(index + 1, {
+        pathname,
+        params: { [param]: id },
+      });
+    });
+    invalid.forEach((text, index) => {
+      const { onPress, accessibilityLabel } = bubble(index + shared.length + 1).props;
+      expect(onPress).toBeUndefined();
+      expect(accessibilityLabel).toContain(text);
+    });
+    const textIn = id =>
+      bubble(id)
+        .findAllByType("Text")
+        .map(node => node.props.children);
+    expect(textIn(1)).toEqual(expect.arrayContaining(["물건 제목", "게시글 작성자", "분실물"]));
+    expect(textIn(2)).toContain("습득물");
+    expect(textIn(3)).toEqual(expect.arrayContaining(["심부름 제목", "10,000P"]));
+    expect(textIn(4)).toEqual(expect.arrayContaining(["커뮤니티 제목", "에이셴", 10, 2]));
+    expect(bubble(1).findByType("LostPhoto").props.photo.id).toBe("20");
+    expect(bubble(3).findByType("ErrandPhoto").props.photo.url).toBe("/errand-cover");
+    expect(bubble(4).findByType("CommunityPhoto").props.path).toBe("/cover");
   } finally {
     await h.close();
   }

@@ -185,6 +185,7 @@ async function mount(
         getChatPhoto: api.getChatPhoto,
       },
       "../../components/chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
+      "../../components/chat/SharedPostCard": { default: "SharedPostCard", __esModule: true },
       "../../providers/CurrentUserProvider": {
         useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
       },
