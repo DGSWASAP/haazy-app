@@ -1,15 +1,15 @@
-import { SEMANTIC } from "../../constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
-import BackIcon from "../../components/BackIcon";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import useForegroundEffect from "../../hooks/useForegroundEffect";
-import ChatManagementForm from "./ChatManagementForm";
-import { getChatRoom } from "../../services/api/chat/chatApi";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import BackIcon from "../../components/BackIcon";
 import ProfileAvatar from "../../components/mypage/ProfileAvatar";
+import { SEMANTIC } from "../../constants/theme/color";
+import useForegroundEffect from "../../hooks/useForegroundEffect";
 import { ROUTES } from "../../routes/routes";
+import { getChatRoom } from "../../services/api/chat/chatApi";
+import ChatManagementForm from "./ChatManagementForm";
 
 export default function ConversationInfoScreen({ conversationId }) {
   const router = useRouter();
@@ -98,6 +98,9 @@ export default function ConversationInfoScreen({ conversationId }) {
             </Pressable>
           ) : (
             <View>
+              {room?.canInvite && inviting && (
+                <ChatManagementForm key={room.id} room={room} onPendingChange={setSendingInvite} />
+              )}
               <Text style={styles.item}>
                 {room?.members?.length
                   ? `참여자 ${room.members.length}명`
@@ -122,9 +125,6 @@ export default function ConversationInfoScreen({ conversationId }) {
                   </Pressable>
                 </View>
               ))}
-              {room?.canInvite && inviting && (
-                <ChatManagementForm key={room.id} room={room} onPendingChange={setSendingInvite} />
-              )}
             </View>
           )}
         </View>
