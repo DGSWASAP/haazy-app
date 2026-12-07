@@ -11,7 +11,7 @@ test("account requests reject a different login and cancel on blur while allowin
     "expo-router": {
       useFocusEffect: cb => React.useEffect(() => (focused ? cb() : undefined), [cb, focused]),
     },
-    "../providers/CurrentUserProvider": { useCurrentUser: () => ({ identityRevision: 1 }) },
+    "../providers/CurrentUserProvider": { useIdentityRevision: () => 1 },
     "../services/session": { getSession: async () => session },
   });
   const hook = load("src/hooks/useAccountScope.js").default;

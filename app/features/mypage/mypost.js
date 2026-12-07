@@ -1,3 +1,4 @@
+import PostReactions from "@components/community/PostReactions";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
@@ -23,6 +24,7 @@ export default function MyPost() {
   const router = useRouter();
   const [selectedCategory, setSelectedCategory] = useState("전체");
   const [posts, setPosts] = useState([]);
+  const [token, setToken] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const pending = useRef(null);
@@ -36,9 +38,12 @@ export default function MyPost() {
     setError(null);
 
     getAccessToken()
-      .then(token => getMyPosts(token, controller.signal))
-      .then(data => {
-        if (!controller.signal.aborted) setPosts(data);
+      .then(async accessToken => {
+        const data = await getMyPosts(accessToken, controller.signal);
+        if (!controller.signal.aborted) {
+          setToken(accessToken);
+          setPosts(data);
+        }
       })
       .catch(error => {
         if (!controller.signal.aborted) setError(error);
@@ -136,11 +141,7 @@ export default function MyPost() {
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setSelectedPost(item)}
-              style={({ pressed }) => [styles.postCard, pressed && styles.cardPressed]}
-            >
+            <View style={styles.postCard}>
               <View style={styles.cardHeader}>
                 <View style={styles.catBadge}>
                   <Text style={styles.catBadgeText}>{item.category || "일반"}</Text>
@@ -156,25 +157,22 @@ export default function MyPost() {
                 </Pressable>
               </View>
 
-              <Text style={styles.postTitle}>{item.title}</Text>
-              <Text style={styles.postSnippet} numberOfLines={2}>
-                {item.body}
-              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setSelectedPost(item)}
+                style={({ pressed }) => pressed && styles.cardPressed}
+              >
+                <Text style={styles.postTitle}>{item.title}</Text>
+                <Text style={styles.postSnippet} numberOfLines={2}>
+                  {item.body}
+                </Text>
+              </Pressable>
 
               <View style={styles.cardFooter}>
                 <Text style={styles.postDate}>{item.time || "최근"}</Text>
-                <View style={styles.engagementRow}>
-                  <View style={styles.engagementItem}>
-                    <Ionicons name="heart-outline" size={14} color="#64748B" />
-                    <Text style={styles.engagementText}>{item.likesCount ?? "—"}</Text>
-                  </View>
-                  <View style={styles.engagementItem}>
-                    <Ionicons name="chatbubble-outline" size={14} color="#64748B" />
-                    <Text style={styles.engagementText}>{item.commentsCount ?? "—"}</Text>
-                  </View>
-                </View>
+                <PostReactions post={item} token={token} />
               </View>
-            </Pressable>
+            </View>
           )}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
@@ -345,19 +343,6 @@ const styles = StyleSheet.create({
   postDate: {
     fontSize: 12,
     color: "#94A3B8",
-  },
-  engagementRow: {
-    flexDirection: "row",
-    gap: 12,
-  },
-  engagementItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  engagementText: {
-    fontSize: 12,
-    color: "#64748B",
   },
   centerContainer: {
     flex: 1,

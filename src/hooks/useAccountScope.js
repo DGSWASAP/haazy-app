@@ -1,11 +1,11 @@
 import { useCallback, useRef } from "react";
 import { useFocusEffect } from "expo-router";
-import { useCurrentUser } from "../providers/CurrentUserProvider";
+import { useIdentityRevision } from "../providers/CurrentUserProvider";
 import { getSession } from "../services/session";
 
 // 화면을 연 계정의 세션만 사용하며 화면 이탈 후 요청·응답을 취소한다.
 export default function useAccountScope() {
-  const { identityRevision } = useCurrentUser();
+  const identityRevision = useIdentityRevision();
   const scope = useRef(null);
   useFocusEffect(
     useCallback(() => {

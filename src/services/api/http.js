@@ -33,6 +33,7 @@ export async function sendRequest(
     query,
     timeoutMs = 10000,
     responseType = "json",
+    redirect,
     json = JSON,
   } = {}
 ) {
@@ -52,7 +53,7 @@ export async function sendRequest(
   try {
     const response = await fetch(url, {
       method,
-      ...(binary ? { redirect: "error" } : {}),
+      ...(binary || redirect === "error" ? { redirect: "error" } : {}),
       signal: controller.signal,
       headers: {
         ...(authenticated ? { Authorization: `Bearer ${token}` } : {}),

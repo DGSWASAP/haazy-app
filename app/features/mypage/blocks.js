@@ -9,11 +9,11 @@ import {
   operationStyles as styles,
 } from "../../../src/components/mypage/OperationsUI";
 import useAccountScope from "../../../src/hooks/useAccountScope";
-import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
+import { useIdentityRevision } from "../../../src/providers/CurrentUserProvider";
 import { listBlockedUsers, unblockUser } from "../../../src/services/api/settings/safetyApi";
 
 export default function Blocks() {
-  const { identityRevision } = useCurrentUser();
+  const identityRevision = useIdentityRevision();
   return <BlockedUsers key={identityRevision} />;
 }
 

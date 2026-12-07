@@ -5,13 +5,13 @@ import {
   BackHandler,
   KeyboardAvoidingView,
   Platform,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
 import BackIcon from "../../components/BackIcon";
 import PostDetailHeader, { PostDetailMenu } from "../../components/PostDetailHeader";
-import { Action, BLUE, styles } from "../../components/community/CommunityUI";
-import detailStyles from "../../components/community/detailStyles";
+import { Action, BLUE, Icon, styles } from "../../components/community/CommunityUI";
 import PostDetail from "../../components/community/PostDetail";
 import PostEditor from "../../components/community/PostEditor";
 import HomeFeed from "../../components/home/HomeFeed";
@@ -20,6 +20,9 @@ import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import { ROUTES } from "../../routes/routes";
 import {
   createPost,
+  createPostWithPhotos,
+  isUncertainCreate,
+  UNCERTAIN_CREATE_MESSAGE,
   deletePost,
   getPost,
   listPosts,
@@ -32,8 +35,10 @@ const DEFAULT_CATEGORY_IDS = [4, 1, 2];
 const POST_PAGE_SIZE = 10;
 
 export default function CommunityScreen() {
-  const { profile } = useCurrentUser();
-  return <CommunityContent key={profile?.id ?? "anonymous"} profile={profile} />;
+  const { profile, identityRevision } = useCurrentUser();
+  return (
+    <CommunityContent key={`${profile?.id ?? "anonymous"}:${identityRevision}`} profile={profile} />
+  );
 }
 
 function CommunityContent({ profile }) {
@@ -52,9 +57,29 @@ function CommunityContent({ profile }) {
   const [searchQuery, setSearchQuery] = useState(null);
   const [screen, setScreen] = useState("feed");
   const [selected, setSelected] = useState(null);
+  const [likedPosts, setLikedPosts] = useState(() => new Map());
+  const selectedId = selected?.id;
+  const rememberPostLike = useCallback(
+    (id, liked) => setLikedPosts(current => new Map(current).set(id, liked)),
+    []
+  );
+  const rememberLike = useCallback(
+    liked => rememberPostLike(selectedId, liked),
+    [rememberPostLike, selectedId]
+  );
+  const rememberCounts = useCallback((id, counts) => {
+    setPosts(current => current.map(post => (post.id === id ? { ...post, ...counts } : post)));
+  }, []);
+  const rememberDetailCounts = useCallback(
+    counts => rememberCounts(selectedId, counts),
+    [rememberCounts, selectedId]
+  );
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [photos, setPhotos] = useState([]);
+  const [uncertain, setUncertain] = useState(false);
+  const uncertainCreate = useRef(false);
   const [readKind, setReadKind] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -68,7 +93,14 @@ function CommunityContent({ profile }) {
     }, [navigation, screen])
   );
   const activeRequest = useRef(null);
-  const mutation = useRef(false);
+  const mutation = useRef(null);
+  const focus = useRef(null);
+  const previousLink = useRef(null);
+  const view = useRef({ screen: "feed" });
+  const showScreen = useCallback((screen, id) => {
+    view.current = { screen, id };
+    setScreen(screen);
+  }, []);
   const loadingMore = readKind === "more";
   const loading = readKind !== null && !loadingMore;
   const canManageSelected = Boolean(profile && selected && selected.authorId === profile.id);
@@ -142,13 +174,20 @@ function CommunityContent({ profile }) {
     setError("");
     if (screen === "compose" && editingId) {
       setEditingId(null);
-      setScreen("detail");
+      showScreen("detail", editingId);
       return;
     }
-    setScreen("feed");
+    setPhotos([]);
+    if (uncertainCreate.current) {
+      uncertainCreate.current = false;
+      setUncertain(false);
+      setSearchQuery(null);
+      void load();
+    }
+    showScreen("feed");
     setCommunityMode("feed");
     if (postId) router.setParams({ postId: undefined });
-  }, [cancelRead, editingId, postId, router, screen]);
+  }, [cancelRead, editingId, load, postId, router, screen, showScreen]);
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -161,13 +200,13 @@ function CommunityContent({ profile }) {
   );
 
   const openPost = useCallback(
-    async id => {
+    async (id, refreshing = false) => {
       if (mutation.current) return;
       cancelRead();
       const controller = new AbortController();
       activeRequest.current = controller;
-      setScreen("detail");
-      setSelected(null);
+      showScreen("detail", id);
+      if (!refreshing) setSelected(null);
       setReadKind("detail");
       setError("");
       setNotice("");
@@ -176,13 +215,17 @@ function CommunityContent({ profile }) {
       try {
         const accessToken = await getAccessToken();
         if (controller.signal.aborted) return;
-        if (!accessToken)
+        if (!accessToken) {
+          setSelected(null);
           throw new Error("로그인 정보를 확인하지 못했습니다. 다시 로그인해주세요.");
+        }
         setToken(accessToken);
         const post = await getPost(id, accessToken, controller.signal);
         if (!controller.signal.aborted) setSelected(post);
       } catch (e) {
-        if (!controller.signal.aborted) setError(e.message);
+        if (controller.signal.aborted) return;
+        if ([401, 403, 404].includes(e.status)) setSelected(null);
+        setError(e.message);
       } finally {
         if (!controller.signal.aborted) {
           activeRequest.current = null;
@@ -190,75 +233,125 @@ function CommunityContent({ profile }) {
         }
       }
     },
-    [cancelRead]
+    [cancelRead, showScreen]
   );
+
+  // Each focus observes the original write only while its account and view still own the result.
+  const observeWrite = useCallback(async (write, owner) => {
+    const current = () =>
+      focus.current === owner && mutation.current === write && view.current === write.view;
+    try {
+      await write.result;
+    } catch (error) {
+      if (current()) {
+        mutation.current = null;
+        setBusy(false);
+        const unknown = write.creating && isUncertainCreate(error);
+        if (unknown) {
+          uncertainCreate.current = true;
+          setUncertain(true);
+        }
+        setError(unknown ? UNCERTAIN_CREATE_MESSAGE : error.message);
+      }
+      return;
+    }
+    if (current()) {
+      mutation.current = null;
+      setBusy(false);
+      write.onSuccess();
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       if (!profile?.id) return;
-      if (typeof postId === "string" && /^[1-9]\d*$/.test(postId)) openPost(postId);
-      else load();
-      return cancelRead;
-    }, [cancelRead, load, openPost, postId, profile?.id])
+      const owner = {};
+      focus.current = owner;
+      const link = typeof postId === "string" && /^[1-9]\d*$/.test(postId) ? postId : null;
+      if (previousLink.current !== link) {
+        previousLink.current = link;
+        mutation.current = null;
+        setBusy(false);
+        if (link) openPost(link);
+        else {
+          showScreen("feed");
+          load();
+        }
+      } else if (mutation.current) {
+        void observeWrite(mutation.current, owner);
+      } else if (view.current.screen === "detail") {
+        openPost(view.current.id, true);
+      } else if (view.current.screen === "feed") {
+        load();
+      }
+      return () => {
+        focus.current = null;
+        cancelRead();
+      };
+    }, [cancelRead, load, observeWrite, openPost, postId, profile?.id, showScreen])
   );
+
+  function submitWrite(send, onSuccess, creating = false) {
+    if (!focus.current || mutation.current) return;
+    setBusy(true);
+    setError("");
+    const write = { result: Promise.resolve().then(send), view: view.current, onSuccess, creating };
+    mutation.current = write;
+    return observeWrite(write, focus.current);
+  }
 
   const categories = [...categoriesById.values()];
   const selectedCategory = categoriesById.get(categoryId) ?? categories[0];
 
   async function publish() {
-    if (mutation.current || !title.trim() || !body.trim()) return;
+    if (mutation.current || uncertainCreate.current || !title.trim() || !body.trim()) return;
     if (editingId && !canManageSelected) {
       setError("작성자만 게시글을 수정할 수 있습니다.");
       return;
     }
-    mutation.current = true;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      if (editingId) {
-        await updatePost(editingId, title.trim(), body.trim(), token);
-      } else {
-        await createPost(title.trim(), body.trim(), token, selectedCategory.id);
-        setSearchQuery(null);
-      }
-      setEditingId(null);
-      setTitle("");
-      setBody("");
-      setScreen("feed");
-      setCommunityMode("feed");
-      setNotice(editingId ? "게시글을 수정했습니다." : "게시글을 등록했습니다.");
-      // Clearing the deep link lets the focus effect reload the list.
-      if (postId) router.setParams({ postId: undefined });
-      else await load();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      mutation.current = false;
-      setBusy(false);
-    }
+    return submitWrite(
+      () => {
+        if (editingId) return updatePost(editingId, title.trim(), body.trim(), token);
+        if (photos.length)
+          return createPostWithPhotos(
+            title.trim(),
+            body.trim(),
+            token,
+            selectedCategory.id,
+            photos
+          );
+        return createPost(title.trim(), body.trim(), token, selectedCategory.id);
+      },
+      () => {
+        if (!editingId) setSearchQuery(null);
+        setEditingId(null);
+        setTitle("");
+        setBody("");
+        setPhotos([]);
+        finishWrite(editingId ? "게시글을 수정했습니다." : "게시글을 등록했습니다.");
+      },
+      !editingId
+    );
   }
-  async function remove() {
-    if (mutation.current || !selected || !canManageSelected) return;
-    mutation.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await deletePost(selected.id, token);
-      setPosts(current => current.filter(post => post.id !== selected.id));
-      setSelected(null);
-      setScreen("feed");
-      setConfirmDelete(false);
-      setMenuOpen(false);
-      setNotice("게시글을 삭제했습니다.");
-      if (postId) router.setParams({ postId: undefined });
-      else await load();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      mutation.current = false;
-      setBusy(false);
-    }
+  function finishWrite(message) {
+    showScreen("feed");
+    setCommunityMode("feed");
+    setNotice(message);
+    if (postId) router.setParams({ postId: undefined });
+    else void load();
+  }
+  function remove() {
+    if (!selected || !canManageSelected) return;
+    return submitWrite(
+      () => deletePost(selected.id, token),
+      () => {
+        setPosts(current => current.filter(post => post.id !== selected.id));
+        setSelected(null);
+        setConfirmDelete(false);
+        setMenuOpen(false);
+        finishWrite("게시글을 삭제했습니다.");
+      }
+    );
   }
   return (
     <KeyboardAvoidingView
@@ -274,7 +367,7 @@ function CommunityContent({ profile }) {
           onBack={back}
           onHome={back}
           onMore={
-            selected
+            selected?.authorId != null && !loading
               ? () => {
                   setMenuOpen(open => !open);
                   setConfirmDelete(false);
@@ -309,11 +402,11 @@ function CommunityContent({ profile }) {
           </Text>
           {screen === "compose" ? (
             <Action
-              label="게시글 저장"
-              disabled={busy || !title.trim() || !body.trim()}
-              onPress={publish}
+              label={uncertain ? "게시글 목록에서 확인" : "게시글 저장"}
+              disabled={busy || (!uncertain && (!title.trim() || !body.trim()))}
+              onPress={uncertain ? back : publish}
             >
-              <Text style={styles.link}>{busy ? "저장 중" : "저장"}</Text>
+              <Text style={styles.link}>{uncertain ? "목록 확인" : busy ? "저장 중" : "저장"}</Text>
             </Action>
           ) : (
             <View style={{ width: 44 }} />
@@ -337,6 +430,10 @@ function CommunityContent({ profile }) {
       {screen === "feed" ? (
         <HomeFeed
           posts={posts}
+          token={token}
+          likedPosts={likedPosts}
+          onLikeChange={rememberPostLike}
+          onCountsChange={rememberCounts}
           community={communityMode}
           onCommunityChange={setCommunityMode}
           searchQuery={searchQuery}
@@ -358,9 +455,12 @@ function CommunityContent({ profile }) {
             setCategoryId(null);
             setTitle("");
             setBody("");
+            setPhotos([]);
+            uncertainCreate.current = false;
+            setUncertain(false);
             setError("");
             setNotice("");
-            setScreen("compose");
+            showScreen("compose");
           }}
         />
       ) : screen === "compose" ? (
@@ -373,17 +473,18 @@ function CommunityContent({ profile }) {
           categoryId={selectedCategory.id}
           onCategoryChange={setCategoryId}
           editing={!!editingId}
-          disabled={busy}
+          onPhotosChange={setPhotos}
+          disabled={busy || uncertain}
         />
       ) : (
         selected && (
           <>
             {menuOpen && (
-              <PostDetailMenu>
-                <Text style={detailStyles.meta}>{selected.category}</Text>
+              <PostDetailMenu style={menuStyles.popup}>
                 {!canManageSelected && selected.authorId != null ? (
                   <Action
                     label="게시글 신고"
+                    style={menuStyles.item}
                     disabled={busy}
                     onPress={() =>
                       router.push({
@@ -392,6 +493,7 @@ function CommunityContent({ profile }) {
                       })
                     }
                   >
+                    <Icon name="flag-outline" size={24} color={BLUE} />
                     <Text style={styles.link}>신고</Text>
                   </Action>
                 ) : null}
@@ -412,33 +514,31 @@ function CommunityContent({ profile }) {
                         </Action>
                       </>
                     ) : (
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          justifyContent: "flex-end",
-                          gap: 16,
-                        }}
-                      >
+                      <>
                         <Action
                           label="게시글 수정"
+                          style={menuStyles.item}
                           disabled={busy}
                           onPress={() => {
                             setEditingId(selected.id);
                             setTitle(selected.title);
                             setBody(selected.body);
-                            setScreen("compose");
+                            showScreen("compose");
                           }}
                         >
+                          <Icon name="create-outline" size={24} color={BLUE} />
                           <Text style={styles.link}>수정</Text>
                         </Action>
                         <Action
                           label="게시글 삭제"
+                          style={menuStyles.item}
                           disabled={busy}
                           onPress={() => setConfirmDelete(true)}
                         >
-                          <Text style={{ color: "#B43C3C" }}>삭제</Text>
+                          <Icon name="trash-outline" size={24} color="#B43C3C" />
+                          <Text style={menuStyles.deleteLabel}>삭제</Text>
                         </Action>
-                      </View>
+                      </>
                     )}
                   </>
                 )}
@@ -449,6 +549,9 @@ function CommunityContent({ profile }) {
               post={selected}
               token={token}
               currentUserId={profile?.id}
+              liked={likedPosts.get(selected.id)}
+              onLikeChange={rememberLike}
+              onCountsChange={rememberDetailCounts}
               onReport={(targetType, targetId) =>
                 router.push({
                   pathname: ROUTES.REPORT,
@@ -465,3 +568,25 @@ function CommunityContent({ profile }) {
     </KeyboardAvoidingView>
   );
 }
+
+const menuStyles = StyleSheet.create({
+  popup: {
+    position: "absolute",
+    top: 50,
+    right: 28,
+    zIndex: 2,
+    elevation: 4,
+    marginHorizontal: 0,
+    minWidth: 130,
+    borderRadius: 14,
+    padding: 8,
+    boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+  },
+  item: {
+    flexDirection: "row",
+    justifyContent: "flex-start",
+    gap: 16,
+    paddingHorizontal: 12,
+  },
+  deleteLabel: { color: "#B43C3C", fontSize: 14, fontWeight: "700" },
+});

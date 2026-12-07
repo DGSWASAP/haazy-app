@@ -6,7 +6,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 function setup(blockers = [], request) {
   const submit = jest.fn().mockResolvedValue(null),
     cleanup = jest.fn().mockResolvedValue(true);
-  const provider = { useCurrentUser: () => ({ identityRevision: 1 }) };
+  const provider = { useIdentityRevision: () => 1 };
   const load = createLoader({
     "react-native": {
       Text: "Text",
