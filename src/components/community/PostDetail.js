@@ -28,8 +28,9 @@ export default function PostDetail({
 }) {
   const isAuthor = item =>
     Number.isSafeInteger(currentUserId) && currentUserId > 0 && item?.authorId === currentUserId;
-  const [comments, setComments] = useState(null);
-  const commentCount = comments?.length;
+  const [comments, setComments] = useState([]);
+  const [commentsComplete, setCommentsComplete] = useState(false);
+  const commentCount = commentsComplete ? comments.length : null;
   const [count, setCount] = useState(null);
   const [footerHeight, setFooterHeight] = useState(0);
   const [content, setContent] = useState("");
@@ -57,7 +58,9 @@ export default function PostDetail({
       getLikeCount(post.id, token, controller.signal),
     ]).then(([commentsResult, likesResult]) => {
       if (controller.signal.aborted) return;
-      setComments(commentsResult.status === "fulfilled" ? commentsResult.value : null);
+      const commentsLoaded = commentsResult.status === "fulfilled";
+      setComments(commentsLoaded ? commentsResult.value : []);
+      setCommentsComplete(commentsLoaded);
       setCount(likesResult.status === "fulfilled" ? likesResult.value.count : null);
       const failure = [commentsResult, likesResult].find(result => result.status === "rejected");
       setReadError(failure?.reason?.message ?? "");
@@ -98,11 +101,13 @@ export default function PostDetail({
       setMutating(false);
     }
   }
+  async function refreshComments() {
+    setComments(await listComments(post.id, token));
+    setCommentsComplete(true);
+  }
   async function refreshReplies(commentId) {
     const items = await listReplies(post.id, commentId, token);
-    setComments(
-      current => current && [...current.filter(item => item.parentId !== commentId), ...items]
-    );
+    setComments(current => [...current.filter(item => item.parentId !== commentId), ...items]);
   }
   function changeLike(nextLiked) {
     return run(async () => {
@@ -130,15 +135,13 @@ export default function PostDetail({
             ? await createComment(post.id, draft.trim(), token)
             : await createReply(post.id, parent, draft.trim(), token);
         if (added?.id != null) {
-          setComments(
-            current => current && [...current.filter(item => item.id !== added.id), added]
-          );
+          setComments(current => [...current.filter(item => item.id !== added.id), added]);
         }
         if (parent === null) setContent("");
         else setReplyDrafts(current => ({ ...current, [parent]: "" }));
       }
       if (parent !== null) await refreshReplies(parent);
-      else setComments(await listComments(post.id, token));
+      else await refreshComments();
     });
   }
   function toggleReplies(commentId) {
@@ -168,16 +171,15 @@ export default function PostDetail({
       if (editing?.comment.id === comment.id || editing?.parent === comment.id) {
         setEditing(null);
       }
-      setComments(
-        current =>
-          current?.filter(item => item.id !== comment.id && item.parentId !== comment.id) ?? null
+      setComments(current =>
+        current.filter(item => item.id !== comment.id && item.parentId !== comment.id)
       );
       if (parent !== null) {
         await refreshReplies(parent);
       } else {
         if (openCommentId === comment.id) setOpenCommentId(null);
         setReplyDrafts(current => ({ ...current, [comment.id]: "" }));
-        setComments(await listComments(post.id, token));
+        await refreshComments();
       }
     });
   }
@@ -449,7 +451,7 @@ export default function PostDetail({
           ) : commentCount === 0 && !error ? (
             <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>
           ) : null}
-          {comments?.filter(item => item.parentId == null).map(item => row(item, null))}
+          {comments.filter(item => item.parentId == null).map(item => row(item, null))}
         </View>
       </ScrollView>
       <View

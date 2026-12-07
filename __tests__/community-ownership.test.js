@@ -479,6 +479,42 @@ test("a successful comments read still shows its count when the likes read fails
     }
   ));
 
+test("confirmed comments stay visible before the full comment list can be loaded", () => {
+  const first = { id: 7, authorId: 1, content: "첫 번째 등록 댓글" };
+  const second = { id: 8, authorId: 1, content: "두 번째 등록 댓글" };
+  const listComments = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("첫 댓글 조회 실패"))
+    .mockRejectedValueOnce(new Error("댓글 재조회 실패"))
+    .mockResolvedValueOnce([first, second]);
+  const createComment = jest.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+
+  return detail(
+    1,
+    async root => {
+      const input = () => root.findByProps({ accessibilityLabel: "댓글 내용" });
+      const count = () => reaction(root, "댓글 작성으로 이동").findByType("Text").props.children;
+      const publish = async content => {
+        await act(async () => input().props.onChangeText(content));
+        await act(async () => root.findByProps({ label: "댓글 저장" }).props.onPress());
+      };
+
+      await publish(first.content);
+      expect(input().props.value).toBe("");
+      expect(root.findByProps({ children: first.content })).toBeDefined();
+      expect(count()).toBe("—");
+
+      await publish(second.content);
+      expect(root.findByProps({ children: first.content })).toBeDefined();
+      expect(root.findByProps({ children: second.content })).toBeDefined();
+      expect(count()).toBe(2);
+    },
+    undefined,
+    {},
+    { listComments, createComment }
+  );
+});
+
 test("the same heart submits and cancels a like even if the count refresh fails", async () => {
   const likePost = jest.fn(async () => {});
   const unlikePost = jest.fn(async () => {});
