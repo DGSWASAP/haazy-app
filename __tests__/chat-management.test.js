@@ -459,7 +459,7 @@ test("list creation selects the server room and the plus button opens group invi
   }
 });
 
-test("direct chat information exposes available members without legacy emails or group invites", async () => {
+test("direct chat information shows member profiles without report, block, or group invites", async () => {
   const info = await mount({
     file: "ConversationInfoScreen",
     props: { conversationId: "15" },
@@ -477,7 +477,8 @@ test("direct chat information exposes available members without legacy emails or
   });
   try {
     expect(info.tree.root.findAllByType("ChatManagementForm")).toHaveLength(0);
-    expect(info.tree.root.findByType("MemberActions").props.userId).toBe("9");
+    expect(info.tree.root.findAllByType("MemberActions")).toHaveLength(0);
+    expect(info.byLabel("친구 별명 프로필").props.disabled).toBe(false);
     expect(info.byLabel("탈퇴한 사용자 프로필").props.disabled).toBe(true);
     expect(JSON.stringify(info.tree.toJSON())).not.toContain("owner@dgsw.hs.kr");
   } finally {
