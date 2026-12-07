@@ -11,6 +11,7 @@ async function mount(props = {}, platform = "web", metrics) {
   const saveChatPhoto = jest.fn().mockResolvedValue(undefined);
   const writeText = jest.fn().mockResolvedValue(undefined);
   const setStringAsync = jest.fn().mockResolvedValue(true);
+  const requireOptionalNativeModule = jest.fn(() => ({}));
   const clear = jest.fn(() => {
     photo = null;
   });
@@ -59,7 +60,10 @@ async function mount(props = {}, platform = "web", metrics) {
         useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
       },
       "expo-router": { useRouter: () => router, useFocusEffect: cb => React.useEffect(cb, [cb]) },
-      "expo-modules-core": { uuid: { v4: () => `request-${++sequence}` } },
+      "expo-modules-core": {
+        uuid: { v4: () => `request-${++sequence}` },
+        requireOptionalNativeModule,
+      },
       "expo-status-bar": { StatusBar: "StatusBar" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "expo-blur": {},
@@ -136,6 +140,7 @@ async function mount(props = {}, platform = "web", metrics) {
     timing,
     writeText,
     setStringAsync,
+    requireOptionalNativeModule,
     clear,
     async photo(value) {
       photo = value;
@@ -281,6 +286,25 @@ test("long press opens the anchored icon menu; copy and report target the select
     expect(action("복사")).toBeDefined();
     await act(async () => action("메시지 메뉴 닫기").props.onPress());
     expect(menu()).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a build without ExpoClipboard explains that an update is needed without attempting a copy", async () => {
+  const h = await mount(
+    { initialMessages: [{ id: "41", from: "user", text: "채팅 메시지", kind: "TEXT" }] },
+    "android"
+  );
+  try {
+    h.requireOptionalNativeModule.mockReturnValue(null);
+    await act(async () => h.tree.root.findByProps({ testID: "message-41" }).props.onLongPress());
+    await act(async () => h.tree.root.findByProps({ accessibilityLabel: "복사" }).props.onPress());
+    expect(h.requireOptionalNativeModule).toHaveBeenCalledWith("ExpoClipboard");
+    expect(h.setStringAsync).not.toHaveBeenCalled();
+    expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toContain(
+      "앱을 업데이트해주세요."
+    );
   } finally {
     await h.close();
   }

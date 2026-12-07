@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { requireOptionalNativeModule } from "expo-modules-core";
 import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -48,7 +49,10 @@ export default function ChatMessageMenu({
     try {
       if (Platform.OS === "web") await navigator.clipboard.writeText(text);
       else {
-        // Older development builds may not include the Clipboard native module.
+        if (!requireOptionalNativeModule("ExpoClipboard")) {
+          setError("현재 앱 버전에서는 복사를 사용할 수 없습니다. 앱을 업데이트해주세요.");
+          return;
+        }
         const { setStringAsync } = require("expo-clipboard");
         if (!(await setStringAsync(text))) throw new Error("Clipboard write failed");
       }
