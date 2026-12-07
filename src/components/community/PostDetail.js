@@ -31,8 +31,8 @@ export default function PostDetail({
   const [comments, setComments] = useState([]);
   const [commentsComplete, setCommentsComplete] = useState(false);
   const commentCount = commentsComplete ? comments.length : null;
-  const [count, setCount] = useState(null);
-  const [footerHeight, setFooterHeight] = useState(0);
+  const [count, setCount] = useState();
+  const countRequest = useRef(null);
   const [content, setContent] = useState("");
   const [openCommentId, setOpenCommentId] = useState(null);
   const [replyDrafts, setReplyDrafts] = useState({});
@@ -42,10 +42,10 @@ export default function PostDetail({
   const [actionError, setActionError] = useState("");
   const error = actionError || readError;
   const [mutating, setMutating] = useState(false);
-  const [loaded, setLoaded] = useState(null);
-  const loadingReactions = loaded?.post !== post || loaded?.token !== token;
-  const busy = mutating || loadingReactions;
-  const visibleLikes = count ?? post.likesCount;
+  const [loadedComments, setLoadedComments] = useState(null);
+  const loadingComments = loadedComments?.post !== post || loadedComments?.token !== token;
+  const busy = mutating || loadingComments;
+  const visibleLikes = count === undefined ? post.likesCount : count;
   const visibleComments = commentCount ?? post.commentsCount;
   useEffect(() => {
     if (count != null || commentCount != null) {
@@ -60,25 +60,35 @@ export default function PostDetail({
   const input = useRef(null);
   const replyInput = useRef(null);
   useEffect(() => {
-    if (mutating || !loadingReactions) return;
+    if (mutating || !loadingComments) return;
     const controller = new AbortController();
-    pending.current = true;
-    Promise.allSettled([
-      listComments(post.id, token, controller.signal),
-      getLikeCount(post.id, token, controller.signal),
-    ]).then(([commentsResult, likesResult]) => {
-      if (controller.signal.aborted) return;
-      const commentsLoaded = commentsResult.status === "fulfilled";
-      setComments(commentsLoaded ? commentsResult.value : []);
-      setCommentsComplete(commentsLoaded);
-      setCount(likesResult.status === "fulfilled" ? likesResult.value.count : null);
-      const failure = [commentsResult, likesResult].find(result => result.status === "rejected");
-      setReadError(failure?.reason?.message ?? "");
-      pending.current = false;
-      setLoaded({ post, token });
-    });
+    const { signal } = controller;
+    listComments(post.id, token, signal)
+      .then(items => {
+        if (signal.aborted) return;
+        setComments(items);
+        setCommentsComplete(true);
+        setReadError("");
+      })
+      .catch(error => {
+        if (!signal.aborted) setReadError(error.message);
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoadedComments({ post, token });
+      });
     return () => controller.abort();
-  }, [post, token, loadingReactions, mutating]);
+  }, [post, token, loadingComments, mutating]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    countRequest.current = controller;
+    getLikeCount(post.id, token, signal)
+      .then(({ count }) => {
+        if (!signal.aborted) setCount(count);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [post, token]);
   const [likeRead, setLikeRead] = useState(null);
   const checkingLike = likeRead?.post !== post || likeRead?.token !== token;
   useEffect(() => {
@@ -122,6 +132,7 @@ export default function PostDetail({
   function changeLike(nextLiked) {
     return run(async () => {
       await changePostLike(nextLiked, post.id, token);
+      countRequest.current?.abort();
       onLikeChange(nextLiked);
       setCount(null);
       setCount((await getLikeCount(post.id, token)).count);
@@ -374,8 +385,12 @@ export default function PostDetail({
     );
   }
   return (
-    <View style={[detailStyles.detail, { paddingBottom: footerHeight }]}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={detailStyles.content}>
+    <View style={detailStyles.detail}>
+      <ScrollView
+        style={detailStyles.scroll}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={detailStyles.content}
+      >
         <View style={detailStyles.author}>
           {Number.isSafeInteger(post.authorId) && post.authorId > 0 && onProfile ? (
             <Action label="게시글 작성자 프로필" onPress={() => onProfile(post.authorId)}>
@@ -411,7 +426,7 @@ export default function PostDetail({
               liked={liked}
               count={visibleLikes}
               missingCount="—"
-              disabled={busy || checkingLike}
+              disabled={mutating || checkingLike}
               onChange={changeLike}
               style={detailStyles.stat}
             />
@@ -440,7 +455,7 @@ export default function PostDetail({
           <Text style={detailStyles.body}>{post.body}</Text>
         </View>
         <View accessibilityLabel="댓글" style={detailStyles.comments}>
-          {loadingReactions ? (
+          {loadingComments ? (
             <ActivityIndicator accessibilityLabel="댓글 불러오는 중" color="#737373" />
           ) : commentCount === 0 && !error ? (
             <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>
@@ -448,10 +463,7 @@ export default function PostDetail({
           {comments.filter(item => item.parentId == null).map(item => row(item, null))}
         </View>
       </ScrollView>
-      <View
-        style={detailStyles.footer}
-        onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}
-      >
+      <View style={detailStyles.footer}>
         {composer()}
         {error ? (
           <Text accessibilityRole="alert" style={detailStyles.error}>

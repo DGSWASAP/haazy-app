@@ -1,7 +1,8 @@
 import { StyleSheet } from "react-native";
 
 export default StyleSheet.create({
-  detail: { flex: 1, position: "relative", backgroundColor: "#F2F2F2" },
+  detail: { flex: 1, backgroundColor: "#F2F2F2" },
+  scroll: { flex: 1 },
   content: {
     flexGrow: 1,
     paddingHorizontal: 28,
@@ -80,10 +81,6 @@ export default StyleSheet.create({
   commentConfirmation: { alignItems: "flex-end", paddingHorizontal: 16 },
   deleteAction: { color: "#A12E2E", fontSize: 12 },
   footer: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
     paddingHorizontal: 28,
     paddingTop: 8,
     paddingBottom: 12,

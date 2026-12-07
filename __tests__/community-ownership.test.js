@@ -433,7 +433,9 @@ test("reaction buttons display only icons and confirmed counts", async () => {
       expect(like().findByType("Icon").props.name).toBe("heart-outline");
       expect(comment().findByType("Icon").props.name).toBe("chatbubble-outline");
       expect(visibleCount(like)).toBe("—");
-      expect(visibleCount(comment)).toBe("—");
+      expect(visibleCount(comment)).toBe(4);
+      expect(comment().props.disabled).toBe(false);
+      expect(like().props.disabled).toBe(false);
       await act(async () => resolve({ count: 0 }));
       expect(visibleCount(like)).toBe(0);
       expect(visibleCount(comment)).toBe(4);
@@ -559,6 +561,30 @@ test("the same heart submits and cancels a like even if the count refresh fails"
     getCount,
     {},
     { likePost, unlikePost }
+  );
+});
+
+test("a late initial like count cannot replace the count refreshed after toggling", () => {
+  let resolveInitial;
+  const getCount = jest
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveInitial = resolve;
+        })
+    )
+    .mockResolvedValueOnce({ count: 2 });
+  return detail(
+    1,
+    async root => {
+      await act(async () => reaction(root, "좋아요 추가").props.onPress());
+      await act(async () => resolveInitial({ count: 1 }));
+      expect(reaction(root, "좋아요 취소").props.label).toBe("좋아요 취소, 2개");
+    },
+    getCount,
+    {},
+    { likePost: async () => {} }
   );
 });
 
@@ -732,16 +758,6 @@ test("reopening a post keeps the last server-confirmed like for this account", (
     await act(async () => root.findByProps({ label: "게시글 목록으로 돌아가기" }).props.onPress());
     await act(async () => root.findByType("HomeFeed").props.onOpen("10"));
     expect(post().liked).toBe(true);
-  }));
-
-test("the bottom composer reserves its measured height outside the scrolling comments", () =>
-  detail(1, async root => {
-    const scroll = root.findByType("ScrollView");
-    expect(scroll.findAllByProps({ accessibilityLabel: "댓글 내용" })).toHaveLength(0);
-    const footer = root.findByProps({ accessibilityLabel: "댓글 내용" }).parent.parent.parent;
-    expect(footer.props.style).toMatchObject({ position: "absolute", bottom: 0 });
-    await act(async () => footer.props.onLayout({ nativeEvent: { layout: { height: 120 } } }));
-    expect(scroll.parent.props.style).toContainEqual({ paddingBottom: 120 });
   }));
 
 test("community loads ten posts, retries and appends the next page only once", async () => {
@@ -923,6 +939,29 @@ test("refocusing the same post preserves the comment draft while refreshing its 
       expect(root.findByProps({ children: "권한 없음" })).toBeDefined();
     },
     { getPost, realDetail: true, reactions }
+  );
+});
+
+test("refocusing keeps loaded comments when refreshing them fails", () => {
+  const reactions = {
+    listComments: jest
+      .fn()
+      .mockResolvedValueOnce([{ id: 7, authorId: 2, content: "확인된 댓글" }])
+      .mockRejectedValueOnce(new Error("댓글 조회 실패")),
+  };
+  return feed(
+    1,
+    async (root, { setFocused }) => {
+      await setFocused(false);
+      await setFocused(true);
+      expect(reactions.listComments).toHaveBeenCalledTimes(2);
+      expect(root.findByProps({ children: "확인된 댓글" })).toBeDefined();
+      expect(reaction(root, "댓글 작성으로 이동").props.label).toBe("댓글 작성으로 이동, 1개");
+      expect(root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+        "댓글 조회 실패"
+      );
+    },
+    { getPost: async () => ({ id: "10", title: "글", body: "내용" }), realDetail: true, reactions }
   );
 });
 

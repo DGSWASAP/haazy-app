@@ -25,6 +25,7 @@ export function Action({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      aria-pressed={selected}
       accessibilityHint={accessibilityHint}
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}
