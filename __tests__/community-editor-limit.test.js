@@ -9,6 +9,7 @@ test.each([false, true])(
   async editing => {
     const load = createLoader({
       "react-native": {
+        Platform: { OS: "web" },
         Pressable: "Pressable",
         ScrollView: "ScrollView",
         Text: "Text",

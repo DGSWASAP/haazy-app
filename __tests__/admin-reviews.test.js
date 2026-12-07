@@ -5,6 +5,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 function setup(grade = "ADMIN", permitted = true, request) {
   const provider = {
+    useIdentityRevision: () => 1,
     useCurrentUser: () => ({
       status: "authenticated",
       profile: { id: 1, grade },

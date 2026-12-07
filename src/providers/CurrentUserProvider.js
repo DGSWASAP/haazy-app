@@ -9,6 +9,7 @@ import {
 } from "../services/userStatsCache";
 
 const CurrentUserContext = createContext(null);
+const IdentityRevisionContext = createContext(null);
 const unavailableStats = { points: null, heldPoints: null, errandsCount: null, postsCount: null };
 const statsFromProfile = profile => ({
   ...unavailableStats,
@@ -148,7 +149,9 @@ export function CurrentUserProvider({ children }) {
         clearLocalCache,
       }}
     >
-      {children}
+      <IdentityRevisionContext.Provider value={state.identityRevision}>
+        {children}
+      </IdentityRevisionContext.Provider>
     </CurrentUserContext.Provider>
   );
 }
@@ -157,4 +160,10 @@ export function useCurrentUser() {
   const value = useContext(CurrentUserContext);
   if (!value) throw new Error("CurrentUserProvider가 필요합니다.");
   return value;
+}
+
+export function useIdentityRevision() {
+  const revision = useContext(IdentityRevisionContext);
+  if (revision === null) throw new Error("CurrentUserProvider가 필요합니다.");
+  return revision;
 }

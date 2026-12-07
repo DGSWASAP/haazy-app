@@ -38,6 +38,7 @@ export default function PhotoPostDraft({
   onFillBody,
   onPhotosChange,
   maxPhotos = MAX_PHOTOS,
+  attachmentMode = false,
   disabled = false,
 }) {
   const [photos, setPhotos] = useState([]);
@@ -100,6 +101,7 @@ export default function PhotoPostDraft({
         mediaTypes: ["images"],
         allowsMultipleSelection: true,
         selectionLimit: maxPhotos,
+        ...(attachmentMode ? { orderedSelection: true } : {}),
       });
       picked = result.assets ?? [];
       if (current !== revision.current || result.canceled || !picked.length) return;
@@ -174,8 +176,6 @@ export default function PhotoPostDraft({
           return;
         latest.current.onApply({ title: draft.title, content: draft.content });
         cancel();
-        setPhotos([]);
-        setSelectedIndex(0);
       });
     } catch (error) {
       cancel();
@@ -194,7 +194,15 @@ export default function PhotoPostDraft({
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={image ? "AI 초안 사진 변경" : "AI 초안 사진 선택"}
+          accessibilityLabel={
+            attachmentMode
+              ? image
+                ? "첨부 사진 변경"
+                : "첨부 사진 선택"
+              : image
+                ? "AI 초안 사진 변경"
+                : "AI 초안 사진 선택"
+          }
           accessibilityHint={`한 장당 5MiB 이하의 JPEG 또는 PNG를 최대 ${maxPhotos}장 선택할 수 있습니다.`}
           onPress={selectPhoto}
           disabled={inactive}
@@ -235,6 +243,21 @@ export default function PhotoPostDraft({
           </Pressable>
         ))}
       </ScrollView>
+      {attachmentMode && photos.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          disabled={inactive}
+          onPress={() => {
+            onPhotosChange?.([]);
+            setPhotos([]);
+            setSelectedIndex(0);
+            setError("");
+            cancel();
+          }}
+        >
+          <Text style={styles.note}>사진 첨부 모두 지우기</Text>
+        </Pressable>
+      )}
       <PrimaryButton
         title={busy ? "초안 생성 취소" : "초안 생성"}
         disabled={!busy && (disabled || !image)}

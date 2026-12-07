@@ -84,9 +84,9 @@ export default function PostDetailHeader({
   );
 }
 
-export function PostDetailMenu({ children, palette }) {
+export function PostDetailMenu({ children, palette, style }) {
   return (
-    <View style={[styles.menu, palette && { backgroundColor: palette.surfaceElevated }]}>
+    <View style={[styles.menu, palette && { backgroundColor: palette.surfaceElevated }, style]}>
       {children}
     </View>
   );
