@@ -19,7 +19,7 @@ test.each([false, true])("explains the photo limit only for new posts (editing: 
       tree = create(React.createElement(Editor, { editing, title: "", body: "", categories: [] }));
     });
     const notice = tree.root.findAllByType("Text").find(node =>
-      String(node.props.children).includes("등록한 게시글에는 첨부되지 않습니다.")
+      String(node.props.children).includes("선택한 순서대로 첨부됩니다.")
     );
     expect(Boolean(notice)).toBe(!editing);
     expect(tree.root.findAllByType("PhotoPostDraft")).toHaveLength(editing ? 0 : 1);

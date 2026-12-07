@@ -1,12 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Image } from "expo-image";
-import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import CommunityPhoto from "./CommunityPhoto";
 import ProfileAvatar from "../mypage/ProfileAvatar";
 import { SEMANTIC } from "../../constants/theme/color";
 
 export default function PostCard({ post, onOpen }) {
-  const [imageFailed, setImageFailed] = useState(false);
   return (
     <Pressable
       accessibilityRole="button"
@@ -20,18 +18,15 @@ export default function PostCard({ post, onOpen }) {
         <Text style={styles.muted}>{post.time}</Text>
         <Ionicons name="chevron-forward" size={15} color={SEMANTIC.textSecondary} />
       </View>
-      {post.imageUrls?.length > 0 &&
-        (imageFailed ? (
-          <Text style={styles.muted}>사진을 불러오지 못했어요. 상세에서 다시 확인해주세요.</Text>
-        ) : (
-          <Image
-            accessibilityLabel={`${post.title} 사진`}
-            source={{ uri: post.imageUrls[0] }}
-            contentFit="contain"
-            style={styles.postImage}
-            onError={() => setImageFailed(true)}
-          />
-        ))}
+      {post.imageUrls?.length > 0 && (
+        <CommunityPhoto
+          key={post.imageUrls[0]}
+          path={post.imageUrls[0]}
+          postId={post.id}
+          label={`${post.title} 사진`}
+          style={styles.postImage}
+        />
+      )}
       <Text style={styles.postTitle}>{post.title}</Text>
       <Text numberOfLines={6} style={styles.body}>
         {post.body}

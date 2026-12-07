@@ -1,4 +1,8 @@
 import { request } from "../api";
+import { positiveId } from "../id";
+import { appendPhoto } from "../photoFormData";
+import { photoResponseType } from "../photoResponse";
+import { validateDraftImage } from "../ai/postDraftApi";
 import { integerJson } from "../integerJson";
 
 function requestCommunity(path, token, options) {
@@ -7,6 +11,39 @@ function requestCommunity(path, token, options) {
 
 const id = value => encodeURIComponent(value);
 export const COMMUNITY_CONTENT_LIMIT = 10000;
+export const COMMUNITY_PHOTO_LIMIT = 5;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+
+function isPostPhoto(path, postId) {
+  return (
+    typeof path === "string" &&
+    /^\/community\/posts\/[1-9]\d*\/photos\/[1-9]\d*(?![\s\S])/.test(path) &&
+    path.startsWith(`/community/posts/${postId}/photos/`)
+  );
+}
+
+export function validateCommunityPhotos(photos) {
+  if (photos.length > COMMUNITY_PHOTO_LIMIT)
+    throw new Error("사진은 최대 5장까지 첨부할 수 있습니다.");
+  const total = photos.reduce((sum, photo) => sum + validateDraftImage(photo).size, 0);
+  if (total > MAX_PHOTO_BYTES) throw new Error("첨부 사진의 전체 크기는 5MiB 이하여야 합니다.");
+}
+
+export async function getCommunityPhoto(postId, path, signal) {
+  if (!isPostPhoto(path, positiveId(postId)))
+    throw new Error("게시글 사진 주소가 올바르지 않습니다.");
+  const photo = await request(path, undefined, { responseType: photoResponseType, signal });
+  if (
+    photo?.type !== "image/jpeg" ||
+    !Number.isSafeInteger(photo.size) ||
+    photo.size <= 0 ||
+    photo.size > MAX_PHOTO_BYTES
+  ) {
+    photo?.close?.();
+    throw new Error("게시글 사진 응답을 확인하지 못했습니다.");
+  }
+  return photo;
+}
 
 function validatePost(title, content) {
   if (typeof title !== "string" || !title.trim() || title.length > 100)
@@ -40,9 +77,8 @@ export function normalizePost(post) {
     category: post.categoryName || post.category?.name || `카테고리 ${post.categoryId}`,
     likesCount: post.likesCount ?? post.likeCount,
     commentsCount: post.commentsCount ?? post.commentCount,
-    // The current contract is text-only; render photos only when URLs are explicitly supplied.
     imageUrls: Array.isArray(post.imageUrls)
-      ? post.imageUrls.filter(url => typeof url === "string" && /^https?:\/\//i.test(url))
+      ? post.imageUrls.filter(path => isPostPhoto(path, String(post.id)))
       : [],
   };
 }
@@ -63,6 +99,70 @@ export function createPost(title, content, token, categoryId) {
     body: { categoryId, title, content },
   });
 }
+export async function createPostWithPhotos(title, content, token, categoryId, photos) {
+  if (!Number.isInteger(categoryId) || categoryId < 0)
+    throw new Error("카테고리 ID를 입력해주세요.");
+  validatePost(title, content);
+  validateCommunityPhotos(photos);
+  if (!photos.length) throw new Error("첨부할 사진을 선택해주세요.");
+  const body = new FormData();
+  const post = new Blob([JSON.stringify({ categoryId, title, content })], {
+    type: "application/json",
+  });
+  let result;
+  try {
+    body.append("post", post, "post.json");
+    for (const photo of photos) appendPhoto(body, photo, "photos");
+    try {
+      result = await requestCommunity("/community/posts/with-photos", token, {
+        method: "POST",
+        body,
+        timeoutMs: 60000,
+        redirect: "error",
+      });
+    } catch (error) {
+      if ([404, 405, 415].includes(error?.status))
+        throw new Error(
+          "현재 서버에서 사진 첨부 등록을 사용할 수 없습니다. 작성 내용은 유지됩니다."
+        );
+      if (error?.status >= 400 && error.status < 500 && error.status !== 408) throw error;
+      throw Object.assign(new Error(UNCERTAIN_CREATE_MESSAGE), { code: "INVALID_CREATE_RESPONSE" });
+    }
+  } finally {
+    post.close?.();
+  }
+  const valid =
+    result &&
+    result.id != null &&
+    /^[1-9]\d*$/.test(String(result.id)) &&
+    Array.isArray(result.imageUrls) &&
+    result.imageUrls.length === photos.length &&
+    new Set(result.imageUrls).size === photos.length &&
+    result.imageUrls.every(path => isPostPhoto(path, String(result.id)));
+  if (!valid)
+    throw Object.assign(new Error("등록 응답을 확인하지 못했습니다."), {
+      code: "INVALID_CREATE_RESPONSE",
+    });
+  return result;
+}
+
+export const UNCERTAIN_CREATE_MESSAGE =
+  "등록 결과를 확인하지 못했습니다. 이미 등록됐을 수 있으니 게시글 목록을 먼저 확인해주세요.";
+
+export function isUncertainCreate(error) {
+  const status = error?.status;
+  return (
+    ["INVALID_CREATE_RESPONSE", "SESSION_CHANGED", "REQUEST_TIMEOUT", "NETWORK_ERROR"].includes(
+      error?.code
+    ) ||
+    error?.name === "AbortError" ||
+    status === 0 ||
+    status === 408 ||
+    status >= 500 ||
+    (status >= 200 && status < 300)
+  );
+}
+
 export function updatePost(postId, title, content, token) {
   validatePost(title, content);
   return requestCommunity(`/community/posts/${id(postId)}`, token, {

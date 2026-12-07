@@ -20,6 +20,9 @@ import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import { ROUTES } from "../../routes/routes";
 import {
   createPost,
+  createPostWithPhotos,
+  isUncertainCreate,
+  UNCERTAIN_CREATE_MESSAGE,
   deletePost,
   getPost,
   listPosts,
@@ -63,6 +66,9 @@ function CommunityContent({ profile }) {
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [photos, setPhotos] = useState([]);
+  const [uncertain, setUncertain] = useState(false);
+  const uncertainCreate = useRef(false);
   const [readKind, setReadKind] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -160,10 +166,17 @@ function CommunityContent({ profile }) {
       showScreen("detail", editingId);
       return;
     }
+    setPhotos([]);
+    if (uncertainCreate.current) {
+      uncertainCreate.current = false;
+      setUncertain(false);
+      setSearchQuery(null);
+      void load();
+    }
     showScreen("feed");
     setCommunityMode("feed");
     if (postId) router.setParams({ postId: undefined });
-  }, [cancelRead, editingId, postId, router, screen, showScreen]);
+  }, [cancelRead, editingId, load, postId, router, screen, showScreen]);
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -222,7 +235,12 @@ function CommunityContent({ profile }) {
       if (current()) {
         mutation.current = null;
         setBusy(false);
-        setError(error.message);
+        const unknown = write.creating && isUncertainCreate(error);
+        if (unknown) {
+          uncertainCreate.current = true;
+          setUncertain(true);
+        }
+        setError(unknown ? UNCERTAIN_CREATE_MESSAGE : error.message);
       }
       return;
     }
@@ -262,11 +280,11 @@ function CommunityContent({ profile }) {
     }, [cancelRead, load, observeWrite, openPost, postId, profile?.id, showScreen])
   );
 
-  function submitWrite(send, onSuccess) {
+  function submitWrite(send, onSuccess, creating = false) {
     if (!focus.current || mutation.current) return;
     setBusy(true);
     setError("");
-    const write = { result: Promise.resolve().then(send), view: view.current, onSuccess };
+    const write = { result: Promise.resolve().then(send), view: view.current, onSuccess, creating };
     mutation.current = write;
     return observeWrite(write, focus.current);
   }
@@ -275,23 +293,33 @@ function CommunityContent({ profile }) {
   const selectedCategory = categoriesById.get(categoryId) ?? categories[0];
 
   async function publish() {
-    if (mutation.current || !title.trim() || !body.trim()) return;
+    if (mutation.current || uncertainCreate.current || !title.trim() || !body.trim()) return;
     if (editingId && !canManageSelected) {
       setError("작성자만 게시글을 수정할 수 있습니다.");
       return;
     }
     return submitWrite(
-      () =>
-        editingId
-          ? updatePost(editingId, title.trim(), body.trim(), token)
-          : createPost(title.trim(), body.trim(), token, selectedCategory.id),
+      () => {
+        if (editingId) return updatePost(editingId, title.trim(), body.trim(), token);
+        if (photos.length)
+          return createPostWithPhotos(
+            title.trim(),
+            body.trim(),
+            token,
+            selectedCategory.id,
+            photos
+          );
+        return createPost(title.trim(), body.trim(), token, selectedCategory.id);
+      },
       () => {
         if (!editingId) setSearchQuery(null);
         setEditingId(null);
         setTitle("");
         setBody("");
+        setPhotos([]);
         finishWrite(editingId ? "게시글을 수정했습니다." : "게시글을 등록했습니다.");
-      }
+      },
+      !editingId
     );
   }
   function finishWrite(message) {
@@ -363,11 +391,11 @@ function CommunityContent({ profile }) {
           </Text>
           {screen === "compose" ? (
             <Action
-              label="게시글 저장"
-              disabled={busy || !title.trim() || !body.trim()}
-              onPress={publish}
+              label={uncertain ? "게시글 목록에서 확인" : "게시글 저장"}
+              disabled={busy || (!uncertain && (!title.trim() || !body.trim()))}
+              onPress={uncertain ? back : publish}
             >
-              <Text style={styles.link}>{busy ? "저장 중" : "저장"}</Text>
+              <Text style={styles.link}>{uncertain ? "목록 확인" : busy ? "저장 중" : "저장"}</Text>
             </Action>
           ) : (
             <View style={{ width: 44 }} />
@@ -412,6 +440,9 @@ function CommunityContent({ profile }) {
             setCategoryId(null);
             setTitle("");
             setBody("");
+            setPhotos([]);
+            uncertainCreate.current = false;
+            setUncertain(false);
             setError("");
             setNotice("");
             showScreen("compose");
@@ -427,7 +458,8 @@ function CommunityContent({ profile }) {
           categoryId={selectedCategory.id}
           onCategoryChange={setCategoryId}
           editing={!!editingId}
-          disabled={busy}
+          onPhotosChange={setPhotos}
+          disabled={busy || uncertain}
         />
       ) : (
         selected && (
