@@ -173,13 +173,23 @@ export default function NotificationInboxScreen() {
         return;
       }
       if (!entry.readAt) {
-        await markNotificationRead(entry, undefined, signal);
-        if (signal.aborted) return;
-        setEntries(current =>
-          current.map(item =>
-            entryKey(item) === key ? { ...item, readAt: new Date().toISOString() } : item
+        try {
+          await markNotificationRead(entry, undefined, signal);
+          if (signal.aborted) return;
+          setEntries(current =>
+            current.map(item =>
+              entryKey(item) === key ? { ...item, readAt: new Date().toISOString() } : item
+            )
+          );
+        } catch (failure) {
+          if (
+            signal.aborted ||
+            [401, 403].includes(failure.status) ||
+            failure.code === "SESSION_CHANGED"
           )
-        );
+            throw failure;
+          setError("읽음 상태를 저장하지 못했습니다.");
+        }
       }
       if (isInvite) {
         const detail = await getChatInvitation(entry.id, undefined, signal);

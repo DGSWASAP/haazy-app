@@ -186,6 +186,48 @@ test.each(["close button", "system back action"])(
   }
 );
 
+test.each([
+  ["an unavailable read endpoint", { status: 503 }, true],
+  ["an expired login", { status: 401 }, false],
+  ["a denied account", { status: 403 }, false],
+  ["an account change", { code: "SESSION_CHANGED" }, false],
+])("opening notifications after %s", async (_, failure, canOpen) => {
+  const invites = [
+    notify("11", { type: "CHAT_INVITATION", title: "스터디", targetId: "100" }),
+    notify("13", { source: "NOTICE", type: "NOTICE", title: "공지 제목", targetId: "91" }),
+  ];
+  const markNotificationRead = jest
+    .fn()
+    .mockRejectedValue(Object.assign(new Error("읽음 실패"), failure));
+  const getChatInvitation = jest.fn().mockResolvedValue({ roomName: "스터디", members: [] });
+  const target = { pathname: "/features/mypage/notices", params: { noticeId: "91" } };
+  const h = await mount(
+    "NotificationInboxScreen",
+    {
+      listNotifications: async () => ({ content: invites, page: 0, hasNext: false }),
+      markNotificationRead,
+      notificationTarget: () => target,
+    },
+    { getChatInvitation }
+  );
+  try {
+    await act(async () => h.byLabel("스터디, 읽지 않음").props.onPress());
+    if (canOpen)
+      expect(getChatInvitation).toHaveBeenCalledWith("11", undefined, expect.any(AbortSignal));
+    else expect(getChatInvitation).not.toHaveBeenCalled();
+    await act(async () => h.tree.root.findByType("Modal").props.onRequestClose());
+
+    await act(async () => h.byLabel("공지 제목, 읽지 않음").props.onPress());
+    if (canOpen) expect(h.push).toHaveBeenCalledWith(target);
+    else expect(h.push).not.toHaveBeenCalled();
+    expect(h.byLabel("스터디, 읽지 않음")).toBeDefined();
+    expect(h.byLabel("공지 제목, 읽지 않음")).toBeDefined();
+    expect(markNotificationRead).toHaveBeenCalledTimes(2);
+  } finally {
+    await h.close();
+  }
+});
+
 test("red badge clears at the expiry and after the server reports all recent alerts read", async () => {
   let now = Date.parse("2026-12-05T00:00:00Z");
   class ClockDate extends Date {
