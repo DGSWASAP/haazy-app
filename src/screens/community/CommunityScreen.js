@@ -578,7 +578,6 @@ const menuStyles = StyleSheet.create({
     elevation: 4,
     marginHorizontal: 0,
     minWidth: 130,
-    borderRadius: 14,
     padding: 8,
     boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
   },

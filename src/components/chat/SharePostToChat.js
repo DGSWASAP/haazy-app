@@ -10,13 +10,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
-import { SEMANTIC } from "../../constants/theme/color";
+import { Colors, SEMANTIC } from "../../constants/theme/color";
 import useAccountScope from "../../hooks/useAccountScope";
 import { useIdentityRevision } from "../../providers/CurrentUserProvider";
 import { sharedPostMessage } from "../../routes/sharedPost";
 import { createChatMessage, fetchConversationPage } from "../../services/api/chat/chatApi";
 import { createRequestId } from "../../services/requestId";
 import { Action, Icon } from "../community/CommunityUI";
+import LiquidGlass from "../LiquidGlass";
 import { PrimaryButton } from "../PrimaryButton";
 
 export default function SharePostToChat(props) {
@@ -130,13 +131,15 @@ function RoomPicker({ post, palette = SEMANTIC, onClose, onShared }) {
 
   const primary = { color: palette.textPrimary };
   const secondary = { color: palette.textSecondary };
+  const dark = palette === Colors.dark;
 
   return (
     <Modal transparent animationType="fade" onRequestClose={close}>
       <SafeAreaView style={styles.backdrop}>
-        <View
+        <LiquidGlass
           accessibilityViewIsModal
-          style={[styles.dialog, { backgroundColor: palette.surfaceElevated }]}
+          colorScheme={dark ? "dark" : "light"}
+          style={styles.dialog}
         >
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={[styles.title, primary]}>
@@ -171,7 +174,7 @@ function RoomPicker({ post, palette = SEMANTIC, onClose, onShared }) {
                   }}
                   style={({ pressed }) => [
                     styles.room,
-                    (selected || pressed) && { backgroundColor: palette.surface },
+                    (selected || pressed) && (dark ? styles.darkHighlight : styles.highlight),
                   ]}
                 >
                   <View style={styles.roomCopy}>
@@ -233,7 +236,7 @@ function RoomPicker({ post, palette = SEMANTIC, onClose, onShared }) {
             loading={sending}
             disabled={!selectedIds.size}
           />
-        </View>
+        </LiquidGlass>
       </SafeAreaView>
     </Modal>
   );
@@ -245,7 +248,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
-    backgroundColor: SEMANTIC.overlay,
+    backgroundColor: "transparent",
   },
   dialog: {
     width: "100%",
@@ -253,7 +256,6 @@ const styles = StyleSheet.create({
     maxHeight: "90%",
     gap: 12,
     padding: 20,
-    borderRadius: 24,
   },
   heading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   title: { fontSize: 20, fontWeight: "700", flexShrink: 1 },
@@ -268,4 +270,6 @@ const styles = StyleSheet.create({
   },
   roomCopy: { flex: 1, minWidth: 0 },
   roomName: { fontSize: 16 },
+  highlight: { backgroundColor: "rgba(0, 0, 0, 0.07)" },
+  darkHighlight: { backgroundColor: "rgba(255, 255, 255, 0.14)" },
 });
