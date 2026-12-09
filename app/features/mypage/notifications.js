@@ -32,6 +32,7 @@ const GLOBAL_PREF_LABELS = [
   ["pushEnabled", "전체 푸시 알림"],
   ["chatEnabled", "채팅 알림"],
   ["errandEnabled", "심부름 알림"],
+  ["noticeEnabled", "공지사항 알림"],
 ];
 
 const DEVICE_PREF_LABELS = [

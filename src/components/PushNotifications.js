@@ -41,10 +41,15 @@ export default function PushNotifications() {
       onNavigate: target => router.push(target),
       onForegroundMessage(target, open) {
         const chat = target.pathname === ROUTES.CHAT_ROOM;
+        const invitation = target.pathname === ROUTES.NOTIFICATION_INBOX;
         if (chat && target.params.conversationId === currentRoom.current) return;
         Alert.alert(
           "haazy",
-          chat ? "새 채팅 메시지가 도착했어요." : "심부름 처리 상태가 변경됐어요.",
+          invitation
+            ? "새 채팅방 초대가 도착했어요."
+            : chat
+              ? "새 채팅 메시지가 도착했어요."
+              : "심부름 처리 상태가 변경됐어요.",
           [
             { text: "닫기", style: "cancel" },
             { text: "열기", onPress: open },

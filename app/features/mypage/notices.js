@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useRef, useState } from "react";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import OperationPagination from "../../../src/components/mypage/OperationPagination";
@@ -24,11 +24,20 @@ import {
 
 export default function Notices() {
   const { identityRevision, profile } = useCurrentUser();
-  return <NoticeBoard key={identityRevision} canManage={profile?.grade === "ADMIN"} />;
+  const { noticeId } = useLocalSearchParams();
+  const initialNotice =
+    typeof noticeId === "string" && /^[1-9]\d{0,18}$/.test(noticeId) ? noticeId : null;
+  return (
+    <NoticeBoard
+      key={`${identityRevision}:${initialNotice}`}
+      initialNotice={initialNotice}
+      canManage={profile?.grade === "ADMIN"}
+    />
+  );
 }
 
-function NoticeBoard({ canManage }) {
-  const [selected, setSelected] = useState(null),
+function NoticeBoard({ canManage, initialNotice }) {
+  const [selected, setSelected] = useState(initialNotice),
     [page, setPage] = useState(0);
   return (
     <NoticeContent

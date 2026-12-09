@@ -29,18 +29,22 @@ function validateBooleanFields(value, fields, errorMessage) {
   return value;
 }
 
-export const getNotificationPreferences = async (token, signal) =>
-  validateBooleanFields(
-    await request(`${member}/notification-settings`, token, { signal }),
-    PREFERENCE_FIELDS,
+function preferences(value) {
+  return validateBooleanFields(
+    value,
+    value?.noticeEnabled === undefined
+      ? PREFERENCE_FIELDS
+      : [...PREFERENCE_FIELDS, "noticeEnabled"],
     "서버 알림 설정을 확인하지 못했습니다. 다시 조회해주세요."
   );
+}
+
+export const getNotificationPreferences = async (token, signal) =>
+  preferences(await request(`${member}/notification-settings`, token, { signal }));
 
 export const updateNotificationPreferences = async (body, token, signal) =>
-  validateBooleanFields(
-    await request(`${member}/notification-settings`, token, { method: "PATCH", body, signal }),
-    PREFERENCE_FIELDS,
-    "서버 알림 설정을 확인하지 못했습니다. 다시 조회해주세요."
+  preferences(
+    await request(`${member}/notification-settings`, token, { method: "PATCH", body, signal })
   );
 
 export const listPushDevices = async (token, signal) => {

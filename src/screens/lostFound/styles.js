@@ -58,7 +58,6 @@ function createLostStyles(palette) {
     secondaryAction: {
       minHeight: 46,
       borderRadius: 16,
-      backgroundColor: palette.surface,
       alignItems: "center",
       justifyContent: "center",
       padding: 12,
