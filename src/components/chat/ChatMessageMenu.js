@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRef, useState } from "react";
+import { requireOptionalNativeModule } from "expo-modules-core";
+import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Platform,
@@ -14,12 +15,22 @@ import { SEMANTIC } from "../../constants/theme/color";
 const EDGE = 12;
 const GAP = 6;
 
-export default function ChatMessageMenu({ anchor, alignRight, text, onReport, onDelete, onClose }) {
+export default function ChatMessageMenu({
+  anchor,
+  alignRight,
+  text,
+  onReport,
+  onDelete,
+  onSave,
+  onClose,
+}) {
   const [height, setHeight] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
+  const saveRequest = useRef(null);
+  useEffect(() => () => saveRequest.current?.abort(), []);
   const width = Math.min(220, anchor.frameWidth - EDGE * 2);
   const maxHeight = anchor.frameHeight - EDGE * 2;
   const maxTop = anchor.frameHeight - EDGE - height;
@@ -38,7 +49,10 @@ export default function ChatMessageMenu({ anchor, alignRight, text, onReport, on
     try {
       if (Platform.OS === "web") await navigator.clipboard.writeText(text);
       else {
-        // Older development builds may not include the Clipboard native module.
+        if (!requireOptionalNativeModule("ExpoClipboard")) {
+          setError("현재 앱 버전에서는 복사를 사용할 수 없습니다. 앱을 업데이트해주세요.");
+          return;
+        }
         const { setStringAsync } = require("expo-clipboard");
         if (!(await setStringAsync(text))) throw new Error("Clipboard write failed");
       }
@@ -46,6 +60,28 @@ export default function ChatMessageMenu({ anchor, alignRight, text, onReport, on
       onClose();
     } catch {
       setError("메시지를 복사하지 못했습니다. 다시 시도해주세요.");
+    }
+  };
+
+  const save = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    const controller = new AbortController();
+    saveRequest.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      await onSave(controller.signal);
+      if (!controller.signal.aborted) {
+        AccessibilityInfo?.announceForAccessibility?.("사진을 저장했습니다.");
+        onClose();
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error.message || "사진을 저장하지 못했습니다.");
+    } finally {
+      saveRequest.current = null;
+      pending.current = false;
+      if (!controller.signal.aborted) setBusy(false);
     }
   };
 
@@ -108,14 +144,28 @@ export default function ChatMessageMenu({ anchor, alignRight, text, onReport, on
           ) : (
             <>
               {text ? <MenuItem title="복사" icon="copy-outline" onPress={copy} /> : null}
+              {onSave ? (
+                <MenuItem
+                  title={busy ? "사진 저장 중…" : "사진 저장하기"}
+                  icon="download-outline"
+                  disabled={busy}
+                  onPress={save}
+                />
+              ) : null}
               {onReport ? (
-                <MenuItem title="메시지 신고" icon="flag-outline" onPress={onReport} />
+                <MenuItem
+                  title="메시지 신고"
+                  icon="flag-outline"
+                  disabled={busy}
+                  onPress={onReport}
+                />
               ) : null}
               {onDelete ? (
                 <MenuItem
                   title="사진 삭제"
                   icon="trash-outline"
                   danger
+                  disabled={busy}
                   onPress={() => setConfirmDelete(true)}
                 />
               ) : null}

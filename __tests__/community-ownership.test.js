@@ -129,6 +129,7 @@ async function feed(authorId, check, options = {}) {
     "expo-linking": {
       createURL: (path, { queryParams }) => `haazyrn://${path}?postId=${queryParams.postId}`,
     },
+    "./chat/SharePostToChat": { __esModule: true, default: "SharePostToChat" },
     "expo-router": {
       useRouter: () => router,
       useNavigation: () => navigation,
@@ -1157,9 +1158,16 @@ test("detail_shares_the_current_post_and_restores_tabs_on_home", () =>
     async (root, { share, navigation, router }) => {
       expect(navigation.setOptions).toHaveBeenLastCalledWith({ tabBarStyle: { display: "none" } });
       await act(async () => root.findByProps({ label: "게시글 공유" }).props.onPress());
+      await act(async () => root.findByProps({ label: "외부로 공유" }).props.onPress());
       expect(share).toHaveBeenCalledWith(
         expect.objectContaining({ url: expect.stringContaining("postId=10") })
       );
+      await act(async () => root.findByProps({ label: "게시글 공유" }).props.onPress());
+      await act(async () => root.findByProps({ label: "채팅으로 공유" }).props.onPress());
+      expect(root.findByType("SharePostToChat").props.post).toMatchObject({
+        path: "/features/(tabs)/home/Home",
+        params: { postId: "10" },
+      });
       await act(async () => root.findByProps({ label: "커뮤니티 홈" }).props.onPress());
       expect(root.findAllByType("PostDetail")).toHaveLength(0);
       expect(root.findByType("HomeFeed").props.community).toBe("feed");

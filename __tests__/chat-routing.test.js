@@ -52,6 +52,9 @@ test("the chat tab opens the selected conversation in a separate room", async ()
   const load = createLoader({
     "../src/components/SessionGate": { default: ({ children }) => children, __esModule: true },
     "expo-router": { useRouter: () => ({ push }) },
+    "../../../src/providers/CurrentUserProvider": {
+      useCurrentUser: () => ({ identityRevision: 1 }),
+    },
     "../../../src/screens/chat/ConversationListScreen": {
       default: "ConversationListScreen",
       __esModule: true,

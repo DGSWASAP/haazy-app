@@ -22,6 +22,7 @@ import { ROUTES } from "../../routes/routes";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ConversationRow from "../../components/chat/ConversationRow";
 import ChatManagementForm from "./ChatManagementForm";
+import NotificationInboxButton from "./NotificationInboxButton";
 
 export default function ConversationListScreen({ onSelectConversation }) {
   const router = useRouter();
@@ -171,14 +172,6 @@ export default function ConversationListScreen({ onSelectConversation }) {
           <View style={styles.toolbar}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="알림 설정"
-              onPress={() => router.push(ROUTES.NOTIFICATIONS)}
-              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-            >
-              <Ionicons name="notifications" size={24} color="#484848" />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
               accessibilityLabel="설정"
               disabled={isCreatingRoom}
               accessibilityHint="채팅방별 설정 버튼을 표시하거나 숨깁니다"
@@ -195,6 +188,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
             >
               <Ionicons name="settings-sharp" size={23} color="#484848" />
             </Pressable>
+            <NotificationInboxButton />
           </View>
           <View style={styles.searchBox}>
             <Ionicons name="search-outline" size={24} color="#606060" />

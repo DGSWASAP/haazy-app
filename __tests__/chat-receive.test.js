@@ -120,9 +120,16 @@ async function mount(
     appListeners = new Set();
   const sockets = [];
   const router = { push: jest.fn(), back: jest.fn() };
+  const timing = jest.fn(() => ({ start: jest.fn() }));
   const load = createLoader(
     {
       "react-native": {
+        AccessibilityInfo: {
+          isReduceMotionEnabled: async () => false,
+          addEventListener: () => ({ remove() {} }),
+        },
+        Animated: { View: "AnimatedView", Value: class {}, timing },
+        Easing: { in: () => "ease-in", out: () => "ease-out", quad: "quad" },
         ...Object.fromEntries(
           [
             "View",
@@ -178,6 +185,7 @@ async function mount(
         getChatPhoto: api.getChatPhoto,
       },
       "../../components/chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
+      "../../components/chat/SharedPostCard": { default: "SharedPostCard", __esModule: true },
       "../../providers/CurrentUserProvider": {
         useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
       },
@@ -401,15 +409,13 @@ test("chat_list_search_and_show_all_keep_server_data_and_open_selected_room", as
   }
 });
 
-test("chat_header_opens_notification_settings_and_toggles_room_settings", async () => {
+test("chat_header_opens_notification_inbox_and_toggles_room_settings", async () => {
   const h = await mount("src/screens/chat/ConversationListScreen.js", {
     fetchConversations: async () => [room(15), room(16)],
   });
   try {
-    await act(async () =>
-      h.tree.root.findByProps({ accessibilityLabel: "알림 설정" }).props.onPress()
-    );
-    expect(h.router.push).toHaveBeenCalledWith("/features/mypage/notifications");
+    await act(async () => h.tree.root.findByProps({ accessibilityLabel: "알림" }).props.onPress());
+    expect(h.router.push).toHaveBeenCalledWith("/features/mypage/notification-inbox");
     h.router.push.mockClear();
     expect(h.tree.root.findAllByProps({ accessibilityLabel: "채팅방 15 설정" })).toHaveLength(0);
     await act(async () => h.tree.root.findByProps({ accessibilityLabel: "설정" }).props.onPress());
@@ -565,6 +571,13 @@ test("missing_send_callback_disables_composer_instead_of_creating_local_success"
     );
     expect(h.router.push).toHaveBeenCalledWith({
       pathname: "/info",
+      params: { conversationId: "15" },
+    });
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "채팅방, 참여자 보기" }).props.onPress()
+    );
+    expect(h.router.push).toHaveBeenLastCalledWith({
+      pathname: "/chat-members",
       params: { conversationId: "15" },
     });
   } finally {
