@@ -137,7 +137,7 @@ async function mount(
         })(),
       },
       "../../services/api/errand/errandApi": {
-        listErrands: async () => ({ content: [], totalPages: 0 }),
+        listErrands: api.listErrands ?? (async () => ({ content: [], totalPages: 0 })),
         getErrandPhotos: () => [],
       },
       "@expo/vector-icons/Ionicons": { default: "Ionicons", __esModule: true },
@@ -273,6 +273,40 @@ const createCases = [
   ["FOUND", "android", false],
   ["LOST", "web", false],
 ];
+test("uncertain lost-item creation preserves draft and blocks another registration", async () => {
+  const createLostItem = jest.fn(async () => {
+    throw Object.assign(new Error("네트워크 오류"), { code: "NETWORK_ERROR", status: 0 });
+  });
+  const h = await mount(
+    "app/features/(tabs)/lost-found/write.js",
+    { createLostItem },
+    {},
+    "light",
+    jest.fn(),
+    { pickerAvailable: false, picker: { __esModule: true, default: "NativeDateTimePicker" } }
+  );
+  try {
+    await act(async () => {
+      button(h, "지갑").props.onPress();
+      field(h, "제목").props.onChangeText("지갑");
+      field(h, "설명").props.onChangeText("검은 지갑");
+      field(h, "장소").props.onChangeText("본관");
+      field(h, "날짜").props.onChangeText("2026-11-07");
+    });
+    const submit = button(h, "게시글 저장").props.onPress;
+    await act(async () => submit());
+    expect(button(h, "게시글 저장").props.disabled).toBe(true);
+    expect(field(h, "제목").props.value).toBe("지갑");
+    expect(field(h, "제목").props.editable).toBe(false);
+    await act(async () => submit());
+    expect(createLostItem).toHaveBeenCalledTimes(1);
+    await act(async () => button(h, "목록에서 등록 결과 확인").props.onPress());
+    expect(h.router.replace).toHaveBeenCalledWith("/features/(tabs)/lost-found");
+  } finally {
+    await h.dispose();
+  }
+});
+
 test.each(["LOST", "FOUND"])(
   "%s creation uploads every selected photo and resumes after failure",
   async type => {
@@ -1083,3 +1117,65 @@ test.each([
     }
   }
 );
+
+test("all board buffers older lost posts until newer errand pages are displayed", async () => {
+  const errands = Array.from({ length: 40 }, (_, i) => ({
+    id: String(1000 + i),
+    title: `심부름 ${i}`,
+    price: 1,
+    createdAt: new Date(Date.UTC(2026, 11, 7) - i * 60000).toISOString(),
+  }));
+  let failAppend = true;
+  const listErrands = jest.fn(async ({ page }) => {
+    if (page === 1 && failAppend) {
+      failAppend = false;
+      throw new Error("다음 페이지 통신 실패");
+    }
+    return {
+      content: errands.slice(page * 20, page * 20 + 20),
+      number: page,
+      totalPages: 2,
+    };
+  });
+  const recentLost = lostItem(200, { createdAt: errands[10].createdAt });
+  const oldLost = Array.from({ length: 100 }, (_, i) => lostItem(i + 1));
+  const h = await mount("src/screens/lostFound/LostFoundScreen.js", {
+    listErrands,
+    listLostItems: async () => [recentLost, ...oldLost],
+  });
+  try {
+    const list = () => h.tree.root.findByType("FlatList");
+    expect(list().props.data).toHaveLength(21);
+    expect(ids(h)).toContain("200");
+    expect(ids(h)).not.toContain("1");
+    const before = ids(h);
+    await act(async () => list().props.onEndReached());
+    expect(ids(h)).toEqual(before);
+    await act(async () => list().props.ListFooterComponent.props.onPress());
+    expect(ids(h).slice(0, before.length)).toEqual(before);
+    expect(list().props.data).toHaveLength(141);
+    expect(ids(h).slice(21, 41)).toEqual(errands.slice(20).map(item => item.id));
+    expect(ids(h).slice(41)).toEqual(oldLost.map(item => item.id));
+    expect(listErrands).toHaveBeenCalledTimes(3);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("all board orders page boundaries at server microsecond precision", async () => {
+  const errands = [
+    { id: "501", title: "첫 심부름", price: 1, createdAt: "2026-12-07T09:00:00.123800+09:00" },
+    { id: "502", title: "다음 심부름", price: 2, createdAt: "2026-12-07T00:00:00.123500Z" },
+  ];
+  const h = await mount("src/screens/lostFound/LostFoundScreen.js", {
+    listErrands: async ({ page }) => ({ content: [errands[page]], number: page, totalPages: 2 }),
+    listLostItems: async () => [lostItem(701, { createdAt: "2026-12-07T00:00:00.123400Z" })],
+  });
+  try {
+    expect(ids(h)).toEqual(["501"]);
+    await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
+    expect(ids(h)).toEqual(["501", "502", "701"]);
+  } finally {
+    await h.dispose();
+  }
+});

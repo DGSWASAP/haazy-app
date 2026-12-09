@@ -14,7 +14,7 @@ import DateTimeField from "../../components/DateTimeField";
 import PostLocationField from "../../components/PostLocationField";
 import { PostFormField, postForm, showPostCreatedAlert } from "../../components/PostForm";
 import PhotoPostDraft from "../../components/PhotoPostDraft";
-import usePostPhotos from "../../hooks/usePostPhotos";
+import usePostPhotos, { POST_CREATION_UNCERTAIN_MESSAGE } from "../../hooks/usePostPhotos";
 import SubPageHeader from "../../components/mypage/SubPageHeader";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { LOST_TYPES } from "../../constants/lostFound";
@@ -60,7 +60,7 @@ function LostItemForm({ id, profile }) {
   const [draftRevision, setDraftRevision] = useState(0);
   const [locating, setLocating] = useState(false);
   const viewKey = `${profile.id}:${id ?? "new"}`;
-  const { created, selectPhotos, saveWithPhotos, resetPhotos } = usePostPhotos();
+  const { created, uncertain, selectPhotos, saveWithPhotos, resetPhotos } = usePostPhotos();
   const initialized = useRef(null),
     currentView = useRef(null);
   const pending = useRef(null),
@@ -137,7 +137,7 @@ function LostItemForm({ id, profile }) {
 
   const change = (key, value) => setDraft(previous => ({ ...previous, [key]: value }));
   const save = async () => {
-    if (submitting.current || loading || locked || locating) return;
+    if (submitting.current || uncertain || loading || locked || locating) return;
     if (!categories.some(category => category.id === draft.categoryId)) {
       setError("분류를 선택해주세요.");
       return;
@@ -161,7 +161,9 @@ function LostItemForm({ id, profile }) {
           ? await updateLostItem(id, payload, token.current)
           : await createLostItem(payload, token.current);
         if (saved.authorId !== profile.id)
-          throw new Error("저장 결과의 작성자 정보를 확인하지 못했습니다.");
+          throw Object.assign(new Error("저장 결과의 작성자 정보를 확인하지 못했습니다."), {
+            code: "INVALID_CREATE_RESPONSE",
+          });
         return saved.id;
       };
       if (id) await saveItem();
@@ -197,8 +199,8 @@ function LostItemForm({ id, profile }) {
       }
     }
   };
-  const disabled = loading || saving || locked || created;
-  const saveDisabled = loading || saving || locked || locating || !categories.length;
+  const disabled = loading || saving || locked || created || uncertain;
+  const saveDisabled = uncertain || loading || saving || locked || locating || !categories.length;
   const inputStyle = [
     postForm.input,
     { color: palette.textPrimary, backgroundColor: palette.surfaceElevated },
@@ -345,10 +347,23 @@ function LostItemForm({ id, profile }) {
             style={inputStyle}
           />
         </PostFormField>
-        {error && !locked ? (
+        {error && !locked && !uncertain ? (
           <Text accessibilityRole="alert" style={styles.error}>
             {error}
           </Text>
+        ) : null}
+        {uncertain ? (
+          <View>
+            <Text accessibilityRole="alert">{POST_CREATION_UNCERTAIN_MESSAGE}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="목록에서 등록 결과 확인"
+              style={{ minHeight: 44, justifyContent: "center" }}
+              onPress={() => router.replace(ROUTES.LOST_FOUND)}
+            >
+              <Text>목록에서 등록 결과 확인</Text>
+            </Pressable>
+          </View>
         ) : null}
         <Pressable
           accessibilityRole="button"

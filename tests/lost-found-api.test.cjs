@@ -384,3 +384,13 @@ test("lost listing stops requesting later pages after cancellation", async () =>
   );
   assert.equal(calls, 1);
 });
+
+test("malformed successful lost-item creation receipts are marked uncertain", async () => {
+  const h = harness();
+  h.reply({});
+  await assert.rejects(
+    h.api.createLostItem(payload, "token"),
+    error => error.code === "INVALID_CREATE_RESPONSE"
+  );
+  assert.equal(h.calls.length, 1);
+});
