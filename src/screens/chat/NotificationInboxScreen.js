@@ -130,6 +130,11 @@ export default function NotificationInboxScreen() {
     setPreview(null);
   }
 
+  function openConversation(conversationId) {
+    closePreview();
+    router.push({ pathname: ROUTES.CHAT_ROOM, params: { conversationId } });
+  }
+
   async function activate(entry, decision) {
     const scopeSignal = scope.current?.signal;
     if (
@@ -148,7 +153,7 @@ export default function NotificationInboxScreen() {
     setWorking(key);
     setError("");
     if (request.isPreview) setPreview({ roomName: titleOf(entry), loading: true });
-    let reload = false;
+    let conflictMessage = "";
     try {
       if (decision) {
         const receipt = await decideChatInvitation(entry.id, decision, undefined, signal);
@@ -166,10 +171,7 @@ export default function NotificationInboxScreen() {
               : item
           )
         );
-        if (decision === "ACCEPTED") {
-          setPreview(null);
-          router.push({ pathname: ROUTES.CHAT_ROOM, params: { conversationId: receipt.roomId } });
-        }
+        if (decision === "ACCEPTED") openConversation(receipt.roomId);
         return;
       }
       if (!entry.readAt) {
@@ -193,7 +195,12 @@ export default function NotificationInboxScreen() {
       }
       if (isInvite) {
         const detail = await getChatInvitation(entry.id, undefined, signal);
-        if (!signal.aborted) setPreview(detail);
+        if (!signal.aborted) {
+          setPreview({
+            ...detail,
+            conversationId: entry.invitationStatus === "ACCEPTED" ? entry.targetId : null,
+          });
+        }
       } else {
         const target = notificationTarget(entry);
         if (target) router.push(target);
@@ -202,15 +209,15 @@ export default function NotificationInboxScreen() {
       if (signal.aborted) return;
       const message = failure.message || "알림을 처리하지 못했습니다.";
       if (request.isPreview) setPreview({ roomName: titleOf(entry), error: message });
+      else if (decision && failure.status === 409) conflictMessage = message;
       else setError(message);
-      if (decision && failure.status === 409) reload = true;
     } finally {
       if (action.current === request) {
         action.current = null;
         setWorking(null);
-        if (reload) {
+        if (conflictMessage) {
           await load();
-          if (!scopeSignal.aborted) setError("초대 상태가 변경됐습니다. 최신 알림을 확인해주세요.");
+          if (!scopeSignal.aborted) setError(conflictMessage);
         }
       }
     }
@@ -347,6 +354,16 @@ export default function NotificationInboxScreen() {
                   </View>
                 ))}
               </ScrollView>
+              {preview.conversationId ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="채팅방 열기"
+                  style={styles.more}
+                  onPress={() => openConversation(preview.conversationId)}
+                >
+                  <Text style={styles.title}>채팅방 열기</Text>
+                </Pressable>
+              ) : null}
               <Pressable accessibilityRole="button" style={styles.more} onPress={closePreview}>
                 <Text style={styles.title}>닫기</Text>
               </Pressable>

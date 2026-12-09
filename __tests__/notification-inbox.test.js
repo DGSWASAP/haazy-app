@@ -186,6 +186,62 @@ test.each(["close button", "system back action"])(
   }
 );
 
+test("a previously accepted invite can reopen its room after the server confirms access", async () => {
+  const entry = notify("11", {
+    type: "CHAT_INVITATION",
+    title: "스터디",
+    targetId: "100",
+    invitationStatus: "ACCEPTED",
+    readAt: "2026-12-05T01:00:00Z",
+  });
+  const getChatInvitation = jest.fn().mockResolvedValue({ roomName: "스터디", members: [] });
+  const h = await mount(
+    "NotificationInboxScreen",
+    { listNotifications: async () => ({ content: [entry], page: 0, hasNext: false }) },
+    { getChatInvitation }
+  );
+  try {
+    await act(async () => h.byLabel("스터디").props.onPress());
+    expect(getChatInvitation).toHaveBeenCalledWith("11", undefined, expect.any(AbortSignal));
+    await act(async () => h.byLabel("채팅방 열기").props.onPress());
+    expect(h.push).toHaveBeenCalledWith({ pathname: "/chat", params: { conversationId: "100" } });
+    expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a rejected decision refreshes the inbox and preserves the server's explanation", async () => {
+  const entry = notify("11", {
+    type: "CHAT_INVITATION",
+    title: "스터디",
+    targetId: "100",
+    invitationStatus: "PENDING",
+  });
+  const message = "이미 처리된 초대이거나 채팅방에 참여할 수 없습니다.";
+  const listNotifications = jest
+    .fn()
+    .mockResolvedValue({ content: [entry], page: 0, hasNext: false });
+  const h = await mount(
+    "NotificationInboxScreen",
+    { listNotifications },
+    {
+      decideChatInvitation: async () => {
+        throw Object.assign(new Error(message), { status: 409 });
+      },
+    }
+  );
+  try {
+    await act(async () => h.byLabel("초대 수락").props.onPress());
+    expect(listNotifications).toHaveBeenCalledTimes(2);
+    expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(message);
+    expect(h.byLabel("초대 수락")).toBeDefined();
+    expect(h.push).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+});
+
 test.each([
   ["an unavailable read endpoint", { status: 503 }, true],
   ["an expired login", { status: 401 }, false],

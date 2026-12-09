@@ -103,6 +103,10 @@ async function mount({ file = "ChatManagementForm", api = {}, props = {}, formMo
     async input(label, value) {
       await act(async () => byLabel(label).props.onChangeText(value));
     },
+    async updateProps(updates) {
+      props = { ...props, ...updates };
+      await act(async () => tree.update(React.createElement(Screen, props)));
+    },
     submit() {
       return byLabel(props.room ? "초대하기" : "채팅방 만들기").props.onPress?.();
     },
@@ -164,11 +168,14 @@ test("creation_requires_selecting_search_results_and_opens_only_server_confirmed
   }
 });
 
-test("failed_invitation_keeps_selection_and_success_sends_a_pending_invite", async () => {
+test.each([
+  ["FORBIDDEN", "이 채팅방에서 참여자를 초대할 수 없습니다."],
+  ["INTERACTION_BLOCKED", "현재 이 회원을 초대할 수 없습니다."],
+])("an invitation rejected with %s preserves the selection for retry", async (code, message) => {
   const updated = { id: "21", roomId: room.id, status: "PENDING" };
   const inviteChatParticipant = jest
     .fn()
-    .mockRejectedValueOnce(Object.assign(new Error("Forbidden"), { status: 403 }))
+    .mockRejectedValueOnce(Object.assign(new Error("Forbidden"), { status: 403, data: { code } }))
     .mockResolvedValueOnce(updated);
   const onSuccess = jest.fn();
   const h = await mount({ api: { inviteChatParticipant }, props: { room, onSuccess } });
@@ -179,9 +186,7 @@ test("failed_invitation_keeps_selection_and_success_sends_a_pending_invite", asy
     await act(async () => h.byLabel("친구 선택").props.onPress());
     await act(async () => h.submit());
     expect(h.byLabel("친구 선택 해제")).toBeDefined();
-    expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toContain(
-      "이 채팅방에서 참여자를 초대할 수 없습니다."
-    );
+    expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(message);
     await act(async () => h.submit());
     expect(inviteChatParticipant).toHaveBeenLastCalledWith(
       "15",
@@ -195,6 +200,30 @@ test("failed_invitation_keeps_selection_and_success_sends_a_pending_invite", asy
     await h.dispose();
   }
 });
+
+test.each(["pending", "joined"])(
+  "a selected member is no longer submitted if they become %s in the room",
+  async status => {
+    const inviteChatParticipant = jest.fn();
+    const h = await mount({ api: { inviteChatParticipant }, props: { room } });
+    const candidate = { id: "9", nickname: "친구" };
+    try {
+      await h.selectMember();
+      await h.updateProps(
+        status === "pending"
+          ? { pendingInvites: [candidate] }
+          : { room: { ...room, members: [candidate] } }
+      );
+      await act(async () => h.submit());
+      expect(inviteChatParticipant).not.toHaveBeenCalled();
+      expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toContain(
+        "이미 참여 중이거나 초대가 대기 중인 회원입니다."
+      );
+    } finally {
+      await h.dispose();
+    }
+  }
+);
 
 test.each(["blur", "dispose", "switchAccount"])(
   "late_creation_cannot_navigate_after_%s",
@@ -480,6 +509,7 @@ test("direct chat participants shows member profiles without report, block, or g
     },
   });
   try {
+    expect(info.tree.root.findAllByProps({ accessibilityLabel: "참여자 초대" })).toHaveLength(0);
     expect(info.tree.root.findAllByType("ChatManagementForm")).toHaveLength(0);
     expect(info.tree.root.findAllByType("MemberActions")).toHaveLength(0);
     expect(info.byLabel("친구 별명 프로필").props.disabled).toBe(false);
@@ -492,6 +522,44 @@ test("direct chat participants shows member profiles without report, block, or g
     expect(JSON.stringify(info.tree.toJSON())).not.toContain("owner@dgsw.hs.kr");
   } finally {
     await info.dispose();
+  }
+});
+
+test("an existing group member can send an invitation through the members screen", async () => {
+  const person = { id: "9", nickname: "친구" };
+  const inviteChatParticipant = jest
+    .fn()
+    .mockResolvedValue({ id: "21", roomId: "15", status: "PENDING" });
+  const getChatRoom = jest.fn().mockResolvedValue({
+    ...room,
+    kind: "GROUP",
+    canInvite: true,
+    members: [
+      { id: "1", nickname: "방 생성자" },
+      { id: "2", nickname: "일반 참여자" },
+    ],
+  });
+  const listPendingChatInvites = jest.fn().mockResolvedValueOnce([]).mockResolvedValue([person]);
+  const h = await mount({
+    file: "ConversationMembersScreen",
+    props: { conversationId: "15" },
+    api: { getChatRoom, listPendingChatInvites, inviteChatParticipant },
+  });
+  try {
+    await h.switchAccount();
+    await act(async () => h.byLabel("참여자 초대").props.onPress());
+    await h.selectMember();
+    await act(async () => h.byLabel("초대하기").props.onPress());
+    expect(inviteChatParticipant).toHaveBeenCalledWith(
+      "15",
+      person.id,
+      "other-token",
+      expect.any(AbortSignal)
+    );
+    expect(h.byLabel("친구 프로필, 초대 대기 중")).toBeDefined();
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "친구 프로필" })).toHaveLength(0);
+  } finally {
+    await h.dispose();
   }
 });
 

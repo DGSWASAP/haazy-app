@@ -33,6 +33,9 @@ export default function ChatManagementForm({
     owner = useRef(null),
     reviewRequired = useRef(requiresListReview),
     creationRequested = useRef(false);
+  const unavailableInviteIds = new Set(
+    [...(room?.members ?? []), ...(pendingInvites ?? [])].map(person => person.id)
+  );
 
   useForegroundEffect(
     useCallback(() => {
@@ -110,6 +113,10 @@ export default function ChatManagementForm({
       );
       return;
     }
+    if (room && unavailableInviteIds.has(participantIds[0])) {
+      setError("이미 참여 중이거나 초대가 대기 중인 회원입니다.");
+      return;
+    }
     const controller = new AbortController();
     pending.current = controller;
     setSubmitting(true);
@@ -166,7 +173,9 @@ export default function ChatManagementForm({
           uncertain
             ? `${failure.message || "생성 결과를 확인하지 못했습니다."} 방이 이미 생성되었을 수 있으니 방 목록을 먼저 확인해주세요.`
             : room && failure.status === 403
-              ? "이 채팅방에서 참여자를 초대할 수 없습니다."
+              ? failure.data?.code === "INTERACTION_BLOCKED"
+                ? "현재 이 회원을 초대할 수 없습니다."
+                : "이 채팅방에서 참여자를 초대할 수 없습니다."
               : failure.message || "요청을 처리하지 못했습니다. 다시 시도해주세요."
         );
       }
@@ -180,10 +189,7 @@ export default function ChatManagementForm({
   };
 
   const availableResults = results?.filter(
-    person =>
-      !selected.some(item => item.id === person.id) &&
-      !room?.members?.some(member => member.id === person.id) &&
-      !pendingInvites?.some(member => member.id === person.id)
+    person => !selected.some(item => item.id === person.id) && !unavailableInviteIds.has(person.id)
   );
   return (
     <View style={styles.form}>
