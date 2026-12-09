@@ -262,6 +262,34 @@ test("chat_management_rejects_blank_fields_and_cross_room_invitation_responses",
   );
 });
 
+test("name search, room creation, and invitation decisions use selected member IDs on the wire", async () => {
+  const h = harness();
+  h.replyRaw('[{"id":9007199254740993,"nickname":"바다","avatarId":"default"}]');
+  const [person] = await h.api.searchChatCandidates(" 바다 ");
+  assert.equal(person.id, "9007199254740993");
+  assert.equal(new URL(h.calls[0].url).pathname, "/api/chat/rooms/candidates");
+  assert.equal(new URL(h.calls[0].url).searchParams.get("name"), "바다");
+
+  h.reply({ ...room, canInvite: true });
+  assert.equal(
+    (await h.api.createChatRoomByIds({ name: "스터디", participantIds: [person.id] })).canInvite,
+    true
+  );
+  assert.equal(h.calls[1].options.body, '{"name":"스터디","participantIds":[9007199254740993]}');
+
+  h.reply({ id: 12, roomId: 15, status: "PENDING" });
+  await h.api.inviteChatParticipant(15, person.id);
+  assert.equal(new URL(h.calls[2].url).pathname, "/api/chat/rooms/15/invitations");
+  assert.equal(h.calls[2].options.body, '{"recipientId":9007199254740993}');
+
+  h.reply({ id: 12, roomId: 15, status: "ACCEPTED" });
+  const receipt = await h.api.decideChatInvitation(12, "ACCEPTED");
+  assert.equal(receipt.roomId, "15");
+  assert.equal(new URL(h.calls[3].url).pathname, "/api/chat/invitations/12/decision");
+  assert.equal(h.calls[3].options.method, "PUT");
+  assert.equal(h.calls[3].options.body, '{"status":"ACCEPTED"}');
+});
+
 test("chat_management_mutations_forward_abort_signals", async () => {
   const h = harness();
   h.reply(room);
@@ -280,4 +308,19 @@ test("chat_management_mutations_forward_abort_signals", async () => {
   );
   controller.abort();
   assert.ok(h.calls.every(call => call.options.signal.aborted));
+});
+
+test("pending invites and leaving the room use the member endpoints", async () => {
+  const h = harness();
+  const roomId = "9007199254740993";
+  h.reply([{ id: 21, nickname: "친구" }]);
+  assert.deepEqual(
+    (await h.api.listPendingChatInvites(roomId)).map(x => x.id),
+    ["21"]
+  );
+  assert.equal(new URL(h.calls[0].url).pathname, `/api/chat/rooms/${roomId}/invitations`);
+  h.reply(null, 204);
+  await h.api.leaveChatRoom(roomId);
+  assert.equal(new URL(h.calls[1].url).pathname, `/api/chat/rooms/${roomId}/participants/me`);
+  assert.equal(h.calls[1].options.method, "DELETE");
 });

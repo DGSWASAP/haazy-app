@@ -2,6 +2,7 @@ import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Platform, Text } from "react-native";
+import { IMAGES } from "../../constants/images";
 import { getCommunityPhoto } from "../../services/api/community/communityApi";
 import { photoDataUri } from "../../services/api/photoResponse";
 import { subscribeSession } from "../../services/session";
@@ -14,6 +15,7 @@ export default function CommunityPhoto({
   style,
   fitHeight = false,
   retry = false,
+  thumbnail = false,
 }) {
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -56,8 +58,10 @@ export default function CommunityPhoto({
     }, [attempt, path, postId])
   );
 
-  if (result?.path !== path || result.attempt !== attempt)
-    return <ActivityIndicator accessibilityLabel={`${label} 불러오는 중`} />;
+  const waiting = result?.path !== path || result.attempt !== attempt;
+  if (thumbnail && (waiting || result.failed))
+    return <Image source={IMAGES.LOGO} accessible={false} contentFit="contain" style={style} />;
+  if (waiting) return <ActivityIndicator accessibilityLabel={`${label} 불러오는 중`} />;
   if (result.failed) {
     const message = <Text accessibilityRole="alert">사진을 불러오지 못했습니다.</Text>;
     return retry ? (
@@ -74,8 +78,8 @@ export default function CommunityPhoto({
       source={{ uri: result.uri }}
       cachePolicy="none"
       accessibilityLabel={label}
-      accessible
-      contentFit="contain"
+      accessible={!thumbnail}
+      contentFit={thumbnail ? "cover" : "contain"}
       style={fitHeight ? [style, { aspectRatio: ratio }] : style}
       onLoad={({ source }) => {
         if (fitHeight && source.width > 0 && source.height > 0)

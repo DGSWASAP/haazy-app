@@ -8,14 +8,23 @@ async function mount(props = {}, platform = "web", metrics) {
     sequence = 0,
     messages = props.initialMessages || [];
   const router = { push: jest.fn(), back: jest.fn() };
+  const saveChatPhoto = jest.fn().mockResolvedValue(undefined);
   const writeText = jest.fn().mockResolvedValue(undefined);
   const setStringAsync = jest.fn().mockResolvedValue(true);
+  const requireOptionalNativeModule = jest.fn(() => ({}));
   const clear = jest.fn(() => {
     photo = null;
   });
+  const timing = jest.fn(() => ({ start: jest.fn() }));
   const load = createLoader(
     {
       "react-native": {
+        AccessibilityInfo: {
+          isReduceMotionEnabled: async () => false,
+          addEventListener: () => ({ remove() {} }),
+        },
+        Animated: { View: "AnimatedView", Value: class {}, timing },
+        Easing: { in: () => "ease-in", out: () => "ease-out", quad: "quad" },
         ...Object.fromEntries(
           [
             "View",
@@ -51,18 +60,57 @@ async function mount(props = {}, platform = "web", metrics) {
         useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
       },
       "expo-router": { useRouter: () => router, useFocusEffect: cb => React.useEffect(cb, [cb]) },
-      "expo-modules-core": { uuid: { v4: () => `request-${++sequence}` } },
+      "expo-modules-core": {
+        uuid: { v4: () => `request-${++sequence}` },
+        requireOptionalNativeModule,
+      },
       "expo-status-bar": { StatusBar: "StatusBar" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "expo-blur": {},
       "expo-clipboard": { setStringAsync },
       "expo-linear-gradient": {},
       "@react-native-masked-view/masked-view": {},
+      "../../services/api/chat/chatPhotoSave": { saveChatPhoto },
       "../../hooks/useChatPhoto": {
         default: () => ({ photo, clear, select: jest.fn(), picking: false, error: "" }),
         __esModule: true,
       },
       "../../components/chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
+      "../community/CommunityPhoto": { default: "CommunityPhoto", __esModule: true },
+      "../errand/ErrandPhoto": { ErrandPhoto: "ErrandPhoto" },
+      "../lostFound/LostPhoto": { default: "LostPhoto", __esModule: true },
+      "../errand/useAuthorProfile": {
+        useAuthorProfile: id => (id ? { nickname: "게시글 작성자" } : null),
+      },
+      "../../services/api/community/communityApi": {
+        getPost: async id => ({
+          id,
+          title: "커뮤니티 제목",
+          name: "에이셴",
+          imageUrls: ["/cover"],
+          likesCount: 10,
+        }),
+        listComments: async () => [{}, {}],
+      },
+      "../../services/api/errand/errandApi": {
+        getErrand: async id => ({
+          id,
+          title: "심부름 제목",
+          requesterId: 8,
+          price: 10000,
+          photos: [{ url: "/errand-cover" }],
+        }),
+        getErrandPhotos: post => post?.photos || [],
+      },
+      "../../services/api/lostFound/lostFoundApi": {
+        getLostItem: async id => ({
+          id,
+          title: "물건 제목",
+          authorId: 8,
+          type: id === "12" ? "FOUND" : "LOST",
+          photos: [{ id: "20" }],
+        }),
+      },
     },
     { navigator: { clipboard: { writeText } } }
   );
@@ -88,8 +136,11 @@ async function mount(props = {}, platform = "web", metrics) {
   return {
     tree,
     router,
+    saveChatPhoto,
+    timing,
     writeText,
     setStringAsync,
+    requireOptionalNativeModule,
     clear,
     async photo(value) {
       photo = value;
@@ -129,6 +180,65 @@ test("photos send alone, failed sends keep the asset and UUID, and the text stay
     await act(async () => press());
     expect(send.mock.calls[2][0]).toMatchObject({ text: "따로 보낼 글", attachment: null });
     expect(h.tree.root.findByType("TextInput").props.value).toBe("");
+  } finally {
+    await h.close();
+  }
+});
+
+test("shared cards display board-specific details, open the post, and leave other links as text", async () => {
+  const shared = [
+    ["/features/lost-found/detail", "/features/lost-found/detail", "id", "11"],
+    ["/features/lost-found/detail", "/features/lost-found/detail", "id", "12"],
+    ["/features/errand-detail", "/features/(tabs)/errand-detail", "id"],
+    ["/features/home/Home", "/features/(tabs)/home/Home", "postId"],
+  ];
+  const postId = "9007199254740993";
+  const messages = shared.map(([path, , param, id = postId], index) => ({
+    id: String(index + 1),
+    from: "other",
+    kind: "TEXT",
+    text: `게시글 제목\nhaazyrn://${path}?${param}=${id}`,
+  }));
+  const invalid = [
+    "게시글\nhttps://example.com/features/lost-found/detail?id=3",
+    "게시글\nhaazyrn:///features/lost-found/detail?id=3&extra=1",
+    "게시글\nhaazyrn:///chat?conversationId=3",
+  ];
+  messages.push(
+    ...invalid.map((text, index) => ({
+      id: String(index + shared.length + 1),
+      from: "other",
+      kind: "TEXT",
+      text,
+    }))
+  );
+  const h = await mount({ initialMessages: messages });
+  try {
+    const bubble = id => h.tree.root.findByProps({ testID: `message-${id}` });
+    shared.forEach(([, pathname, param, id = postId], index) => {
+      expect(bubble(index + 1).props.accessibilityHint).toBe("게시글 보기");
+      bubble(index + 1).props.onPress();
+      expect(h.router.push).toHaveBeenNthCalledWith(index + 1, {
+        pathname,
+        params: { [param]: id },
+      });
+    });
+    invalid.forEach((text, index) => {
+      const { onPress, accessibilityLabel } = bubble(index + shared.length + 1).props;
+      expect(onPress).toBeUndefined();
+      expect(accessibilityLabel).toContain(text);
+    });
+    const textIn = id =>
+      bubble(id)
+        .findAllByType("Text")
+        .map(node => node.props.children);
+    expect(textIn(1)).toEqual(expect.arrayContaining(["물건 제목", "게시글 작성자", "분실물"]));
+    expect(textIn(2)).toContain("습득물");
+    expect(textIn(3)).toEqual(expect.arrayContaining(["심부름 제목", "10,000P"]));
+    expect(textIn(4)).toEqual(expect.arrayContaining(["커뮤니티 제목", "에이셴", 10, 2]));
+    expect(bubble(1).findByType("LostPhoto").props.photo.id).toBe("20");
+    expect(bubble(3).findByType("ErrandPhoto").props.photo.url).toBe("/errand-cover");
+    expect(bubble(4).findByType("CommunityPhoto").props.path).toBe("/cover");
   } finally {
     await h.close();
   }
@@ -176,6 +286,25 @@ test("long press opens the anchored icon menu; copy and report target the select
     expect(action("복사")).toBeDefined();
     await act(async () => action("메시지 메뉴 닫기").props.onPress());
     expect(menu()).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a build without ExpoClipboard explains that an update is needed without attempting a copy", async () => {
+  const h = await mount(
+    { initialMessages: [{ id: "41", from: "user", text: "채팅 메시지", kind: "TEXT" }] },
+    "android"
+  );
+  try {
+    h.requireOptionalNativeModule.mockReturnValue(null);
+    await act(async () => h.tree.root.findByProps({ testID: "message-41" }).props.onLongPress());
+    await act(async () => h.tree.root.findByProps({ accessibilityLabel: "복사" }).props.onPress());
+    expect(h.requireOptionalNativeModule).toHaveBeenCalledWith("ExpoClipboard");
+    expect(h.setStringAsync).not.toHaveBeenCalled();
+    expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toContain(
+      "앱을 업데이트해주세요."
+    );
   } finally {
     await h.close();
   }
@@ -240,6 +369,28 @@ test("the photo dropdown requires confirmation and server success to delete a li
   }
 });
 
+test("holding a message keeps its smaller scale until release and a photo tap opens the viewer", async () => {
+  const h = await mount({
+    initialMessages: [{ id: "42", from: "other", kind: "PHOTO", photo: {} }],
+  });
+  try {
+    const bubble = h.tree.root.findByProps({ testID: "message-42" }).props;
+    await act(async () => bubble.onPressIn());
+    expect(h.timing.mock.calls.map(([, config]) => [config.toValue, config.easing])).toEqual([
+      [0.94, "ease-in"],
+    ]);
+    await act(async () => bubble.onPressOut());
+    expect(h.timing.mock.calls.at(-1)[1]).toMatchObject({ toValue: 1, easing: "ease-out" });
+    await act(async () => bubble.onPress());
+    const photo = h.tree.root.findByType("ChatPhoto");
+    expect(photo.props.preview).toBe(true);
+    await act(async () => photo.props.onClose());
+    expect(h.tree.root.findByType("ChatPhoto").props.preview).toBe(false);
+  } finally {
+    await h.close();
+  }
+});
+
 test("typing does not repeat message calculations or render visible bubbles", async () => {
   const counts = { copies: 0, readScans: 0, rows: 0 };
   const messages = Array.from({ length: 12 }, (_, index) => ({
@@ -261,7 +412,8 @@ test("typing does not repeat message calculations or render visible bubbles", as
     counts
   );
   try {
-    expect(counts).toEqual({ copies: 1, readScans: 1, rows: 12 });
+    // The accessibility motion preference resolves once after mounting the chat.
+    expect(counts).toEqual({ copies: 1, readScans: 1, rows: 24 });
     Object.assign(counts, { copies: 0, readScans: 0, rows: 0 });
     for (const draft of ["a", "ab", "abc", "abcd"]) {
       await act(async () => h.tree.root.findByType("TextInput").props.onChangeText(draft));
@@ -270,6 +422,30 @@ test("typing does not repeat message calculations or render visible bubbles", as
     expect(counts).toEqual({ copies: 0, readScans: 0, rows: 0 });
     await h.messages([...messages, { id: "13", from: "user", text: "새 메시지", isRead: true }]);
     expect(h.tree.root.findByType("FlatList").props.data[0].id).toBe("13");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a long press saves the selected photo once and leaves deleted photos without a save action", async () => {
+  const h = await mount({
+    initialMessages: [
+      { id: "42", from: "user", kind: "PHOTO", photo: {} },
+      { id: "43", from: "other", kind: "PHOTO", photo: { deletedAt: "2026-12-07" } },
+    ],
+  });
+  try {
+    const message = id => h.tree.root.findByProps({ testID: `message-${id}` }).props;
+    await act(async () => message("42").onLongPress());
+    const save = h.tree.root.findByProps({ accessibilityLabel: "사진 저장하기" }).props.onPress;
+    await act(async () => {
+      await Promise.all([save(), save()]);
+    });
+    expect(h.saveChatPhoto).toHaveBeenCalledTimes(1);
+    expect(h.saveChatPhoto).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal));
+    expect(h.tree.root.findAllByProps({ accessibilityRole: "menu" })).toHaveLength(0);
+    await act(async () => message("43").onLongPress());
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "사진 저장하기" })).toHaveLength(0);
   } finally {
     await h.close();
   }

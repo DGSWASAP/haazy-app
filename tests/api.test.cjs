@@ -479,6 +479,76 @@ test("implemented APIs match deployed methods, authentication and request fields
   assert.equal(query.searchParams.get("page"), "2");
   assert.ok(h.calls.some(c => c.url.includes("user%2Btest%40example.com")));
 });
+test("notification inbox keeps long IDs, UTC timestamps and source-specific read paths", async () => {
+  const h = harness();
+  await h.load("src/services/session.js").saveSession({ accessToken: "fixture-token" });
+  const { listNotifications, markNotificationRead } = h.load(
+    "src/services/api/settings/notificationInboxApi.js"
+  );
+  const id = "9223372036854775807";
+  const createdAt = "2026-12-05T10:00:00.123456Z";
+  const newUntil = "2026-12-06T10:00:00.123456Z";
+  h.setReply(
+    200,
+    `{
+    "content":[
+      {"source":"EVENT","id":${id},"type":"CHAT_INVITATION","targetId":9007199254740993,"invitationStatus":"PENDING","createdAt":"${createdAt}","readAt":null},
+      {"source":"NOTICE","id":${id},"type":"NOTICE","targetId":${id},"title":"공지","createdAt":"${createdAt}","readAt":"${createdAt}"}
+    ],"page":1,"hasNext":false,"newUntil":"${newUntil}"
+  }`
+  );
+  const page = await listNotifications({ page: 1, size: 2 });
+  assert.equal(page.newUntil, newUntil);
+  const [invite, notice] = page.content;
+  assert.equal(invite.id, id);
+  assert.equal(invite.targetId, "9007199254740993");
+  assert.equal(invite.invitationStatus, "PENDING");
+  assert.equal(invite.readAt, null);
+  assert.equal(notice.id, invite.id);
+  assert.equal(notice.readAt, createdAt);
+
+  h.setReply(204, null);
+  await markNotificationRead(invite);
+  await markNotificationRead(notice);
+  assert.deepEqual(
+    h.calls.map(
+      ({ url, options }) => `${options.method} ${new URL(url).pathname}${new URL(url).search}`
+    ),
+    [
+      "GET /api/users/me/notifications?page=1&size=2",
+      `PUT /api/users/me/notifications/EVENT/${id}/read`,
+      `PUT /api/users/me/notifications/NOTICE/${id}/read`,
+    ]
+  );
+  assert.ok(
+    h.calls.every(({ options }) => options.headers.Authorization === "Bearer fixture-token")
+  );
+});
+
+test("notice preference reads a boolean and PATCH changes only noticeEnabled", async () => {
+  const h = harness();
+  await h.load("src/services/session.js").saveSession({ accessToken: "fixture-token" });
+  const { getNotificationPreferences, updateNotificationPreferences } = h.load(
+    "src/services/api/settings/settingsApi.js"
+  );
+  const initial = {
+    pushEnabled: false,
+    chatEnabled: true,
+    errandEnabled: false,
+    noticeEnabled: true,
+  };
+  h.setReply(200, initial);
+  assert.equal((await getNotificationPreferences()).noticeEnabled, true);
+  h.setReply(200, { ...initial, noticeEnabled: false });
+  const updated = await updateNotificationPreferences({ noticeEnabled: false });
+  assert.deepEqual({ ...updated }, { ...initial, noticeEnabled: false });
+  assert.deepEqual(
+    h.calls.map(({ url, options }) => `${options.method} ${new URL(url).pathname}`),
+    ["GET /api/users/me/notification-settings", "PATCH /api/users/me/notification-settings"]
+  );
+  assert.deepEqual(JSON.parse(h.calls[1].options.body), { noticeEnabled: false });
+});
+
 test("HTTP handling: empty responses, validation errors, HTML, cancellation, expired session", async () => {
   const local = harness(),
     api = local.load("src/services/api/api.js"),

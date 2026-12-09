@@ -6,7 +6,9 @@ import { uuid } from "expo-modules-core";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
   BackHandler,
+  Easing,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -20,10 +22,14 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { ROUTES } from "../../routes/routes";
+import { readSharedPost } from "../../routes/sharedPost";
 import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 import useChatPhoto from "../../hooks/useChatPhoto";
 import ChatMessageMenu from "../../components/chat/ChatMessageMenu";
 import ChatPhoto from "../../components/chat/ChatPhoto";
+import SharedPostCard from "../../components/chat/SharedPostCard";
+import { saveChatPhoto } from "../../services/api/chat/chatPhotoSave";
+import { useReducedMotion } from "../../components/GlassSelection";
 
 const BLUE = "#4BA5FF";
 const OTHER_BUBBLE = "rgba(231, 231, 231, 0.70)";
@@ -37,47 +43,71 @@ const EMPTY_MESSAGES = [];
 const MESSAGE_MENU_ACTION = { name: "showMenu", label: "메시지 메뉴 열기" };
 
 function messageActions(message, onDeletePhoto) {
+  const canSave = message.kind === "PHOTO" && !message.photo?.deletedAt;
   return {
+    canSave,
     text: message.kind === "PHOTO" ? "" : message.text || "",
     canReport: message.from !== "user",
-    canDelete: Boolean(
-      onDeletePhoto &&
-      message.from === "user" &&
-      message.kind === "PHOTO" &&
-      !message.photo?.deletedAt
-    ),
+    canDelete: Boolean(onDeletePhoto && message.from === "user" && canSave),
   };
 }
 
-function MessageBubble({ id, label, style, onOpen, children }) {
+function MessageBubble({
+  id,
+  label,
+  style,
+  onOpen,
+  onPress,
+  accessibilityHint,
+  reduceMotion,
+  children,
+}) {
   const bubble = useRef(null);
+  const [scale] = useState(() => new Animated.Value(1));
   const open = () => onOpen?.(bubble.current);
+  const actionable = Boolean(onOpen || onPress);
+  const activate = () => (onPress ? onPress() : open());
+  const animate = pressed => {
+    if (reduceMotion) return;
+    Animated.timing(scale, {
+      toValue: pressed ? 0.94 : 1,
+      duration: pressed ? 120 : 170,
+      easing: pressed ? Easing.in(Easing.quad) : Easing.out(Easing.quad),
+      useNativeDriver: Platform.OS !== "web",
+      isInteraction: false,
+    }).start();
+  };
   return (
     <Pressable
       ref={bubble}
       testID={`message-${id}`}
-      accessibilityRole={onOpen ? "button" : "text"}
+      accessibilityRole={actionable ? "button" : "text"}
       accessibilityLabel={label}
+      accessibilityHint={accessibilityHint}
       accessibilityActions={onOpen ? [MESSAGE_MENU_ACTION] : undefined}
       onAccessibilityAction={event => {
         if (event.nativeEvent.actionName === MESSAGE_MENU_ACTION.name) open();
       }}
-      onAccessibilityTap={onOpen ? open : undefined}
+      onAccessibilityTap={actionable ? activate : undefined}
       onKeyDown={
-        Platform.OS === "web" && onOpen
+        Platform.OS === "web" && actionable
           ? event => {
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                open();
+                activate();
               }
             }
           : undefined
       }
       delayLongPress={1100}
       onLongPress={onOpen ? open : undefined}
-      style={style}
+      onPress={onPress}
+      onPressIn={() => animate(true)}
+      onPressOut={() => animate(false)}
     >
-      {children}
+      <Animated.View style={[style, !reduceMotion && { transform: [{ scale }] }]}>
+        {children}
+      </Animated.View>
     </Pressable>
   );
 }
@@ -354,6 +384,10 @@ export default function ChatScreen({
   const blurTarget = useRef(null);
   const MessageListSurface =
     Platform.OS === "android" && NativeBlurTargetView ? NativeBlurTargetView : View;
+  const reduceMotion = useReducedMotion(true);
+  const [photoId, setPhotoId] = useState(null);
+  const closePhoto = useCallback(() => setPhotoId(null), []);
+  useFocusEffect(useCallback(() => closePhoto, [closePhoto]));
   const [composerHeight, setComposerHeight] = useState(INITIAL_COMPOSER_HEIGHT);
   const rowLayouts = useRef(new Map());
   const visibility = useRef({ offset: 0, covered: INITIAL_COMPOSER_HEIGHT, items: [] });
@@ -478,8 +512,8 @@ export default function ChatScreen({
 
   function renderMessage({ item, index }) {
     const isMine = item.from === "user";
-    const { text, canReport, canDelete } = messageActions(item, onDeletePhoto);
-    const hasActions = Boolean(text || canReport || canDelete);
+    const { text, canReport, canDelete, canSave } = messageActions(item, onDeletePhoto);
+    const hasActions = Boolean(text || canReport || canDelete || canSave);
     // inverted list에서는 앞 항목이 시간상 더 최신(화면상 아래) 메시지입니다.
     const newerMessage = newestFirst[index - 1];
     const olderMessage = newestFirst[index + 1];
@@ -493,6 +527,8 @@ export default function ChatScreen({
     const showAvatar = !isMine && !connectsToNewer;
     const profileAvailable = Boolean(item.senderId) && item.senderAvailable !== false;
     const imageUrl = item.imageUrl || item.attachment?.uri;
+    const hasPhoto = !item.photo?.deletedAt && (item.kind === "PHOTO" || Boolean(imageUrl));
+    const sharedPost = !hasPhoto && item.kind !== "PHOTO" ? readSharedPost(item.text) : null;
     const description =
       item.kind === "PHOTO"
         ? item.photo?.deletedAt
@@ -547,23 +583,51 @@ export default function ChatScreen({
           ) : null}
           <MessageBubble
             id={item.id}
-            label={`${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`}
+            label={
+              sharedPost
+                ? undefined
+                : `${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`
+            }
             onOpen={hasActions ? bubble => showMessageMenu(item.id, bubble) : undefined}
-            style={[
-              styles.bubble,
-              isMine ? styles.mineBubble : styles.otherBubble,
-              connectedCornerStyle,
-            ]}
+            onPress={
+              sharedPost
+                ? () => router.push(sharedPost.href)
+                : hasPhoto
+                  ? () => setPhotoId(item.id)
+                  : undefined
+            }
+            accessibilityHint={sharedPost ? "게시글 보기" : hasPhoto ? "사진 전체 보기" : undefined}
+            reduceMotion={reduceMotion}
+            style={
+              sharedPost
+                ? undefined
+                : [
+                    styles.bubble,
+                    isMine ? styles.mineBubble : styles.otherBubble,
+                    connectedCornerStyle,
+                  ]
+            }
           >
-            {item.kind === "PHOTO" && !item.photo?.deletedAt ? (
-              <ChatPhoto key={item.id} message={item} style={styles.messageImage} />
-            ) : imageUrl ? (
-              <Image source={{ uri: imageUrl }} style={styles.messageImage} />
+            {hasPhoto ? (
+              <ChatPhoto
+                key={item.id}
+                message={item}
+                imageUrl={item.kind === "PHOTO" ? undefined : imageUrl}
+                style={styles.messageImage}
+                preview={photoId === item.id}
+                reduceMotion={reduceMotion}
+                onClose={closePhoto}
+              />
             ) : null}
-            {!!item.text && (item.kind !== "PHOTO" || !!item.photo?.deletedAt) && (
-              <Text style={[styles.messageText, { color: isMine ? "#FFFFFF" : "#000000" }]}>
-                {item.text}
-              </Text>
+            {sharedPost ? (
+              <SharedPostCard shared={sharedPost} />
+            ) : (
+              !!item.text &&
+              (item.kind !== "PHOTO" || !!item.photo?.deletedAt) && (
+                <Text style={[styles.messageText, { color: isMine ? "#FFFFFF" : "#000000" }]}>
+                  {item.text}
+                </Text>
+              )
             )}
           </MessageBubble>
           {showReadReceipt && <Text style={styles.readReceipt}>읽음</Text>}
@@ -635,18 +699,29 @@ export default function ChatScreen({
           >
             <BackIcon />
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="상대방 프로필"
-            disabled={!partnerId}
-            onPress={() => openProfile(partnerId)}
-            style={styles.profileArea}
-          >
-            {renderAvatar(40)}
-            <Text numberOfLines={1} style={styles.headerName}>
-              {conversationName}
-            </Text>
-          </Pressable>
+          <View style={styles.profileArea}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="상대방 프로필"
+              disabled={!partnerId}
+              onPress={() => openProfile(partnerId)}
+            >
+              {renderAvatar(40)}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${conversationName}, 참여자 보기`}
+              disabled={!conversationId}
+              onPress={() =>
+                router.push({ pathname: ROUTES.CONVERSATION_MEMBERS, params: { conversationId } })
+              }
+              style={styles.headerTitleButton}
+            >
+              <Text numberOfLines={1} style={styles.headerName}>
+                {conversationName}
+              </Text>
+            </Pressable>
+          </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="채팅 정보"
@@ -695,7 +770,10 @@ export default function ChatScreen({
           onMessageSent={onMessageSent}
         />
         {selectedActions &&
-        (selectedActions.text || selectedActions.canReport || selectedActions.canDelete) ? (
+        (selectedActions.text ||
+          selectedActions.canReport ||
+          selectedActions.canDelete ||
+          selectedActions.canSave) ? (
           <ChatMessageMenu
             key={selected.id}
             anchor={menu.anchor}
@@ -711,6 +789,11 @@ export default function ChatScreen({
                       params: { targetType: "CHAT_MESSAGE", targetId: selected.id },
                     });
                   }
+                : undefined
+            }
+            onSave={
+              selectedActions.canSave
+                ? signal => saveChatPhoto(conversationId, selected.id, signal)
                 : undefined
             }
             onDelete={selectedActions.canDelete ? () => onDeletePhoto(selected.id) : undefined}
@@ -756,6 +839,7 @@ const styles = StyleSheet.create({
     borderColor: "#949494",
   },
   avatarInitial: { color: "#FFFFFF", fontWeight: "700" },
+  headerTitleButton: { flexShrink: 1, minHeight: 44, justifyContent: "center" },
   headerName: {
     flexShrink: 1,
     color: "#000000",
@@ -803,7 +887,7 @@ const styles = StyleSheet.create({
     color: "#8A8A8A",
     fontSize: 11,
   },
-  messageImage: { width: 190, height: 190, marginBottom: 7, borderRadius: 14, resizeMode: "cover" },
+  messageImage: { width: 190, height: 190, marginBottom: 7 },
   composerWrap: {
     position: "absolute",
     left: 0,
