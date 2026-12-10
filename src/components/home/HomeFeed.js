@@ -12,10 +12,10 @@ import { IMAGES } from "../../constants/images";
 import { getErrandPhotos } from "../../services/api/errand/errandApi";
 import { ErrandPhoto } from "../errand/ErrandPhoto";
 import LostPhoto from "../lostFound/LostPhoto";
-import ComingSoonScreen from "../ComingSoonScreen";
 import PostCard from "../community/PostCard";
 import ErrandCarousel from "./ErrandCarousel";
 import HomeHighlights from "./HomeHighlights";
+import HomeErrandRecommendation from "./HomeErrandRecommendation";
 import { HomeToggle, PreviewCard, PreviewState, SectionHeading } from "./HomeUI";
 import styles, { HOME_HEADER_HEIGHT } from "./styles";
 import useErrandStatusHint from "./useErrandStatusHint";
@@ -52,6 +52,7 @@ export default function HomeFeed({
   canCompose,
   authenticated = true,
   onLogin,
+  userId,
 }) {
   const router = useRouter();
   const list = useRef(null);
@@ -240,7 +241,7 @@ export default function HomeFeed({
             />
           </Pressable>
         </View>
-        {!authenticated && !loading && (
+        {mode === "home" && !authenticated && !loading && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="로그인하기"
@@ -271,19 +272,13 @@ export default function HomeFeed({
         )}
       </View>
       {mode === "matching" ? (
-        <ComingSoonScreen
+        <HomeErrandRecommendation
           topInset={headerHeight}
-          title="랜덤 매칭"
-          icon={
-            <RandomMatchIcon
-              width={27}
-              height={36}
-              color={SEMANTIC.textSecondary}
-              accessible={false}
-            />
-          }
-          heading="새로운 연결을 준비하고 있어요"
-          description="매칭 방식과 참여 조건을 정한 뒤 만날 수 있어요."
+          token={token}
+          userId={userId}
+          authenticated={authenticated}
+          onLogin={onLogin}
+          onOpen={openErrand}
         />
       ) : (
         <FlatList

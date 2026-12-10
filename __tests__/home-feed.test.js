@@ -11,6 +11,7 @@ test("home switches community modes, searches, and opens existing detail routes"
   const onOpen = jest.fn();
   const onCompose = jest.fn();
   const onLoadMore = jest.fn();
+  const recommendErrand = jest.fn();
   let reduceMotion = false;
   const reduceMotionListeners = new Set();
   function setReduceMotion(enabled) {
@@ -62,6 +63,10 @@ test("home switches community modes, searches, and opens existing detail routes"
     "@services/requestId": {},
     "@services/api/errand/errandApi": {
       getErrandPhotoSource: async url => ({ uri: `https://fixture.invalid${url}` }),
+    },
+    "../../services/api/errand/errandApi": {
+      getErrandPhotos: item => item?.photos ?? [],
+      recommendErrand,
     },
     "../../services/api/lostFound/lostFoundApi": {
       getLostPhoto: async () => ({
@@ -149,6 +154,8 @@ test("home switches community modes, searches, and opens existing detail routes"
     const [searchQuery, onSearchQueryChange] = React.useState(null);
     return React.createElement(HomeFeed, {
       posts,
+      token: "token",
+      userId: 7,
       community,
       onCommunityChange,
       searchQuery,
@@ -202,9 +209,57 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([48, 21, 0]);
     expect(timing.mock.calls.every(([, config]) => config.duration === 300)).toBe(true);
 
+    const button = label => root.findByProps({ accessibilityLabel: label });
+    expect(recommendErrand).not.toHaveBeenCalled();
+    let finishDraw;
+    recommendErrand.mockReturnValueOnce(
+      new Promise(resolve => {
+        finishDraw = resolve;
+      })
+    );
+    await act(async () => {
+      const draw = button("심부름 뽑기").props.onPress;
+      draw();
+      draw();
+    });
+    expect(recommendErrand).toHaveBeenCalledTimes(1);
+    expect(button("심부름 뽑는 중").props.disabled).toBe(true);
+    expect(recommendErrand).toHaveBeenCalledWith(7, "token", expect.any(AbortSignal));
+
+    await act(async () => finishDraw(previews.errands.items[0]));
+    await act(async () => button("책 가져다주세요, 1,000P, 모집중").props.onPress());
+    expect(push).toHaveBeenLastCalledWith({
+      pathname: "/features/(tabs)/errand-detail",
+      params: { id: "1" },
+    });
+    push.mockClear();
+
+    recommendErrand.mockResolvedValueOnce(null);
+    await act(async () => button("다시 뽑기").props.onPress());
+    expect(root.findByProps({ accessibilityLiveRegion: "polite" }).props.children).toBe(
+      "지금 신청할 수 있는 심부름이 없어요."
+    );
+    recommendErrand.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => button("다시 뽑기").props.onPress());
+    expect(root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+      "심부름을 불러오지 못했어요. 다시 시도해주세요."
+    );
+
+    recommendErrand.mockReturnValueOnce(
+      new Promise(resolve => {
+        finishDraw = resolve;
+      })
+    );
+    await act(async () => {
+      button("다시 뽑기").props.onPress();
+    });
+    const signal = recommendErrand.mock.lastCall[2];
+
     timing.mockClear();
     await act(async () => home.props.onPress());
     expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([0, 0, -18]);
+    expect(signal.aborted).toBe(true);
+    await act(async () => finishDraw(previews.errands.items[0]));
 
     timing.mockClear();
     await act(async () => setReduceMotion(true));

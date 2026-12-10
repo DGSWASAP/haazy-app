@@ -429,6 +429,7 @@ function CommunityContent({ profile }) {
       )}
       {screen === "feed" ? (
         <HomeFeed
+          userId={profile?.id}
           posts={posts}
           token={token}
           likedPosts={likedPosts}
