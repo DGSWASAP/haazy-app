@@ -15,7 +15,7 @@ import useAccountScope from "../../hooks/useAccountScope";
 import { useIdentityRevision } from "../../providers/CurrentUserProvider";
 import { sharedPostMessage } from "../../routes/sharedPost";
 import { createChatMessage, fetchConversationPage } from "../../services/api/chat/chatApi";
-import { createRequestId } from "../../services/requestId";
+import { confirmSharedPostAttempt, getSharedPostAttempt } from "../../services/sharedPostAttempts";
 import { Action, Icon } from "../community/CommunityUI";
 import LiquidGlass from "../LiquidGlass";
 import { PrimaryButton } from "../PrimaryButton";
@@ -26,6 +26,7 @@ export default function SharePostToChat(props) {
 }
 
 function RoomPicker({ post, palette = SEMANTIC, onClose, onShared }) {
+  const identityRevision = useIdentityRevision();
   const capture = useAccountScope();
   const [rooms, setRooms] = useState([]);
   const [request, setRequest] = useState({ page: 0 });
@@ -36,7 +37,6 @@ function RoomPicker({ post, palette = SEMANTIC, onClose, onShared }) {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const pending = useRef(false);
-  const attempts = useRef(new Map());
 
   useFocusEffect(
     useCallback(() => {
@@ -87,18 +87,16 @@ function RoomPicker({ post, palette = SEMANTIC, onClose, onShared }) {
       for (const conversationId of selectedIds) {
         if (scope.signal.aborted) return;
         try {
-          const attempt = attempts.current.get(conversationId) ?? {
-            content,
-            requestId: createRequestId(),
-          };
-          attempts.current.set(conversationId, attempt);
+          const attempt = getSharedPostAttempt(identityRevision, conversationId, content);
           await createChatMessage({
             conversationId,
-            ...attempt,
+            content: attempt.content,
+            requestId: attempt.requestId,
             accessToken: scope.token,
             signal: scope.signal,
           });
           if (scope.signal.aborted) return;
+          confirmSharedPostAttempt(attempt);
           setSentIds(previous => new Set(previous).add(conversationId));
           setSelectedIds(previous => {
             const next = new Set(previous);
