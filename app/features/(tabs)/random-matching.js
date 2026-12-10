@@ -1,6 +1,6 @@
-import { useRouter, useSegments } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useFocusEffect, useRouter, useSegments } from "expo-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
   Easing,
   interpolate,
@@ -11,6 +11,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from "react-native-reanimated";
+import { randomUUID } from "expo-crypto";
 import * as Haptics from "expo-haptics";
 import HomeMatchSwitch from "../../../src/components/HomeMatchSwitch";
 import { ProfileGlyph } from "../../../src/components/FigmaIcons";
@@ -18,7 +19,8 @@ import { machineBodyWithChuteSvg, machineBowlSvg, machineLeverSvg } from "../../
 import { SvgXml } from "react-native-svg";
 import LiquidGlassBackdrop from "../../../modules/liquid-glass-backdrop";
 import { ROUTES } from "../../../src/routes/routes";
-import { acceptErrand, drawRandomErrand } from "../../../src/services/api/errandApi";
+import { applyToErrand, drawRandomErrand } from "../../../src/services/api/errandApi";
+import { getAccessToken } from "../../../src/services/session";
 
 const CANVAS_WIDTH = 402;
 const CANVAS_HEIGHT = 874;
@@ -219,7 +221,7 @@ function RandomDrawScreen({
   onHome,
   onProfile,
   machineState,
-  alreadyDrawn,
+  drawMessage,
   cameraProgress,
   dropProgress,
   openingProgress,
@@ -233,7 +235,7 @@ function RandomDrawScreen({
   refreshKey,
 }) {
   const s = value => value * scale;
-  const isDrawing = !["idle", "already-drawn"].includes(machineState);
+  const isDrawing = machineState !== "idle";
   const cameraPanStyle = useAnimatedStyle(() => {
     const progress = cameraProgress.value;
     const zoom = 1 + progress * 0.72;
@@ -286,8 +288,8 @@ function RandomDrawScreen({
           </View>
         </Pressable>
 
-        <Text style={[styles.headline, { left: s(31), top: s(alreadyDrawn ? 159 : 142), width: s(287), height: s(alreadyDrawn ? 40 : 71), fontSize: s(35), lineHeight: s(40) }]}>
-          {alreadyDrawn ? "내일 다시 만나요!" : <>오늘은 어떤 일을{"\n"}하게될까요?</>}
+        <Text style={[styles.headline, { left: s(31), top: s(142), width: s(287), height: s(71), fontSize: s(35), lineHeight: s(40) }]}>
+          오늘은 어떤 일을{"\n"}하게될까요?
         </Text>
 
         <View style={[styles.machine, { left: s(46), top: s(244), width: s(310), height: s(439) }]}>
@@ -356,12 +358,19 @@ function RandomDrawScreen({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="레버를 눌러 랜덤 뽑기"
-          disabled={isDrawing || alreadyDrawn}
+          disabled={isDrawing}
           onPress={onDraw}
-          style={{ position: "absolute", left: s(alreadyDrawn ? 70 : 77), top: s(alreadyDrawn ? 764 : 769), width: s(alreadyDrawn ? 262 : 235), height: s(33), alignItems: "center", justifyContent: "center" }}
+          style={{ position: "absolute", left: s(61), top: s(769), width: s(280), height: s(33), alignItems: "center", justifyContent: "center" }}
         >
-          <Text style={[styles.drawLabel, { fontSize: s(25), lineHeight: s(33) }]}>{alreadyDrawn ? "이미 뽑기를 하셨습니다" : "레버를 눌러 랜덤 뽑기"}</Text>
+          <Text style={[styles.drawLabel, { fontSize: s(25), lineHeight: s(33) }]}>
+            {machineState === "loading" ? "심부름 찾는 중…" : "레버를 눌러 랜덤 뽑기"}
+          </Text>
         </Pressable>
+        {drawMessage ? (
+          <Text accessibilityLiveRegion="polite" style={[styles.status, { top: s(809), fontSize: s(15) }]}>
+            {drawMessage}
+          </Text>
+        ) : null}
           </Animated.View>
         </Animated.View>
       </View>
@@ -369,7 +378,7 @@ function RandomDrawScreen({
   );
 }
 
-function ResultScreen({ scale, task, onNo, onYes, accepting, refreshKey }) {
+function ResultScreen({ scale, task, onNo, onYes, accepting, applied, applicationError, refreshKey }) {
   const s = value => value * scale;
   const taskTitle = task?.title || "";
   const taskDescription = task?.content || "";
@@ -412,13 +421,22 @@ function ResultScreen({ scale, task, onNo, onYes, accepting, refreshKey }) {
           <View style={{ width: s(100), height: s(50), backgroundColor: "#679EF6", borderTopLeftRadius: s(50), borderTopRightRadius: s(50), transform: [{ rotate: "142.49deg" }] }} />
         </View>
 
-        <Text style={[styles.question, { top: s(636), fontSize: s(25), lineHeight: s(32) }]}>심부름을 하시겠습니까?</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="심부름을 거절합니다" disabled={accepting} onPress={onNo} style={[styles.answerButton, styles.noButton, { left: s(56), top: s(720), width: s(120), height: s(50), borderRadius: s(25) }]}>
-          <Text style={[styles.answerLabel, { fontSize: s(25), lineHeight: s(32) }]}>아니오</Text>
+        <Text accessibilityLiveRegion="polite" style={[styles.question, { top: s(636), fontSize: s(25), lineHeight: s(32) }]}>
+          {applied ? "심부름을 신청했어요" : "이 심부름을 신청할까요?"}
+        </Text>
+        <Pressable accessibilityRole="button" disabled={accepting} onPress={onNo} style={[styles.answerButton, styles.noButton, { left: s(56), top: s(720), width: s(120), height: s(50), borderRadius: s(25) }]}>
+          <Text style={[styles.answerLabel, { fontSize: s(21), lineHeight: s(32) }]}>다시 뽑기</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="심부름을 수락합니다" disabled={accepting} onPress={onYes} style={[styles.answerButton, styles.yesButton, { left: s(226), top: s(720), width: s(120), height: s(50), borderRadius: s(25) }]}>
-          <Text style={[styles.answerLabel, { fontSize: s(25), lineHeight: s(32) }]}>네</Text>
+        <Pressable accessibilityRole="button" disabled={accepting} onPress={onYes} style={[styles.answerButton, styles.yesButton, { left: s(226), top: s(720), width: s(120), height: s(50), borderRadius: s(25) }]}>
+          <Text style={[styles.answerLabel, { fontSize: s(21), lineHeight: s(32) }]}>
+            {applied ? "완료" : accepting ? "신청 중…" : "신청하기"}
+          </Text>
         </Pressable>
+        {applicationError ? (
+          <Text accessibilityRole="alert" style={[styles.status, { top: s(781), fontSize: s(15) }]}>
+            {applicationError}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -427,8 +445,11 @@ function ResultScreen({ scale, task, onNo, onYes, accepting, refreshKey }) {
 export default function RandomMatchingScreen() {
   const router = useRouter();
   const refreshKey = useSegments().join("/");
-  const { width, height } = useWindowDimensions();
-  const scale = Math.min(width / CANVAS_WIDTH, height / CANVAS_HEIGHT, 1);
+  const [scale, setScale] = useState(0);
+  const measureCanvas = useCallback(event => {
+    const { width, height } = event.nativeEvent.layout;
+    setScale(Math.min(width / CANVAS_WIDTH, height / CANVAS_HEIGHT, 1));
+  }, []);
   const cameraProgress = useSharedValue(0);
   const dropProgress = useSharedValue(0);
   const openingProgress = useSharedValue(0);
@@ -441,11 +462,13 @@ export default function RandomMatchingScreen() {
   const capsuleSimulationTime = useSharedValue(0);
   const capsuleRunSeed = useSharedValue(0);
   const [machineState, setMachineState] = useState("idle");
-  const [alreadyDrawn, setAlreadyDrawn] = useState(false);
+  const [drawMessage, setDrawMessage] = useState("");
   const [showResult, setShowResult] = useState(false);
   const [selectedTask, setSelectedTask] = useState(null);
   const [selectedCapsule, setSelectedCapsule] = useState(null);
   const [accepting, setAccepting] = useState(false);
+  const [applied, setApplied] = useState(false);
+  const [applicationError, setApplicationError] = useState("");
   const busyRef = useRef(false);
   const machineStateRef = useRef(machineState);
   const openingStarted = useRef(false);
@@ -453,7 +476,7 @@ export default function RandomMatchingScreen() {
   const dragCheckpoint = useRef(0);
   const dragDistance = useRef({ x: 0, y: 0 });
   const requestController = useRef(null);
-  const alive = useRef(true);
+  const drawAccount = useRef(null);
   machineStateRef.current = machineState;
 
   useFrameCallback(
@@ -641,13 +664,16 @@ export default function RandomMatchingScreen() {
     true
   );
 
-  useEffect(() => {
-    alive.current = true;
+  useFocusEffect(useCallback(() => {
+    drawAccount.current = null;
     busyRef.current = false;
     openingStarted.current = false;
     machineStateRef.current = "idle";
     setMachineState("idle");
-    setAlreadyDrawn(false);
+    setDrawMessage("");
+    setAccepting(false);
+    setApplied(false);
+    setApplicationError("");
     setShowResult(false);
     setSelectedTask(null);
     setSelectedCapsule(null);
@@ -664,16 +690,18 @@ export default function RandomMatchingScreen() {
     capsulePhysics.value = createIdleCapsulePhysics();
 
     return () => {
-      alive.current = false;
       capsuleMotionActive.value = false;
       requestController.current?.abort();
+      requestController.current = null;
+      drawAccount.current = null;
     };
-  }, [cameraProgress, capsuleAgitation, capsuleMotionActive, capsulePhysics, capsuleRunSeed, capsuleSettleProgress, capsuleSimulationTime, dropProgress, ejectProgress, leverRotation, openingProgress]);
+  }, [cameraProgress, capsuleAgitation, capsuleMotionActive, capsulePhysics, capsuleRunSeed, capsuleSettleProgress, capsuleSimulationTime, dropProgress, ejectProgress, leverRotation, openingProgress]));
 
   const pause = duration => new Promise(resolve => setTimeout(resolve, duration));
 
   const openCapsule = useCallback(() => {
-    if (openingStarted.current || machineStateRef.current !== "ejected") return;
+    const signal = requestController.current?.signal;
+    if (!signal || signal.aborted || openingStarted.current || machineStateRef.current !== "ejected") return;
     openingStarted.current = true;
     machineStateRef.current = "opening";
     setMachineState("opening");
@@ -683,7 +711,7 @@ export default function RandomMatchingScreen() {
     );
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     setTimeout(() => {
-      if (!alive.current) return;
+      if (signal.aborted) return;
       machineStateRef.current = "revealed";
       setMachineState("revealed");
       setShowResult(true);
@@ -692,72 +720,95 @@ export default function RandomMatchingScreen() {
   }, [openingProgress]);
 
   const draw = useCallback(async () => {
-    if (busyRef.current || machineStateRef.current === "already-drawn") return;
+    if (busyRef.current) return;
+    const controller = new AbortController();
+    requestController.current?.abort();
+    requestController.current = controller;
+    const { signal } = controller;
     busyRef.current = true;
     openingStarted.current = false;
-    setAlreadyDrawn(false);
+    drawAccount.current = null;
+    setDrawMessage("");
+    setApplied(false);
+    setApplicationError("");
     setShowResult(false);
     setSelectedTask(null);
-    setSelectedCapsule(Math.floor(Math.random() * CAPSULES.length));
-    ejectProgress.value = 0;
-    capsuleSettleProgress.value = 0;
-    const runSeed = Math.floor(Date.now() % 1000000);
-    capsuleRunSeed.value = runSeed;
-    machineStateRef.current = "turning";
-    setMachineState("turning");
-    dropProgress.value = 0;
-    openingProgress.value = 0;
-    capsuleAgitation.value = 1;
-    capsulePhysics.value = CAPSULES.map((item, index) => {
-      const launchSeed = runSeed + index * 83.17;
-      const launchAngle = capsuleNoise(launchSeed) * Math.PI * 2;
-      const launchSpeed = 230 + capsuleNoise(launchSeed + 1.9) * 330;
-      return {
-        x: item.left + item.size / 2,
-        y: item.top + item.size / 2,
-        vx: Math.cos(launchAngle) * launchSpeed + (capsuleNoise(launchSeed + 2.8) - 0.5) * 180,
-        vy: Math.sin(launchAngle) * launchSpeed - 90 + (capsuleNoise(launchSeed + 3.7) - 0.5) * 150,
-        angle: item.angle,
-        spin: (capsuleNoise(launchSeed + 4.6) - 0.5) * 1500,
-        mass: item.mass,
-        lastBurst: -1,
-      };
-    });
-    capsuleSimulationTime.value = 0;
-    capsuleMotionActive.value = true;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-
-    const dragAngle = Math.max(0, Math.min(52.35, leverRotation.value));
-    leverRotation.value = withSequence(
-      withTiming(52.35, { duration: Math.max(190, 520 * (1 - dragAngle / 64)), easing: Easing.out(Easing.cubic) }),
-      withTiming(58, { duration: 130, easing: Easing.inOut(Easing.quad) }),
-      withSpring(0, { damping: 9, stiffness: 105, mass: 0.8 })
-    );
-
-    requestController.current?.abort();
-    requestController.current = new AbortController();
-    const drawRequest = drawRandomErrand({ signal: requestController.current.signal })
-      .then(value => ({ value }))
-      .catch(error => ({ error }));
+    machineStateRef.current = "loading";
+    setMachineState("loading");
 
     try {
+      const token = await getAccessToken();
+      if (signal.aborted) return;
+      if (!token) {
+        machineStateRef.current = "idle";
+        setMachineState("idle");
+        busyRef.current = false;
+        router.push(ROUTES.LOGIN);
+        return;
+      }
+      const recommendation = await drawRandomErrand(token, signal);
+      if (signal.aborted) return;
+      if (!recommendation) {
+        machineStateRef.current = "idle";
+        setMachineState("idle");
+        busyRef.current = false;
+        setDrawMessage("지금 신청할 수 있는 심부름이 없어요.");
+        return;
+      }
+
+      setSelectedCapsule(Math.floor(Math.random() * CAPSULES.length));
+      ejectProgress.value = 0;
+      capsuleSettleProgress.value = 0;
+      const runSeed = Math.floor(Date.now() % 1000000);
+      capsuleRunSeed.value = runSeed;
+      machineStateRef.current = "turning";
+      setMachineState("turning");
+      dropProgress.value = 0;
+      openingProgress.value = 0;
+      capsuleAgitation.value = 1;
+      capsulePhysics.value = CAPSULES.map((item, index) => {
+        const launchSeed = runSeed + index * 83.17;
+        const launchAngle = capsuleNoise(launchSeed) * Math.PI * 2;
+        const launchSpeed = 230 + capsuleNoise(launchSeed + 1.9) * 330;
+        return {
+          x: item.left + item.size / 2,
+          y: item.top + item.size / 2,
+          vx: Math.cos(launchAngle) * launchSpeed + (capsuleNoise(launchSeed + 2.8) - 0.5) * 180,
+          vy: Math.sin(launchAngle) * launchSpeed - 90 + (capsuleNoise(launchSeed + 3.7) - 0.5) * 150,
+          angle: item.angle,
+          spin: (capsuleNoise(launchSeed + 4.6) - 0.5) * 1500,
+          mass: item.mass,
+          lastBurst: -1,
+        };
+      });
+      capsuleSimulationTime.value = 0;
+      capsuleMotionActive.value = true;
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+
+      const dragAngle = Math.max(0, Math.min(52.35, leverRotation.value));
+      leverRotation.value = withSequence(
+        withTiming(52.35, { duration: Math.max(190, 520 * (1 - dragAngle / 64)), easing: Easing.out(Easing.cubic) }),
+        withTiming(58, { duration: 130, easing: Easing.inOut(Easing.quad) }),
+        withSpring(0, { damping: 9, stiffness: 105, mass: 0.8 })
+      );
+
       await pause(360);
-      if (!alive.current) return;
+      if (signal.aborted) return;
       machineStateRef.current = "agitating";
       setMachineState("agitating");
       await pause(2550);
-      if (!alive.current) return;
+      if (signal.aborted) return;
 
       capsuleAgitation.value = withTiming(0, { duration: 1050, easing: Easing.out(Easing.quad) });
       capsuleSettleProgress.value = withTiming(1, { duration: 1750, easing: Easing.inOut(Easing.cubic) });
       await pause(650);
-      if (!alive.current) return;
+      if (signal.aborted) return;
 
       const settleStartedAt = Date.now();
       let quietDuration = 0;
-      while (alive.current && quietDuration < 240 && Date.now() - settleStartedAt < 4800) {
+      while (!signal.aborted && quietDuration < 240 && Date.now() - settleStartedAt < 4800) {
         await pause(80);
-        if (!alive.current) return;
+        if (signal.aborted) return;
         const balls = capsulePhysics.value;
         let fastestBall = 0;
         let fastestSpin = 0;
@@ -779,7 +830,7 @@ export default function RandomMatchingScreen() {
           quietDuration = 0;
         }
       }
-      if (!alive.current) return;
+      if (signal.aborted) return;
       capsuleMotionActive.value = false;
       capsulePhysics.value = createIdleCapsulePhysics();
 
@@ -789,22 +840,14 @@ export default function RandomMatchingScreen() {
       dropProgress.value = withTiming(1, { duration: 920, easing: Easing.in(Easing.cubic) });
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       await pause(940);
-      if (!alive.current) return;
+      if (signal.aborted) return;
 
-      const outcome = await drawRequest;
-      if (outcome.error) throw outcome.error;
-      const result = outcome.value;
-      if (result.alreadyDrawn) {
-        cameraProgress.value = withTiming(0, { duration: 380, easing: Easing.inOut(Easing.cubic) });
-        setSelectedCapsule(null);
-        setAlreadyDrawn(true);
-        machineStateRef.current = "already-drawn";
-        setMachineState("already-drawn");
-        busyRef.current = false;
-        return;
-      }
+      const currentToken = await getAccessToken();
+      if (signal.aborted) return;
+      if (currentToken !== token) throw new Error("로그인이 변경됐어요. 다시 뽑아주세요.");
 
-      setSelectedTask(result.errand);
+      drawAccount.current = { token, requestId: null };
+      setSelectedTask(recommendation);
       machineStateRef.current = "ejected";
       setMachineState("ejected");
       ejectProgress.value = withSequence(
@@ -814,12 +857,13 @@ export default function RandomMatchingScreen() {
       );
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       await pause(400);
+      if (signal.aborted) return;
       cameraProgress.value = withTiming(0, { duration: 460, easing: Easing.inOut(Easing.cubic) });
       await pause(680);
-      if (!alive.current) return;
+      if (signal.aborted) return;
       openCapsule();
     } catch (error) {
-      if (!alive.current) return;
+      if (signal.aborted) return;
       cameraProgress.value = withTiming(0, { duration: 380, easing: Easing.inOut(Easing.cubic) });
       leverRotation.value = withSpring(0, { damping: 9, stiffness: 100 });
       capsuleMotionActive.value = false;
@@ -830,11 +874,10 @@ export default function RandomMatchingScreen() {
       setMachineState("idle");
       setSelectedCapsule(null);
       busyRef.current = false;
-      if (error?.name !== "AbortError") {
-        Alert.alert("심부름을 불러오지 못했어요", error?.message || "잠시 후 다시 시도해주세요.");
-      }
+      if (error.status === 401) router.push(ROUTES.LOGIN);
+      else setDrawMessage(error.message || "심부름을 불러오지 못했어요. 다시 시도해주세요.");
     }
-  }, [cameraProgress, capsuleAgitation, capsuleMotionActive, capsulePhysics, capsuleRunSeed, capsuleSettleProgress, capsuleSimulationTime, dropProgress, ejectProgress, leverRotation, openCapsule, openingProgress]);
+  }, [cameraProgress, capsuleAgitation, capsuleMotionActive, capsulePhysics, capsuleRunSeed, capsuleSettleProgress, capsuleSimulationTime, dropProgress, ejectProgress, leverRotation, openCapsule, openingProgress, router]);
 
   const drawRef = useRef(draw);
   drawRef.current = draw;
@@ -873,24 +916,42 @@ export default function RandomMatchingScreen() {
   const goProfile = useCallback(() => router.navigate(ROUTES.MY_PAGE), [router]);
 
   const onYes = useCallback(async () => {
-    if (!selectedTask?.id || accepting) return;
-    setAccepting(true);
-    try {
-      await acceptErrand(selectedTask.id);
+    if (applied) {
       router.navigate(ROUTES.ERRANDS);
-    } catch (error) {
-      Alert.alert("심부름을 수락하지 못했어요", error?.message || "잠시 후 다시 시도해주세요.");
-    } finally {
-      setAccepting(false);
+      return;
     }
-  }, [accepting, router, selectedTask]);
+    const signal = requestController.current?.signal;
+    const account = drawAccount.current;
+    if (!selectedTask?.id || !signal || signal.aborted || !account || busyRef.current) return;
+    busyRef.current = true;
+    setAccepting(true);
+    setApplicationError("");
+    try {
+      const token = await getAccessToken();
+      if (signal.aborted) return;
+      if (token !== account.token) throw new Error("로그인이 변경됐어요. 다시 뽑아주세요.");
+      account.requestId ??= randomUUID();
+      await applyToErrand(selectedTask.id, account.requestId, token, signal);
+      if (!signal.aborted) setApplied(true);
+    } catch (error) {
+      if (!signal.aborted) {
+        setApplicationError(error.message || "심부름을 신청하지 못했어요. 다시 시도해주세요.");
+      }
+    } finally {
+      if (!signal.aborted) {
+        busyRef.current = false;
+        setAccepting(false);
+      }
+    }
+  }, [applied, router, selectedTask]);
 
   const resetDraw = useCallback(() => {
     openingStarted.current = false;
     setShowResult(false);
     setSelectedTask(null);
     setSelectedCapsule(null);
-    setAlreadyDrawn(false);
+    drawAccount.current = null;
+    setDrawMessage("");
     ejectProgress.value = 0;
     machineStateRef.current = "idle";
     setMachineState("idle");
@@ -905,30 +966,41 @@ export default function RandomMatchingScreen() {
     leverRotation.value = withSpring(0, { damping: 9, stiffness: 110 });
   }, [cameraProgress, capsuleAgitation, capsuleMotionActive, capsulePhysics, capsuleRunSeed, capsuleSettleProgress, dropProgress, ejectProgress, leverRotation, openingProgress]);
 
-  if (showResult) {
-    return <ResultScreen scale={scale} task={selectedTask} onNo={resetDraw} onYes={onYes} accepting={accepting} refreshKey={refreshKey} />;
-  }
-
   return (
-    <RandomDrawScreen
-      scale={scale}
-      onDraw={draw}
-      machineState={machineState}
-      alreadyDrawn={alreadyDrawn}
-      cameraProgress={cameraProgress}
-      dropProgress={dropProgress}
-      openingProgress={openingProgress}
-      ejectProgress={ejectProgress}
-      leverRotation={leverRotation}
-      capsulePhysics={capsulePhysics}
-      capsuleSettleProgress={capsuleSettleProgress}
-      leverPanHandlers={leverPanHandlers.panHandlers}
-      onOpenCapsule={openCapsule}
-      selectedCapsule={selectedCapsule}
-      refreshKey={refreshKey}
-      onHome={goHome}
-      onProfile={goProfile}
-    />
+    <View style={styles.root} onLayout={measureCanvas}>
+      {scale > 0 && (showResult ? (
+        <ResultScreen
+          scale={scale}
+          task={selectedTask}
+          onNo={resetDraw}
+          onYes={onYes}
+          accepting={accepting}
+          applied={applied}
+          applicationError={applicationError}
+          refreshKey={refreshKey}
+        />
+      ) : (
+        <RandomDrawScreen
+          scale={scale}
+          onDraw={draw}
+          machineState={machineState}
+          drawMessage={drawMessage}
+          cameraProgress={cameraProgress}
+          dropProgress={dropProgress}
+          openingProgress={openingProgress}
+          ejectProgress={ejectProgress}
+          leverRotation={leverRotation}
+          capsulePhysics={capsulePhysics}
+          capsuleSettleProgress={capsuleSettleProgress}
+          leverPanHandlers={leverPanHandlers.panHandlers}
+          onOpenCapsule={openCapsule}
+          selectedCapsule={selectedCapsule}
+          refreshKey={refreshKey}
+          onHome={goHome}
+          onProfile={goProfile}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -946,6 +1018,7 @@ const styles = StyleSheet.create({
   leverHitBox: { position: "absolute", backgroundColor: "transparent", zIndex: 7 },
   handleBase: { position: "absolute", backgroundColor: "#575757", shadowColor: "#000000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 3, zIndex: 6 },
   drawLabel: { color: "#FFFFFF", textAlign: "center", fontWeight: "400", includeFontPadding: false },
+  status: { position: "absolute", left: "8%", right: "8%", color: "#FFFFFF", textAlign: "center" },
   noteTitle: { position: "absolute", textAlign: "center", color: "#111111", fontWeight: "400", fontFamily: "HannaAir", includeFontPadding: false },
   noteDescription: { position: "absolute", textAlign: "center", color: "#111111", fontWeight: "400", fontFamily: "HannaAir", includeFontPadding: false },
   noteFrom: { position: "absolute", textAlign: "center", color: "#111111", fontWeight: "400", includeFontPadding: false },

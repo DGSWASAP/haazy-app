@@ -22,7 +22,15 @@ export function apiUrl(path, query = {}) {
 export async function request(
   path,
   token,
-  { method = "GET", body, signal, authenticated = true, query, responseType = "json" } = {}
+  {
+    method = "GET",
+    body,
+    signal,
+    authenticated = true,
+    query,
+    responseType = "json",
+    parseJson = JSON.parse,
+  } = {}
 ) {
   const accessToken = authenticated ? (token === undefined ? await getAccessToken() : token) : null;
   if (authenticated && !accessToken)
@@ -40,7 +48,7 @@ export async function request(
   let payload = null;
   if (text) {
     try {
-      payload = JSON.parse(text);
+      payload = parseJson(text);
     } catch {
       if (response.ok && responseType !== "text")
         throw new ApiError(
