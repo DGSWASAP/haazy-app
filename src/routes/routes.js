@@ -1,5 +1,6 @@
 export const ROUTES = {
   HOME: "/features/(tabs)/home/Home",
+  RANDOM_MATCHING: "/features/random-matching",
   LOGIN: "/features/auth/Login",
   EMAIL_VERIFICATION: "/features/auth/EmailVerification",
   SIGNUP: "/features/auth/Signup",
