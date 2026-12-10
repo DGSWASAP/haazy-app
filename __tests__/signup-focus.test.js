@@ -142,3 +142,57 @@ test("late signup failure is ignored after leaving and returning", async () => {
     await h.dispose();
   }
 });
+
+test.each(["success", "failure"])(
+  "returning after a blurred signup %s clears loading and permits another submission",
+  async outcome => {
+    const h = await mount();
+    try {
+      let pending;
+      await act(async () => {
+        pending = h.button().onPress();
+      });
+      await h.focus(false);
+      await act(async () => {
+        if (outcome === "success") h.resolve({});
+        else h.reject(new Error("background failure"));
+        await pending;
+      });
+      await h.focus(true);
+      expect(h.button().loading).toBe(false);
+      expect(h.tree.root.findByType("ErrorText").props.message).toBeNull();
+      expect(h.clear).not.toHaveBeenCalled();
+      expect(h.router.replace).not.toHaveBeenCalled();
+
+      h.signup.mockResolvedValueOnce({});
+      await act(async () => h.button().onPress());
+      expect(h.signup).toHaveBeenCalledTimes(2);
+      expect(h.router.replace).toHaveBeenCalledTimes(1);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
+test("returning before signup settles preserves loading and blocks duplicate submission", async () => {
+  const h = await mount();
+  try {
+    let pending;
+    await act(async () => {
+      pending = h.button().onPress();
+    });
+    await h.focus(false);
+    await h.focus(true);
+    expect(h.button().loading).toBe(true);
+    await act(async () => h.button().onPress());
+    expect(h.signup).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      h.reject(new Error("previous view"));
+      await pending;
+    });
+    expect(h.button().loading).toBe(false);
+    expect(h.router.replace).not.toHaveBeenCalled();
+  } finally {
+    await h.dispose();
+  }
+});

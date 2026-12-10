@@ -38,6 +38,7 @@ export default function Signup() {
   const palette = Colors.light;
 
   const [verification, setVerification] = useState(getSignupVerification);
+  const [submitting, setSubmitting] = useState(false);
   const focusedView = useRef(null);
   const pending = useRef(null);
   useFocusEffect(
@@ -45,6 +46,7 @@ export default function Signup() {
       const view = {};
       focusedView.current = view;
       setVerification(getSignupVerification());
+      setSubmitting(Boolean(pending.current));
       return () => {
         if (focusedView.current === view) focusedView.current = null;
       };
@@ -64,7 +66,6 @@ export default function Signup() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
   // Form validation errors
