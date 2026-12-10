@@ -1029,6 +1029,123 @@ test("returning_to_the_same_editor_keeps_unsaved_draft_and_category", async () =
   }
 });
 
+test.each([
+  ["LOST", "ios", "대구 달성군 예시로 1"],
+  ["FOUND", "android", "위도 35.67123, 경도 128.44123"],
+])("%s registration saves the GPS location on %s", async (type, platform, expected) => {
+  jest.useFakeTimers();
+  const coords = { latitude: 35.67123, longitude: 128.44123 };
+  const createLostItem = jest.fn(async () => lostItem(20, { type }));
+  const reverseGeocodeAsync = jest.fn(() =>
+    platform === "ios"
+      ? Promise.resolve([
+          {
+            city: "대구",
+            district: "달성군",
+            street: "예시로",
+            streetNumber: "1",
+          },
+        ])
+      : new Promise(() => {})
+  );
+  const h = await mount(
+    "app/features/(tabs)/lost-found/write.js",
+    { createLostItem },
+    {},
+    "light",
+    undefined,
+    {
+      platform,
+      picker: {},
+      pickerAvailable: false,
+      location: {
+        Accuracy: { High: 4 },
+        requestForegroundPermissionsAsync: async () => ({ granted: true }),
+        hasServicesEnabledAsync: async () => true,
+        getCurrentPositionAsync: async () => ({ coords }),
+        reverseGeocodeAsync,
+      },
+    }
+  );
+  try {
+    await act(async () => {
+      if (type === "FOUND") button(h, "습득물").props.onPress();
+      button(h, "지갑").props.onPress();
+      field(h, "제목").props.onChangeText("지갑");
+      field(h, "설명").props.onChangeText("검은 지갑");
+      field(h, "날짜").props.onChangeText("2026-11-07");
+    });
+    let selecting;
+    await act(async () => {
+      selecting = button(h, "현재 위치 선택").props.onPress();
+    });
+    expect(reverseGeocodeAsync).toHaveBeenCalledWith(coords);
+    if (platform === "android") {
+      expect(button(h, "게시글 저장").props.disabled).toBe(true);
+      await act(async () => jest.advanceTimersByTimeAsync(3000));
+    }
+    expect(field(h, "장소").props.value).toBe(expected);
+    await selecting;
+    await act(async () => button(h, "게시글 저장").props.onPress());
+    expect(createLostItem).toHaveBeenCalledWith(
+      expect.objectContaining({ type, location: expected }),
+      "token-a"
+    );
+  } finally {
+    await h.dispose();
+    jest.useRealTimers();
+  }
+});
+
+test("unavailable or stalled device location preserves the typed place and re-enables saving", async () => {
+  jest.useFakeTimers();
+  const result = pending();
+  const hasServicesEnabledAsync = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const getCurrentPositionAsync = jest.fn(() => result.promise);
+  const reverseGeocodeAsync = jest.fn();
+  const h = await mount(
+    "src/screens/lostFound/LostItemEditorScreen.js",
+    {},
+    {},
+    "light",
+    undefined,
+    {
+      location: {
+        Accuracy: { High: 4 },
+        requestForegroundPermissionsAsync: async () => ({ granted: true }),
+        hasServicesEnabledAsync,
+        getCurrentPositionAsync,
+        reverseGeocodeAsync,
+      },
+    }
+  );
+  try {
+    await act(async () => field(h, "장소").props.onChangeText("본관 2층"));
+    let selecting;
+    await act(async () => {
+      selecting = button(h, "현재 위치 선택").props.onPress();
+    });
+    expect(getCurrentPositionAsync).not.toHaveBeenCalled();
+    expect(texts(h)).toContain("기기의 위치 서비스를 켜거나 장소를 직접 입력해주세요.");
+    await selecting;
+    await act(async () => {
+      selecting = button(h, "현재 위치 선택").props.onPress();
+    });
+    expect(getCurrentPositionAsync).toHaveBeenCalledWith({ accuracy: 4 });
+    expect(button(h, "게시글 저장").props.disabled).toBe(true);
+    await act(async () => jest.advanceTimersByTimeAsync(15000));
+    expect(button(h, "게시글 저장").props.disabled).toBe(false);
+    await selecting;
+    expect(texts(h)).toContain("현재 위치를 확인하지 못했어요. 장소를 직접 입력해주세요.");
+    await act(async () => result.resolve({ coords: { latitude: 35.67, longitude: 128.44 } }));
+    expect(reverseGeocodeAsync).not.toHaveBeenCalled();
+    expect(field(h, "장소").props.value).toBe("본관 2층");
+  } finally {
+    await h.dispose();
+    jest.useRealTimers();
+  }
+});
+
 test("current location is selected explicitly, and a pending result cannot replace typed location", async () => {
   const result = pending();
   const coords = { latitude: 35.67, longitude: 128.44 };
@@ -1044,7 +1161,8 @@ test("current location is selected explicitly, and a pending result cannot repla
     undefined,
     {
       location: {
-        Accuracy: { Balanced: 3 },
+        Accuracy: { High: 4 },
+        hasServicesEnabledAsync: async () => true,
         requestForegroundPermissionsAsync: async () => ({ granted: true }),
         getCurrentPositionAsync,
         reverseGeocodeAsync: async () => [

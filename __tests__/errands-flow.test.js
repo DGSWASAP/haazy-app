@@ -490,6 +490,59 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
   }
 });
 
+test("errand creation saves the latest browser position after retrying a denied request", async () => {
+  const createErrand = jest.fn(async () => 15);
+  const getCurrentPosition = jest
+    .fn()
+    .mockImplementationOnce((_resolve, reject) => reject({ code: 1 }))
+    .mockImplementationOnce(resolve =>
+      resolve({ coords: { latitude: 35.67123, longitude: 128.44123 } })
+    );
+  const h = await mount("app/features/(tabs)/errands-write.js", { createErrand }, {}, "web", {
+    globalThis: { navigator: { geolocation: { getCurrentPosition } } },
+  });
+  try {
+    const fields = h.tree.root.findAllByType("TextInput");
+    await act(async () => {
+      fields[0].props.onChangeText("제목");
+      fields[1].props.onChangeText("설명");
+      fields[2].props.onChangeText("본관 앞");
+      fields[3].props.onChangeText("20");
+    });
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    const locate = () => h.tree.root.findByProps({ accessibilityLabel: "현재 위치 선택" });
+    await act(async () => locate().props.onPress());
+    expect(texts(h.tree)).toContain("위치 권한을 허용하거나 장소를 직접 입력해주세요.");
+    expect(fields[2].props.value).toBe("본관 앞");
+    await act(async () => locate().props.onPress());
+    expect(getCurrentPosition.mock.calls).toEqual([
+      [
+        expect.any(Function),
+        expect.any(Function),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
+      ],
+      [
+        expect.any(Function),
+        expect.any(Function),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
+      ],
+    ]);
+    await act(async () => card(h.tree, "작성 완료").props.onPress());
+    expect(createErrand).toHaveBeenCalledWith(
+      {
+        categoryId: 1,
+        title: "제목",
+        content: "설명",
+        price: 20,
+        location: "위도 35.67123, 경도 128.44123",
+      },
+      "token"
+    );
+  } finally {
+    await h.dispose();
+  }
+});
+
 test.each(["ios", "web"])("creates_once_and_returns_after_confirmation (%s)", async platform => {
   const saved = deferred();
   const createErrand = jest.fn(() => saved.promise);
