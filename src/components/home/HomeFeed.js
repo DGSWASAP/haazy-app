@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
-import RandomMatchIcon from "../../../assets/images/figma/rmicon.svg";
 import { getErrandStatusLabel } from "../../constants/errands";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { SEMANTIC } from "../../constants/theme/color";
@@ -12,18 +11,13 @@ import { IMAGES } from "../../constants/images";
 import { getErrandPhotos } from "../../services/api/errand/errandApi";
 import { ErrandPhoto } from "../errand/ErrandPhoto";
 import LostPhoto from "../lostFound/LostPhoto";
-import ComingSoonScreen from "../ComingSoonScreen";
 import PostCard from "../community/PostCard";
 import ErrandCarousel from "./ErrandCarousel";
 import HomeHighlights from "./HomeHighlights";
-import { HomeToggle, PreviewCard, PreviewState, SectionHeading } from "./HomeUI";
+import { HOME_VIEW_OPTIONS, HomeToggle, PreviewCard, PreviewState, SectionHeading } from "./HomeUI";
 import styles, { HOME_HEADER_HEIGHT } from "./styles";
 import useErrandStatusHint from "./useErrandStatusHint";
 
-const HOME_MODES = [
-  { value: "home", label: "홈", icon: "home-outline" },
-  { value: "matching", label: "랜덤 매칭", Icon: RandomMatchIcon },
-];
 const COMMUNITY_MODES = [
   { value: "highlights", label: "공지·홍보 포스터", icon: "globe-outline" },
   { value: "feed", label: "커뮤니티 피드", icon: "location-outline" },
@@ -56,7 +50,6 @@ export default function HomeFeed({
   const router = useRouter();
   const list = useRef(null);
   const previews = useHomePreviews();
-  const [mode, setMode] = useState("home");
   const [headerHeight, setHeaderHeight] = useState(HOME_HEADER_HEIGHT);
   const searching = searchQuery !== null;
   const keyword = searchQuery?.trim().toLowerCase() ?? "";
@@ -74,7 +67,7 @@ export default function HomeFeed({
       ].includes(item.status) && matches(item.title, item.content, item.location)
   );
   const errands = activeErrands.filter(item => item.status === "MATCHING");
-  const statusHint = useErrandStatusHint(mode === "home" && !searching && activeErrands.length > 0);
+  const statusHint = useErrandStatusHint(!searching && activeErrands.length > 0);
   const lost = previews.lost.items.filter(
     item =>
       item.type === "LOST" &&
@@ -216,11 +209,11 @@ export default function HomeFeed({
         <View pointerEvents="box-none" style={styles.header}>
           <HomeToggle
             glass
-            options={HOME_MODES}
-            value={mode}
+            options={HOME_VIEW_OPTIONS}
+            value="home"
             onChange={next => {
-              setMode(next);
               onSearchQueryChange(null);
+              if (next === "matching") router.push(ROUTES.RANDOM_MATCHING);
             }}
           />
           <Pressable
@@ -228,7 +221,6 @@ export default function HomeFeed({
             accessibilityLabel={searching ? "홈 검색 닫기" : "홈 검색"}
             accessibilityState={{ expanded: searching }}
             onPress={() => {
-              setMode("home");
               onSearchQueryChange(searching ? null : "");
             }}
             style={styles.searchButton}
@@ -270,76 +262,59 @@ export default function HomeFeed({
           </View>
         )}
       </View>
-      {mode === "matching" ? (
-        <ComingSoonScreen
-          topInset={headerHeight}
-          title="랜덤 매칭"
-          icon={
-            <RandomMatchIcon
-              width={27}
-              height={36}
-              color={SEMANTIC.textSecondary}
-              accessible={false}
-            />
-          }
-          heading="새로운 연결을 준비하고 있어요"
-          description="매칭 방식과 참여 조건을 정한 뒤 만날 수 있어요."
-        />
-      ) : (
-        <FlatList
-          ref={list}
-          data={community === "feed" ? filteredPosts : []}
-          keyExtractor={item => item.id}
-          renderItem={({ item }) => (
-            <PostCard
-              post={item}
-              token={token}
-              liked={likedPosts?.get(item.id)}
-              onOpen={onOpen}
-              onLikeChange={onLikeChange}
-              onCountsChange={onCountsChange}
-            />
-          )}
-          ListHeaderComponent={header}
-          ListEmptyComponent={
-            community === "feed" && !loading && !error ? (
-              <Text style={styles.state}>
-                {keyword
-                  ? hasMore
-                    ? "불러온 게시글에서 검색 결과가 없어요."
-                    : "검색 결과가 없어요."
-                  : "첫 번째 이야기를 들려주세요."}
-              </Text>
-            ) : null
-          }
-          ListFooterComponent={
-            community === "highlights" ? (
-              <HomeHighlights />
-            ) : loadingMore || loadMoreError ? (
-              <PreviewState loading={loadingMore} error={loadMoreError} onRetry={onLoadMore} />
-            ) : keyword && canLoadMore ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="이전 게시글 더 불러오기"
-                onPress={onLoadMore}
-                style={styles.retry}
-              >
-                <Text style={styles.body}>이전 게시글 더 불러오기</Text>
-              </Pressable>
-            ) : null
-          }
-          onEndReached={canLoadMore && !keyword && !loadMoreError ? onLoadMore : undefined}
-          onEndReachedThreshold={0.35}
-          refreshing={Boolean(loading || previews.errands.loading || previews.lost.loading)}
-          progressViewOffset={headerHeight}
-          onRefresh={refresh}
-          onScroll={statusHint.reset}
-          scrollEventThrottle={100}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.content, { paddingTop: headerHeight }]}
-        />
-      )}
+      <FlatList
+        ref={list}
+        data={community === "feed" ? filteredPosts : []}
+        keyExtractor={item => item.id}
+        renderItem={({ item }) => (
+          <PostCard
+            post={item}
+            token={token}
+            liked={likedPosts?.get(item.id)}
+            onOpen={onOpen}
+            onLikeChange={onLikeChange}
+            onCountsChange={onCountsChange}
+          />
+        )}
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          community === "feed" && !loading && !error ? (
+            <Text style={styles.state}>
+              {keyword
+                ? hasMore
+                  ? "불러온 게시글에서 검색 결과가 없어요."
+                  : "검색 결과가 없어요."
+                : "첫 번째 이야기를 들려주세요."}
+            </Text>
+          ) : null
+        }
+        ListFooterComponent={
+          community === "highlights" ? (
+            <HomeHighlights />
+          ) : loadingMore || loadMoreError ? (
+            <PreviewState loading={loadingMore} error={loadMoreError} onRetry={onLoadMore} />
+          ) : keyword && canLoadMore ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="이전 게시글 더 불러오기"
+              onPress={onLoadMore}
+              style={styles.retry}
+            >
+              <Text style={styles.body}>이전 게시글 더 불러오기</Text>
+            </Pressable>
+          ) : null
+        }
+        onEndReached={canLoadMore && !keyword && !loadMoreError ? onLoadMore : undefined}
+        onEndReachedThreshold={0.35}
+        refreshing={Boolean(loading || previews.errands.loading || previews.lost.loading)}
+        progressViewOffset={headerHeight}
+        onRefresh={refresh}
+        onScroll={statusHint.reset}
+        scrollEventThrottle={100}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[styles.content, { paddingTop: headerHeight }]}
+      />
     </View>
   );
 }

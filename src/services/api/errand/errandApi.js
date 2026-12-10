@@ -3,6 +3,7 @@ import { validateDraftImage } from "../ai/postDraftApi";
 import { apiUrl, getValidAccessToken, request } from "../api";
 import { appendPhoto } from "../photoFormData";
 import { integerJson } from "../integerJson";
+import { listBlockedUsers } from "../settings/safetyApi";
 
 const LOCATION_MARKER = "\u2063";
 const LOCATION_HEADER = /^\u2063장소: ([^\r\n]{1,255})\n\n/;
@@ -13,7 +14,11 @@ export async function listErrands(
   signal
 ) {
   return readPage(
-    await request("/api/errands", token, { query: { keyword, categoryId, page, size }, signal }),
+    await request("/api/errands", token, {
+      query: { keyword, categoryId, page, size },
+      signal,
+      json: integerJson,
+    }),
     page
   );
 }
@@ -28,7 +33,10 @@ export async function listMyErrandsHistory({ page = 0, size = 20 } = {}, token, 
 }
 export async function getErrand(errandId, token, signal) {
   return normalizeErrand(
-    await request(`/api/errands/${encodeURIComponent(errandId)}`, token, { signal })
+    await request(`/api/errands/${encodeURIComponent(errandId)}`, token, {
+      signal,
+      json: integerJson,
+    })
   );
 }
 export function normalizeErrand(item) {
@@ -185,12 +193,17 @@ function normalizeApplication(application) {
   return { ...application, id: String(application.id), errandId: String(application.errandId) };
 }
 function readApplicationPage(response, requestedPage) {
-  if (!Array.isArray(response?.content) || !Number.isInteger(response.totalPages))
+  if (
+    !Array.isArray(response?.content) ||
+    !Number.isSafeInteger(response.totalPages) ||
+    response.totalPages < 0 ||
+    (response.page !== undefined && response.page !== requestedPage)
+  )
     throw new Error("심부름 신청 목록 응답이 올바르지 않습니다.");
   return {
     ...response,
     content: response.content.map(normalizeApplication),
-    page: Number.isInteger(response.page) ? response.page : requestedPage,
+    page: requestedPage,
   };
 }
 
@@ -240,11 +253,74 @@ export async function listErrandApplications(
 }
 export async function listMyErrandApplications({ page = 0, size = 20 } = {}, token, signal) {
   return readApplicationPage(
-    await request("/api/errands/me/applications", token, { query: { page, size }, signal }),
+    await request("/api/errands/me/applications", token, {
+      query: { page, size },
+      signal,
+      json: integerJson,
+    }),
     page
   );
 }
-export async function applyToErrand(errandId, { requestId, message } = {}, token) {
+function isRecruiting(item) {
+  return item.status === "MATCHING" && item.performerId == null;
+}
+
+export async function getRecruitingErrand(errandId, token, signal) {
+  const id = pathId(errandId);
+  try {
+    const item = await getErrand(id, token, signal);
+    if (item.id !== id) throw new Error("다른 심부름의 응답을 받았습니다.");
+    return isRecruiting(item) ? item : null;
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    return null;
+  }
+}
+
+export async function recommendErrand(userId, token, signal) {
+  const excludedRequesters = new Set([pathId(userId)]);
+  for (let page = 0, hasNext = true; hasNext && !signal?.aborted; page += 1) {
+    const result = await listBlockedUsers({ page, size: 100 }, token, signal);
+    for (const member of result.content) excludedRequesters.add(member.userId);
+    hasNext = result.hasNext && page + 1 < result.totalPages;
+  }
+
+  const applied = new Set();
+  for (let page = 0, totalPages = 1; page < totalPages && !signal?.aborted; page += 1) {
+    const result = await listMyErrandApplications({ page, size: 100 }, token, signal);
+    for (const application of result.content) {
+      if (application.status === "APPLIED") applied.add(application.errandId);
+    }
+    totalPages = page === 0 ? result.totalPages : Math.min(totalPages, result.totalPages);
+  }
+
+  const isEligible = item =>
+    isRecruiting(item) &&
+    /^[1-9]\d*$/.test(String(item.requesterId)) &&
+    !excludedRequesters.has(String(item.requesterId)) &&
+    !applied.has(item.id);
+
+  const candidates = new Set();
+  for (let page = 0, totalPages = 1; page < totalPages && !signal?.aborted; page += 1) {
+    const result = await listErrands({ page, size: 100 }, token, signal);
+    if (result.number !== page) throw new Error("심부름 목록 응답이 올바르지 않습니다.");
+    for (const item of result.content) {
+      if (isEligible(item)) candidates.add(item.id);
+      else candidates.delete(item.id);
+    }
+    totalPages = page === 0 ? result.totalPages : Math.min(totalPages, result.totalPages);
+  }
+
+  const ids = [...candidates];
+  while (ids.length && !signal?.aborted) {
+    const [id] = ids.splice(Math.floor(Math.random() * ids.length), 1);
+    const item = await getRecruitingErrand(id, token, signal);
+    if (item && isEligible(item)) return item;
+  }
+  return null;
+}
+
+export async function applyToErrand(errandId, { requestId, message } = {}, token, signal) {
   const body = {
     requestId: requestKey(requestId),
     message: text(message, { max: 500, required: false, label: "신청 메시지" }),
@@ -253,6 +329,8 @@ export async function applyToErrand(errandId, { requestId, message } = {}, token
     await request(`/api/errands/${pathId(errandId)}/applications`, token, {
       method: "POST",
       body,
+      signal,
+      json: integerJson,
     })
   );
 }
