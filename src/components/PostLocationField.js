@@ -36,6 +36,23 @@ function getWebPosition() {
   });
 }
 
+async function getKoreanAddress(Location, coords) {
+  const postAddress = requireOptionalNativeModule("PostAddress");
+  const address = postAddress
+    ? await postAddress.reverseGeocodeAsync(coords.latitude, coords.longitude)
+    : (await Location.reverseGeocodeAsync(coords))[0];
+  const includesHangul = part => /[가-힣]/.test(part ?? "");
+  const street = includesHangul(address?.street) ? address.street : null;
+  const detail = street ?? address?.name;
+  if (!includesHangul(detail)) return "";
+
+  const areas = [address.region, address.city, address.subregion, address.district].filter(
+    includesHangul
+  );
+  const parts = [...areas, detail, street ? address.streetNumber : null].filter(Boolean);
+  return [...new Set(parts)].join(" ").replace(/\s+/g, " ").trim().slice(0, 255);
+}
+
 export default function PostLocationField({
   value,
   onChange,
@@ -106,28 +123,11 @@ export default function PostLocationField({
       )
         throw new Error("Invalid location coordinates");
 
-      const [address] = Location
-        ? await withTimeout(Location.reverseGeocodeAsync(coords), ADDRESS_TIMEOUT_MS).catch(
-            () => []
-          )
-        : [];
+      const label = Location
+        ? await withTimeout(getKoreanAddress(Location, coords), ADDRESS_TIMEOUT_MS).catch(() => "")
+        : "";
       if (pending.current !== request || isDisabled.current) return;
-      const parts = [
-        address?.region,
-        address?.city,
-        address?.district,
-        address?.street || address?.name,
-        address?.street ? address.streetNumber : null,
-      ];
-      const label = [...new Set(parts.filter(Boolean))]
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 255);
-      onChange(
-        ((address?.street || address?.name) && label) ||
-          `위도 ${latitude.toFixed(5)}, 경도 ${longitude.toFixed(5)}`
-      );
+      onChange(label || `위도 ${latitude.toFixed(5)}, 경도 ${longitude.toFixed(5)}`);
     } catch (error) {
       if (pending.current !== request) return;
       setError(

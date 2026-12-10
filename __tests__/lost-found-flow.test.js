@@ -71,7 +71,12 @@ async function mount(
       ...(native.storage ? { "@react-native-async-storage/async-storage": native.storage } : {}),
       "expo-modules-core": {
         uuid: { v4: () => "11111111-1111-4111-8111-111111111111" },
-        requireOptionalNativeModule: () => (native.locationUnavailable ? null : {}),
+        requireOptionalNativeModule: name =>
+          name === "PostAddress"
+            ? (native.postAddress ?? null)
+            : native.locationUnavailable
+              ? null
+              : {},
       },
       "../services/session": { subscribeSession: () => () => {} },
       "react-native": {
@@ -1030,23 +1035,27 @@ test("returning_to_the_same_editor_keeps_unsaved_draft_and_category", async () =
 });
 
 test.each([
-  ["LOST", "ios", "대구 달성군 예시로 1"],
-  ["FOUND", "android", "위도 35.67123, 경도 128.44123"],
-])("%s registration saves the GPS location on %s", async (type, platform, expected) => {
+  ["LOST", "ios", "localized", "대구 달성군 현풍읍 예시로 1"],
+  ["FOUND", "android", "localized", "대구 달성군 현풍읍 예시로 1"],
+  ["FOUND", "android", "timeout", "위도 35.67123, 경도 128.44123"],
+  ["LOST", "ios", "english", "위도 35.67123, 경도 128.44123"],
+])("%s uses GPS location on %s (%s)", async (type, platform, result, expected) => {
   jest.useFakeTimers();
   const coords = { latitude: 35.67123, longitude: 128.44123 };
   const createLostItem = jest.fn(async () => lostItem(20, { type }));
-  const reverseGeocodeAsync = jest.fn(() =>
-    platform === "ios"
-      ? Promise.resolve([
-          {
-            city: "대구",
-            district: "달성군",
-            street: "예시로",
-            streetNumber: "1",
-          },
-        ])
-      : new Promise(() => {})
+  const systemAddress = jest.fn(async () => [
+    { city: "Daegu", street: "Yesi-ro", streetNumber: "1" },
+  ]);
+  const koreanAddress = jest.fn(() =>
+    result === "timeout"
+      ? new Promise(() => {})
+      : Promise.resolve({
+          city: "대구",
+          subregion: "달성군",
+          district: "현풍읍",
+          street: "예시로",
+          streetNumber: "1",
+        })
   );
   const h = await mount(
     "app/features/(tabs)/lost-found/write.js",
@@ -1058,12 +1067,13 @@ test.each([
       platform,
       picker: {},
       pickerAvailable: false,
+      postAddress: result === "english" ? null : { reverseGeocodeAsync: koreanAddress },
       location: {
         Accuracy: { High: 4 },
         requestForegroundPermissionsAsync: async () => ({ granted: true }),
         hasServicesEnabledAsync: async () => true,
         getCurrentPositionAsync: async () => ({ coords }),
-        reverseGeocodeAsync,
+        reverseGeocodeAsync: systemAddress,
       },
     }
   );
@@ -1079,8 +1089,13 @@ test.each([
     await act(async () => {
       selecting = button(h, "현재 위치 선택").props.onPress();
     });
-    expect(reverseGeocodeAsync).toHaveBeenCalledWith(coords);
-    if (platform === "android") {
+    if (result === "english") {
+      expect(systemAddress).toHaveBeenCalledWith(coords);
+    } else {
+      expect(koreanAddress).toHaveBeenCalledWith(coords.latitude, coords.longitude);
+      expect(systemAddress).not.toHaveBeenCalled();
+    }
+    if (result === "timeout") {
       expect(button(h, "게시글 저장").props.disabled).toBe(true);
       await act(async () => jest.advanceTimersByTimeAsync(3000));
     }
