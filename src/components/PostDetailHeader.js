@@ -17,6 +17,7 @@ export default function PostDetailHeader({
   busy,
   post,
   palette,
+  children,
 }) {
   const [feedback, setFeedback] = useState(null);
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
@@ -30,6 +31,7 @@ export default function PostDetailHeader({
   ];
   const tint = palette?.textSecondary ?? "#737373";
   const showShareMenu = Boolean(post && shareMenuOpen && !busy);
+  const showMoreMenu = Boolean(menuOpen && children);
 
   async function shareExternally() {
     if (!post || busy) return;
@@ -56,7 +58,7 @@ export default function PostDetailHeader({
   }
 
   return (
-    <View style={showShareMenu ? styles.raisedHeader : undefined}>
+    <View style={showShareMenu || showMoreMenu ? styles.raisedHeader : undefined}>
       <View style={styles.header}>
         <Action label={backLabel} disabled={busy} onPress={onBack} style={glass}>
           <BackIcon color={palette?.textPrimary} />
@@ -89,23 +91,28 @@ export default function PostDetailHeader({
           </Action>
         </View>
         {showShareMenu ? (
-          <PostDetailMenu palette={palette} style={styles.shareMenu}>
-            <Action
+          <PostDetailMenu palette={palette} style={styles.popover}>
+            <PostDetailMenuItem
               label="채팅으로 공유"
-              style={styles.shareAction}
+              icon="chatbubble-outline"
+              palette={palette}
               onPress={() => {
                 setShareMenuOpen(false);
                 setFeedback(null);
                 setChoosingRoom(true);
               }}
-            >
-              <Icon name="chatbubble-outline" color={tint} size={19} />
-              <Text style={{ color: palette?.textPrimary }}>채팅으로 공유</Text>
-            </Action>
-            <Action label="외부로 공유" style={styles.shareAction} onPress={shareExternally}>
-              <Icon name="share-outline" color={tint} size={19} />
-              <Text style={{ color: palette?.textPrimary }}>외부로 공유</Text>
-            </Action>
+            />
+            <PostDetailMenuItem
+              label="외부로 공유"
+              icon="share-outline"
+              palette={palette}
+              onPress={shareExternally}
+            />
+          </PostDetailMenu>
+        ) : null}
+        {showMoreMenu ? (
+          <PostDetailMenu palette={palette} style={styles.popover}>
+            {children}
           </PostDetailMenu>
         ) : null}
       </View>
@@ -144,6 +151,24 @@ export function PostDetailMenu({ children, palette, style }) {
   );
 }
 
+export function PostDetailMenuItem({
+  label,
+  title = label,
+  icon,
+  palette = Colors.light,
+  destructive,
+  ...action
+}) {
+  const danger = palette === Colors.dark ? palette.error : "#B42318";
+  const color = destructive ? danger : palette.textPrimary;
+  return (
+    <Action {...action} label={label} style={styles.menuItem}>
+      <Icon name={icon} color={destructive ? color : palette.textSecondary} size={19} />
+      <Text style={[styles.menuLabel, { color }]}>{title}</Text>
+    </Action>
+  );
+}
+
 const styles = StyleSheet.create({
   raisedHeader: { zIndex: 3, overflow: "visible" },
   header: {
@@ -151,23 +176,28 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 28,
     paddingBottom: 12,
+    overflow: "visible",
   },
   glass: { backgroundColor: "#F8F8F8", borderWidth: 1, borderColor: "#FFFFFF", borderRadius: 24 },
   tools: { flexDirection: "row" },
   feedback: { marginHorizontal: 28, marginBottom: 8, textAlign: "right", fontSize: 13 },
-  menu: { marginHorizontal: 28, padding: 12, gap: 4 },
-  shareMenu: {
+  menu: { padding: 8 },
+  popover: {
     position: "absolute",
     top: "100%",
     right: 28,
     marginTop: -8,
-    marginHorizontal: 0,
-    minWidth: 170,
+    width: 172,
+    maxWidth: "80%",
+    zIndex: 1,
   },
-  shareAction: {
+  menuItem: {
     flexDirection: "row",
     justifyContent: "flex-start",
+    alignSelf: "stretch",
     gap: 10,
     paddingHorizontal: 8,
+    paddingVertical: 6,
   },
+  menuLabel: { flexShrink: 1 },
 });

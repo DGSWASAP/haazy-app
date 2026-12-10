@@ -55,23 +55,9 @@ function createLostStyles(palette) {
     detailText: { flex: 1, gap: 3 },
     detailValue: { fontSize: 15, lineHeight: 22, fontWeight: "600", color: palette.textPrimary },
     description: { color: palette.textPrimary, fontSize: 16, lineHeight: 25 },
-    secondaryAction: {
-      minHeight: 46,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      padding: 12,
-    },
     text: { fontSize: 15, lineHeight: 23, color: palette.textSecondary },
     note: { fontSize: 13, lineHeight: 20, color: palette.textSecondary },
     error: { color: errorColor, lineHeight: 22 },
-    destructive: {
-      alignItems: "center",
-      padding: 14,
-      borderRadius: 10,
-      borderColor: errorColor,
-      borderWidth: 1,
-    },
   });
 }
 

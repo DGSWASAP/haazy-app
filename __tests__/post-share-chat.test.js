@@ -59,16 +59,28 @@ test.each(["ios", "android"])(
       "../services/session": { getSession },
       "../../services/api/chat/chatApi": { fetchConversationPage, createChatMessage },
     });
-    const { default: Header, PostDetailMenu } = load("src/components/PostDetailHeader.js");
+    const {
+      default: Header,
+      PostDetailMenu,
+      PostDetailMenuItem,
+    } = load("src/components/PostDetailHeader.js");
     const LiquidGlass = load("src/components/LiquidGlass.js").default;
     const post = {
       path: "/features/(tabs)/home/Home",
       params: { postId: "12" },
       title: "게시글 제목",
     };
+    function HeaderWithMenu() {
+      const [menuOpen, setMenuOpen] = React.useState(false);
+      return React.createElement(
+        Header,
+        { post, homeLabel: "커뮤니티 홈", menuOpen, onMore: () => setMenuOpen(open => !open) },
+        React.createElement(PostDetailMenuItem, { label: "게시글 신고", icon: "flag-outline" })
+      );
+    }
     let tree;
     await act(async () => {
-      tree = create(React.createElement(Header, { post, homeLabel: "커뮤니티 홈" }));
+      tree = create(React.createElement(HeaderWithMenu));
     });
     const button = label => tree.root.findByProps({ accessibilityLabel: label }).props;
     const press = label => act(async () => button(label).onPress());
@@ -88,9 +100,21 @@ test.each(["ios", "android"])(
       }
     };
     try {
+      await press("게시글 더보기");
+      const moreMenu = tree.root.findByType(PostDetailMenu);
+      const popoverStyle = moreMenu.props.style;
+      expect(popoverStyle).toMatchObject({
+        position: "absolute",
+        top: "100%",
+        right: 28,
+        width: 172,
+      });
+      expect(moreMenu.findByProps({ accessibilityLabel: "게시글 신고" })).toBeDefined();
+
       await press("게시글 공유");
       const shareMenu = tree.root.findByType(PostDetailMenu);
-      expect(shareMenu.props.style).toMatchObject({ position: "absolute", top: "100%", right: 28 });
+      expect(shareMenu.props.style).toBe(popoverStyle);
+      expect(shareMenu.findAllByProps({ accessibilityLabel: "게시글 신고" })).toHaveLength(0);
       checkGlass(shareMenu);
       await press("채팅으로 공유");
       const modal = tree.root.findByType("Modal");
