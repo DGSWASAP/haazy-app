@@ -1,5 +1,5 @@
-import App from "./screens/App";
+import { Redirect } from "expo-router";
 
-export default function Page() {
-    return <App />;
+export default function Index() {
+  return <Redirect href="/features/main" />;
 }

@@ -1,0 +1,36 @@
+buildscript {
+  repositories {
+    google()
+    mavenCentral()
+    gradlePluginPortal()
+  }
+  dependencies {
+    classpath("org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:2.2.20")
+  }
+}
+
+apply plugin: "com.android.library"
+apply plugin: "expo-module-gradle-plugin"
+apply plugin: "org.jetbrains.kotlin.plugin.compose"
+
+group = "com.heepal.haazyrn.glass"
+version = "1.0.0"
+
+android {
+  namespace "com.heepal.haazyrn.glass"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+  buildFeatures {
+    compose true
+  }
+}
+
+dependencies {
+  implementation("io.github.kyant0:backdrop:1.0.0")
+  implementation("androidx.compose.runtime:runtime:1.9.4")
+  implementation("androidx.compose.foundation:foundation:1.9.4")
+  implementation("androidx.compose.ui:ui:1.9.4")
+  implementation("androidx.compose.ui:ui-graphics:1.9.4")
+}

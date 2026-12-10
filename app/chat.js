@@ -1,54 +1,44 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Platform, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import ChatScreen from './screens/ChatScreen';
+import WebSplitChatView from './screens/WebSplitChatView';
 import {
     createChatMessage,
     fetchChatMessages,
-    getChatApiConfigError,
+    getLocalConversationMessages,
 } from './services/chatApi';
 import { publishConversationUpdate } from './services/conversationEvents';
 
 // 채팅 화면과 API 상태를 연결하는 라우트입니다.
+// 웹 환경에서는 1/3(목록) + 2/3(채팅) 분할 화면(인스타 DM 스타일)을 제공합니다.
 export default function ChatPage() {
     const params = useLocalSearchParams();
-    const conversationId = params.conversationId || process.env.EXPO_PUBLIC_DEFAULT_CONVERSATION_ID;
-    const [messages, setMessages] = useState([]);
-    const [isLoading, setIsLoading] = useState(true);
+    const conversationId = params.conversationId || '1';
+    const { width } = useWindowDimensions();
+    const isSplitLayout = Platform.OS === 'web' || width >= 768;
+
+    const [messages, setMessages] = useState(() => getLocalConversationMessages(conversationId));
+    const [isLoading, setIsLoading] = useState(false);
     const [isSending, setIsSending] = useState(false);
     const [errorMessage, setErrorMessage] = useState('');
-    const configError = getChatApiConfigError();
-    const apiEnabled = !configError && !!conversationId;
 
-    const loadMessages = useCallback(async ({ showLoading = true } = {}) => {
-        // Keep the chat UI immediately usable before a backend is configured.
-        if (!apiEnabled) {
-            setIsLoading(false);
-            return;
-        }
-
+    const loadMessages = useCallback(async ({ showLoading = false } = {}) => {
         if (showLoading) setIsLoading(true);
         setErrorMessage('');
         try {
-            // Add the signed-in user's token here when authentication is added.
-            setMessages(await fetchChatMessages({ conversationId }));
+            const data = await fetchChatMessages({ conversationId });
+            setMessages(data);
         } catch (error) {
             setErrorMessage(error.message || '메시지를 불러오지 못했습니다.');
         } finally {
             if (showLoading) setIsLoading(false);
         }
-    }, [apiEnabled, conversationId]);
+    }, [conversationId]);
 
     useEffect(() => {
         loadMessages();
     }, [loadMessages]);
-
-    useEffect(() => {
-        if (!apiEnabled) return undefined;
-
-        // 상대방의 읽음 상태와 새 메시지를 주기적으로 반영합니다.
-        const refreshTimer = setInterval(() => loadMessages({ showLoading: false }), 10000);
-        return () => clearInterval(refreshTimer);
-    }, [apiEnabled, loadMessages]);
 
     const handleSendMessage = useCallback(async (message) => {
         if (!conversationId) return;
@@ -80,6 +70,10 @@ export default function ChatPage() {
         });
     }, [conversationId, params.partnerAvatar, params.partnerName]);
 
+    if (isSplitLayout) {
+        return <WebSplitChatView initialConversationId={conversationId} />;
+    }
+
     return (
         <ChatScreen
             conversationId={conversationId}
@@ -91,8 +85,9 @@ export default function ChatPage() {
             isSending={isSending}
             errorMessage={errorMessage}
             onRetry={loadMessages}
-            onSendMessage={apiEnabled ? handleSendMessage : undefined}
+            onSendMessage={handleSendMessage}
             onMessageSent={handleConversationUpdate}
+            initialSearch={params.search === 'true'}
         />
     );
 }

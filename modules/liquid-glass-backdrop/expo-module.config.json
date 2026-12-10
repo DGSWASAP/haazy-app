@@ -1,0 +1,7 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["com.heepal.haazyrn.glass.LiquidGlassBackdropModule"]
+  },
+  "coreFeatures": ["compose"]
+}

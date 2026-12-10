@@ -1,0 +1,26 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="120" height="45" viewBox="0 0 120 45" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="&#235;&#178;&#132;&#237;&#138;&#188;">
+<path id="Rectangle 54" d="M0 22.5C0 10.0736 10.0736 0 22.5 0H97.5C109.926 0 120 10.0736 120 22.5C120 34.9264 109.926 45 97.5 45H22.5C10.0736 45 0 34.9264 0 22.5Z" fill="#313131" fill-opacity="0.1"/>
+<g id="Rectangle 55" filter="url(#filter1_d_0_24)">
+<rect x="56" y="3" width="57" height="38" rx="19" fill="white"/>
+</g>
+<g id="akar-icons:home">
+<path id="Vector" d="M41.75 29.5833V22.2893C41.75 21.7015 41.6304 21.1199 41.3986 20.5798C41.1667 20.0397 40.8274 19.5524 40.4012 19.1476L33.4928 12.5858C33.0902 12.2033 32.556 11.99 32.0005 11.99C31.4451 11.99 30.9109 12.2033 30.5083 12.5858L23.5987 19.1476C23.1726 19.5524 22.8333 20.0397 22.6014 20.5798C22.3696 21.1199 22.25 21.7015 22.25 22.2893V29.5833C22.25 30.158 22.4783 30.7091 22.8846 31.1154C23.2909 31.5217 23.842 31.75 24.4167 31.75H39.5833C40.158 31.75 40.7091 31.5217 41.1154 31.1154C41.5217 30.7091 41.75 30.158 41.75 29.5833Z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#BEBEBE"/>
+</g>
+<circle id="Ellipse 50" cx="85" cy="17" r="9" stroke-width="2" stroke="black"/>
+<path id="Rectangle 56" d="M78 22.5V23.5L78 31C78 33.2091 79.7909 35 82 35H88C90.2092 35 92 33.2091 92 31V22.5609L92 24" stroke-width="2" stroke="black"/>
+<path id="Vector 9" d="M92 28L96.5 24" stroke="black"/>
+</g>
+<defs>
+<filter id="filter1_d_0_24" x="54" y="2" width="61" height="42" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="1"/>
+<feGaussianBlur stdDeviation="1"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.25 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_24"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_24" result="shape"/>
+</filter>
+</defs>
+</svg>
