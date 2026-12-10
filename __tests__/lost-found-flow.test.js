@@ -1037,8 +1037,11 @@ test("returning_to_the_same_editor_keeps_unsaved_draft_and_category", async () =
 test.each([
   ["LOST", "ios", "localized", "대구 달성군 현풍읍 예시로 1"],
   ["FOUND", "android", "localized", "대구 달성군 현풍읍 예시로 1"],
-  ["FOUND", "android", "timeout", "위도 35.67123, 경도 128.44123"],
-  ["LOST", "ios", "english", "위도 35.67123, 경도 128.44123"],
+  ["FOUND", "android", "slow", "대구 달성군 현풍읍 예시로 1"],
+  ["LOST", "ios", "locality", "대구 달성군 현풍읍"],
+  ["FOUND", "android", "timeout", "본관 앞"],
+  ["LOST", "ios", "english", "본관 앞"],
+  ["FOUND", "android", "legacy", ""],
 ])("%s uses GPS location on %s (%s)", async (type, platform, result, expected) => {
   jest.useFakeTimers();
   const coords = { latitude: 35.67123, longitude: 128.44123 };
@@ -1046,17 +1049,17 @@ test.each([
   const systemAddress = jest.fn(async () => [
     { city: "Daegu", street: "Yesi-ro", streetNumber: "1" },
   ]);
-  const koreanAddress = jest.fn(() =>
-    result === "timeout"
-      ? new Promise(() => {})
-      : Promise.resolve({
-          city: "대구",
-          subregion: "달성군",
-          district: "현풍읍",
-          street: "예시로",
-          streetNumber: "1",
-        })
-  );
+  const address = { city: "대구", subregion: "달성군", district: "현풍읍" };
+  const detailedAddress = { ...address, street: "예시로", streetNumber: "1" };
+  const koreanAddress = jest.fn(() => {
+    if (result === "timeout") return new Promise(() => {});
+    if (result === "legacy") return Promise.resolve(null);
+    if (result === "slow")
+      return new Promise(resolve => setTimeout(() => resolve(detailedAddress), 4500));
+    return Promise.resolve(
+      result === "locality" ? { ...address, street: "Yesi-ro" } : detailedAddress
+    );
+  });
   const h = await mount(
     "app/features/(tabs)/lost-found/write.js",
     { createLostItem },
@@ -1083,6 +1086,9 @@ test.each([
       button(h, "지갑").props.onPress();
       field(h, "제목").props.onChangeText("지갑");
       field(h, "설명").props.onChangeText("검은 지갑");
+      field(h, "장소").props.onChangeText(
+        result === "legacy" ? "위도 35.67123, 경도 128.44123" : "본관 앞"
+      );
       field(h, "날짜").props.onChangeText("2026-11-07");
     });
     let selecting;
@@ -1097,13 +1103,24 @@ test.each([
     }
     if (result === "timeout") {
       expect(button(h, "게시글 저장").props.disabled).toBe(true);
-      await act(async () => jest.advanceTimersByTimeAsync(3000));
+      await act(async () => jest.advanceTimersByTimeAsync(8000));
+    }
+    if (result === "slow") {
+      await act(async () => jest.advanceTimersByTimeAsync(4500));
+    }
+    if (result === "english" || result === "timeout" || result === "legacy") {
+      expect(texts(h)).toContain("한국어 주소를 확인하지 못했어요. 장소를 직접 입력해주세요.");
     }
     expect(field(h, "장소").props.value).toBe(expected);
     await selecting;
+    if (result === "legacy") {
+      await act(async () => button(h, "게시글 저장").props.onPress());
+      expect(createLostItem).not.toHaveBeenCalled();
+      await act(async () => field(h, "장소").props.onChangeText("본관 앞"));
+    }
     await act(async () => button(h, "게시글 저장").props.onPress());
     expect(createLostItem).toHaveBeenCalledWith(
-      expect.objectContaining({ type, location: expected }),
+      expect.objectContaining({ type, location: expected || "본관 앞" }),
       "token-a"
     );
   } finally {

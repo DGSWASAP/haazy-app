@@ -7,8 +7,10 @@ import { Colors } from "../constants/theme/color";
 import { PostFormField, postForm } from "./PostForm";
 
 const POSITION_TIMEOUT_MS = 15000;
-const ADDRESS_TIMEOUT_MS = 3000;
+const ADDRESS_TIMEOUT_MS = 8000;
 const PERMISSION_ERROR = "위치 권한을 허용하거나 장소를 직접 입력해주세요.";
+const ADDRESS_ERROR = "한국어 주소를 확인하지 못했어요. 장소를 직접 입력해주세요.";
+const LEGACY_COORDINATE_LABEL = /^위도 -?\d+\.\d{3}(?:\d{2})?, 경도 -?\d+\.\d{3}(?:\d{2})?$/;
 
 async function withTimeout(operation, timeoutMs) {
   let timer;
@@ -24,33 +26,19 @@ async function withTimeout(operation, timeoutMs) {
   }
 }
 
-function getWebPosition() {
-  const geolocation = globalThis.navigator?.geolocation;
-  if (!geolocation) throw new Error("Browser geolocation is unavailable");
-  return new Promise((resolve, reject) => {
-    geolocation.getCurrentPosition(resolve, reject, {
-      enableHighAccuracy: true,
-      maximumAge: 0,
-      timeout: POSITION_TIMEOUT_MS,
-    });
-  });
-}
-
 async function getKoreanAddress(Location, coords) {
   const postAddress = requireOptionalNativeModule("PostAddress");
   const address = postAddress
     ? await postAddress.reverseGeocodeAsync(coords.latitude, coords.longitude)
     : (await Location.reverseGeocodeAsync(coords))[0];
-  const includesHangul = part => /[가-힣]/.test(part ?? "");
-  const street = includesHangul(address?.street) ? address.street : null;
-  const detail = street ?? address?.name;
-  if (!includesHangul(detail)) return "";
+  if (!address) return "";
 
-  const areas = [address.region, address.city, address.subregion, address.district].filter(
-    includesHangul
-  );
-  const parts = [...areas, detail, street ? address.streetNumber : null].filter(Boolean);
-  return [...new Set(parts)].join(" ").replace(/\s+/g, " ").trim().slice(0, 255);
+  const includesHangul = part => /[가-힣]/.test(part ?? "");
+  const street = includesHangul(address.street) ? address.street : null;
+  const areas = [address.region, address.city, address.subregion, address.district];
+  const parts = [...areas, street ?? address.name].filter(includesHangul);
+  if (street && address.streetNumber) parts.push(address.streetNumber);
+  return [...new Set(parts.map(part => part.replace(/\s+/g, " ").trim()))].join(" ").slice(0, 255);
 }
 
 export default function PostLocationField({
@@ -85,34 +73,29 @@ export default function PostLocationField({
     setLocating(true);
     setError("");
     try {
-      let Location;
-      if (Platform.OS !== "web") {
-        if (!requireOptionalNativeModule("ExpoLocation"))
-          throw new Error("ExpoLocation is unavailable");
-        Location = require("expo-location");
-        const servicesEnabled = await withTimeout(
-          Location.hasServicesEnabledAsync(),
-          POSITION_TIMEOUT_MS
-        );
-        if (pending.current !== request) return;
-        if (!servicesEnabled) {
-          setError("기기의 위치 서비스를 켜거나 장소를 직접 입력해주세요.");
-          return;
-        }
-        const permission = await Location.requestForegroundPermissionsAsync();
-        if (pending.current !== request) return;
-        if (!permission.granted) {
-          setError(PERMISSION_ERROR);
-          return;
-        }
+      if (!requireOptionalNativeModule("ExpoLocation"))
+        throw new Error("ExpoLocation is unavailable");
+      const Location = require("expo-location");
+      const servicesEnabled = await withTimeout(
+        Location.hasServicesEnabledAsync(),
+        POSITION_TIMEOUT_MS
+      );
+      if (pending.current !== request) return;
+      if (!servicesEnabled) {
+        setError("기기의 위치 서비스를 켜거나 장소를 직접 입력해주세요.");
+        return;
+      }
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (pending.current !== request) return;
+      if (!permission.granted) {
+        setError(PERMISSION_ERROR);
+        return;
       }
 
-      const { coords } = await (Location
-        ? withTimeout(
-            Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
-            POSITION_TIMEOUT_MS
-          )
-        : getWebPosition());
+      const { coords } = await withTimeout(
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+        POSITION_TIMEOUT_MS
+      );
       if (pending.current !== request || isDisabled.current) return;
       const { latitude, longitude } = coords;
       if (
@@ -123,18 +106,18 @@ export default function PostLocationField({
       )
         throw new Error("Invalid location coordinates");
 
-      const label = Location
-        ? await withTimeout(getKoreanAddress(Location, coords), ADDRESS_TIMEOUT_MS).catch(() => "")
-        : "";
-      if (pending.current !== request || isDisabled.current) return;
-      onChange(label || `위도 ${latitude.toFixed(5)}, 경도 ${longitude.toFixed(5)}`);
-    } catch (error) {
-      if (pending.current !== request) return;
-      setError(
-        Platform.OS === "web" && error?.code === 1
-          ? PERMISSION_ERROR
-          : "현재 위치를 확인하지 못했어요. 장소를 직접 입력해주세요."
+      const label = await withTimeout(getKoreanAddress(Location, coords), ADDRESS_TIMEOUT_MS).catch(
+        () => ""
       );
+      if (pending.current !== request || isDisabled.current) return;
+      if (label) onChange(label);
+      else {
+        if (LEGACY_COORDINATE_LABEL.test(value)) onChange("");
+        setError(ADDRESS_ERROR);
+      }
+    } catch {
+      if (pending.current === request)
+        setError("현재 위치를 확인하지 못했어요. 장소를 직접 입력해주세요.");
     } finally {
       if (pending.current === request) {
         pending.current = null;
@@ -163,25 +146,27 @@ export default function PostLocationField({
           { color: palette.textPrimary, backgroundColor: palette.surfaceElevated },
         ]}
       />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="현재 위치 선택"
-        accessibilityHint="게시글에 표시할 장소에 현재 위치를 입력합니다."
-        accessibilityState={{ busy: locating, disabled: Boolean(disabled || locating) }}
-        disabled={disabled || locating}
-        onPress={selectCurrentLocation}
-        style={styles.locate}
-      >
-        <Ionicons
-          name="location-outline"
-          size={20}
-          color={palette.textPrimary}
-          accessible={false}
-        />
-        <Text style={{ color: palette.textPrimary }}>
-          {locating ? "현재 위치 확인 중…" : "현재 위치 선택"}
-        </Text>
-      </Pressable>
+      {Platform.OS !== "web" ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="현재 위치 선택"
+          accessibilityHint="게시글에 표시할 장소에 현재 위치를 입력합니다."
+          accessibilityState={{ busy: locating, disabled: Boolean(disabled || locating) }}
+          disabled={disabled || locating}
+          onPress={selectCurrentLocation}
+          style={styles.locate}
+        >
+          <Ionicons
+            name="location-outline"
+            size={20}
+            color={palette.textPrimary}
+            accessible={false}
+          />
+          <Text style={{ color: palette.textPrimary }}>
+            {locating ? "현재 위치 확인 중…" : "현재 위치 선택"}
+          </Text>
+        </Pressable>
+      ) : null}
       {error ? (
         <Text accessibilityRole="alert" style={{ color: palette.textPrimary }}>
           {error}

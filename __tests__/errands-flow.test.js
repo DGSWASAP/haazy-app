@@ -490,18 +490,14 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
   }
 });
 
-test("errand creation saves the latest browser position after retrying a denied request", async () => {
+test("web errand creation accepts a typed place without requesting coordinates", async () => {
   const createErrand = jest.fn(async () => 15);
-  const getCurrentPosition = jest
-    .fn()
-    .mockImplementationOnce((_resolve, reject) => reject({ code: 1 }))
-    .mockImplementationOnce(resolve =>
-      resolve({ coords: { latitude: 35.67123, longitude: 128.44123 } })
-    );
+  const getCurrentPosition = jest.fn();
   const h = await mount("app/features/(tabs)/errands-write.js", { createErrand }, {}, "web", {
     globalThis: { navigator: { geolocation: { getCurrentPosition } } },
   });
   try {
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "현재 위치 선택" })).toHaveLength(0);
     const fields = h.tree.root.findAllByType("TextInput");
     await act(async () => {
       fields[0].props.onChangeText("제목");
@@ -509,33 +505,10 @@ test("errand creation saves the latest browser position after retrying a denied 
       fields[2].props.onChangeText("본관 앞");
       fields[3].props.onChangeText("20");
     });
-    expect(getCurrentPosition).not.toHaveBeenCalled();
-    const locate = () => h.tree.root.findByProps({ accessibilityLabel: "현재 위치 선택" });
-    await act(async () => locate().props.onPress());
-    expect(texts(h.tree)).toContain("위치 권한을 허용하거나 장소를 직접 입력해주세요.");
-    expect(fields[2].props.value).toBe("본관 앞");
-    await act(async () => locate().props.onPress());
-    expect(getCurrentPosition.mock.calls).toEqual([
-      [
-        expect.any(Function),
-        expect.any(Function),
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
-      ],
-      [
-        expect.any(Function),
-        expect.any(Function),
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
-      ],
-    ]);
     await act(async () => card(h.tree, "작성 완료").props.onPress());
+    expect(getCurrentPosition).not.toHaveBeenCalled();
     expect(createErrand).toHaveBeenCalledWith(
-      {
-        categoryId: 1,
-        title: "제목",
-        content: "설명",
-        price: 20,
-        location: "위도 35.67123, 경도 128.44123",
-      },
+      { categoryId: 1, title: "제목", content: "설명", price: 20, location: "본관 앞" },
       "token"
     );
   } finally {
