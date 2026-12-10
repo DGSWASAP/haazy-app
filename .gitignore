@@ -52,24 +52,7 @@ credentials/
 .mcp.json
 .idea/
 .vscode/
-.ai/mcp/
 
 # agent environment config
 CLAUDE.md
-.claude/
-
-# IDE Platform config
-.kiro/
-
-# Postman
-.postman/
-postman/
-
-# local artifacts
-artifacts/
-
-_bmad
-_bmad-output
-.codex
-graphify-out/
-.superpowers/
+.claude/settings.local.json

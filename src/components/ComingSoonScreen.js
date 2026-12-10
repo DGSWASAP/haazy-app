@@ -1,15 +1,19 @@
-import { SEMANTIC } from "../constants/theme/color";
+import { Ionicons } from "@expo/vector-icons";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-export default function ComingSoonScreen({ title, icon, heading, description, topInset = 0 }) {
+export default function ComingSoonScreen({ title, icon, heading, description }) {
+  const insets = useSafeAreaInsets();
   return (
-    <ScrollView contentContainerStyle={[styles.container, { paddingTop: 24 + topInset }]}>
+    <ScrollView contentContainerStyle={[styles.container, { paddingTop: insets.top + 12 }]}>
       <Text style={styles.eyebrow}>HAAZY · OUR SCHOOL</Text>
       <Text accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
       <View style={styles.content}>
-        <View style={styles.icon}>{icon}</View>
+        <View style={styles.icon}>
+          <Ionicons name={icon} size={36} color="#608EFF" />
+        </View>
         <Text style={styles.badge}>준비 중</Text>
         <Text style={styles.heading}>{heading}</Text>
         <Text style={styles.description}>{description}</Text>
@@ -19,8 +23,8 @@ export default function ComingSoonScreen({ title, icon, heading, description, to
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, padding: 24, backgroundColor: SEMANTIC.background },
-  eyebrow: { color: "#8A91A0", fontSize: 10, fontWeight: "700", letterSpacing: 1.5, marginTop: 12 },
+  container: { flexGrow: 1, padding: 24, backgroundColor: "#F7F8FA" },
+  eyebrow: { color: "#8A91A0", fontSize: 10, fontWeight: "700", letterSpacing: 1.5 },
   title: { color: "#20242D", fontSize: 30, fontWeight: "800", marginTop: 8 },
   content: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 40 },
   icon: {

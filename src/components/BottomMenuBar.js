@@ -1,55 +1,41 @@
-import { Ionicons } from "@expo/vector-icons";
+import { BlurView } from "expo-blur";
 import { useEffect, useState } from "react";
-import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
-import { IMAGES } from "../constants/images";
-import { GlassSelectionGlyph, GlassSelectionIndicator, useReducedMotion } from "./GlassSelection";
-import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "./LiquidGlassBackdrop";
+import { Image, Keyboard, Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import LiquidGlassBackdrop from "../../modules/liquid-glass-backdrop";
+import { CompassGlyph, NavHomeGlyph, PlusGlyph, SendGlyph } from "./FigmaIcons";
 
-const TAB_CONFIG = {
-  "lost-found": {
-    icons: ["compass-outline", "compass"],
-    size: 28,
-  },
-  register: {
-    icons: ["add-circle-outline", "add-circle"],
-    size: 30,
-  },
-  chat: {
-    icons: ["paper-plane-outline", "paper-plane"],
-    size: 25,
-  },
-  "home/Home": {
-    icons: ["home-outline", "home"],
-    size: 26,
-  },
-  mypage: {
-    isAvatar: true,
-  },
-};
+const BRAND = require("../../assets/figma/brand.png");
 
-const INDICATOR_HEIGHT = 62;
-const INDICATOR_HORIZONTAL_PADDING = 12;
-const ICON_CONTAINER_HEIGHT = 54;
-const FULL_SCREEN_ROUTES = [
-  "errands-write",
-  "errand-detail",
-  "lost-found/write",
-  "lost-found/detail",
+const ITEMS = [
+  { routeName: "home/Home", label: "커뮤니티", center: 54, icon: "plus", size: 28, top: 19 },
+  { routeName: "errands", label: "대신해요", center: 130, icon: "compass", size: 28, top: 19 },
+  { routeName: "chat", label: "채팅", center: 195, icon: "send", size: 24, top: 22 },
+  { routeName: "main", label: "홈", center: 265, icon: "home", size: 26, top: 20 },
+  { routeName: "my-page", label: "마이페이지", center: 338, icon: "brand", size: 35, top: 16 },
 ];
 
-export default function BottomMenuBar({ state, descriptors, emitter, navigateToTab }) {
+function MenuIcon({ item, size }) {
+  if (item.icon === "brand") {
+    return <Image source={BRAND} resizeMode="cover" style={{ width: size, height: size, borderRadius: size / 2 }} />;
+  }
+  if (item.icon === "compass") return <CompassGlyph size={size} />;
+  if (item.icon === "plus") return <PlusGlyph size={size} />;
+  if (item.icon === "send") return <SendGlyph size={size} />;
+  return <NavHomeGlyph size={size} />;
+}
+
+export default function BottomMenuBar({ state, descriptors, navigation }) {
+  const { width } = useWindowDimensions();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const [rowWidth, setRowWidth] = useState(0);
-  const reduceMotion = useReducedMotion(rowWidth > 0);
 
   useEffect(() => {
     const show = Keyboard.addListener(
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
-      () => setKeyboardVisible(true)
+      () => setKeyboardVisible(true),
     );
     const hide = Keyboard.addListener(
       Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
-      () => setKeyboardVisible(false)
+      () => setKeyboardVisible(false),
     );
     return () => {
       show.remove();
@@ -57,195 +43,133 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
     };
   }, []);
 
-  const selectedRoute = state.routes[state.index];
-  const currentRoute = selectedRoute?.name;
-  const tabBarStyle = StyleSheet.flatten(descriptors[selectedRoute?.key]?.options?.tabBarStyle);
-  if (
-    keyboardVisible ||
-    tabBarStyle?.display === "none" ||
-    FULL_SCREEN_ROUTES.includes(currentRoute)
-  )
-    return null;
+  const activeName = state.routes[state.index]?.name;
+  if (keyboardVisible || activeName === "random-matching") return null;
 
-  const visibleRoutes = state.routes.filter(
-    route =>
-      !FULL_SCREEN_ROUTES.includes(route.name) && descriptors[route.key].options.href !== null
-  );
-  const selectedIndex = visibleRoutes.findIndex(route => route.key === selectedRoute?.key);
-  const itemWidth = visibleRoutes.length ? rowWidth / visibleRoutes.length : 0;
+  const visibleItems = ITEMS.map(item => ({
+    item,
+    route: state.routes.find(candidate => candidate.name === item.routeName),
+  })).filter(entry => entry.route);
+  const scale = Math.min(width / 402, 1);
+  const selected = ITEMS.find(item => item.routeName === activeName);
+  const s = value => value * scale;
+  const left = (width - s(380)) / 2;
+  const refreshKey = `${activeName}:${state.index}`;
 
   return (
-    <View pointerEvents="box-none" style={styles.container}>
-      <View style={[styles.bar, !hasNativeLiquidGlass && styles.fallbackGlass]}>
-        <LiquidGlassBackdrop style={styles.glass} />
-        <View style={styles.items} onLayout={event => setRowWidth(event.nativeEvent.layout.width)}>
-          {rowWidth > 0 && selectedIndex >= 0 && (
-            <GlassSelectionIndicator
-              index={selectedIndex}
-              itemWidth={itemWidth}
-              width={Math.min(INDICATOR_HEIGHT + INDICATOR_HORIZONTAL_PADDING * 2, itemWidth)}
-              reduceMotion={reduceMotion}
-              style={styles.activeIndicator}
-            />
-          )}
-          {visibleRoutes.map((route, index) => {
-            const isSelected = index === selectedIndex;
-            const { options } = descriptors[route.key];
-            const label = options.title || route.name;
-            const config = TAB_CONFIG[route.name] || {
-              icons: ["ellipse-outline", "ellipse"],
-              size: 24,
-            };
+    <View
+      pointerEvents="box-none"
+      style={[styles.overlay, { left, bottom: s(23), width: s(380), height: s(65) }]}
+    >
+      {Platform.OS === "android" ? (
+        <>
+          <View pointerEvents="none" style={[styles.glassBase, { left: s(10), width: s(370), height: s(65), borderRadius: s(50) }]} />
+          <LiquidGlassBackdrop
+            pointerEvents="none"
+            cornerRadius={s(50)}
+            refreshKey={refreshKey}
+            glassOpacity={0.1}
+            tintOpacity={0.52}
+            blurRadius={0}
+            lensSize={0}
+            lensDepth={0}
+            style={[styles.backdropGlass, { left: s(10), width: s(370), height: s(65) }]}
+          />
+        </>
+      ) : (
+        <BlurView
+          intensity={0}
+          tint="light"
+          experimentalBlurMethod="dimezisBlurView"
+          pointerEvents="none"
+          style={[styles.glassBase, { left: s(10), width: s(370), height: s(65), borderRadius: s(50) }]}
+        />
+      )}
 
-            return (
-              <Pressable
-                key={route.key}
-                accessibilityRole="tab"
-                accessibilityLabel={options.tabBarAccessibilityLabel || label}
-                accessibilityState={{ selected: isSelected }}
-                onPress={() => {
-                  const event = emitter.emit({
-                    type: "tabPress",
-                    target: route.key,
-                    canPreventDefault: true,
-                  });
-                  if (!isSelected && !event.defaultPrevented) {
-                    navigateToTab(route.key);
-                  }
-                }}
-                onLongPress={() => emitter.emit({ type: "tabLongPress", target: route.key })}
-                style={({ pressed }) => [styles.item, pressed && styles.pressed]}
-              >
-                <View style={styles.icon}>
-                  {config.isAvatar ? (
-                    <View style={[styles.avatarCircle, isSelected && styles.activeAvatarCircle]}>
-                      <Image
-                        source={IMAGES.LOGO}
-                        style={styles.avatarImage}
-                        resizeMode="contain"
-                        accessible={false}
-                      />
-                    </View>
-                  ) : rowWidth > 0 && selectedIndex >= 0 ? (
-                    <GlassSelectionGlyph
-                      width={config.size}
-                      index={index}
-                      selectedIndex={selectedIndex}
-                      reduceMotion={reduceMotion}
-                      style={styles.glyph}
-                      renderGlyph={filled => (
-                        <Ionicons
-                          name={config.icons[filled ? 1 : 0]}
-                          size={config.size}
-                          color="#000000"
-                          accessible={false}
-                        />
-                      )}
-                    />
-                  ) : (
-                    <Ionicons
-                      name={config.icons[isSelected ? 1 : 0]}
-                      size={config.size}
-                      color="#000000"
-                      accessible={false}
-                    />
-                  )}
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      {selected ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.selectedPill,
+            { left: s(selected.center - 40.5), top: s(3), width: s(81), height: s(59), borderRadius: s(50) },
+          ]}
+        />
+      ) : null}
+
+      {visibleItems.map(({ item, route }) => {
+        const options = descriptors[route.key]?.options || {};
+        return (
+          <Pressable
+            key={route.key}
+            accessibilityRole="tab"
+            accessibilityLabel={options.tabBarAccessibilityLabel || item.label}
+            accessibilityState={{ selected: activeName === route.name }}
+            onPress={() => {
+              const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+              if (activeName !== route.name && !event.defaultPrevented) navigation.navigate(route.name, route.params);
+            }}
+            onLongPress={() => navigation.emit({ type: "tabLongPress", target: route.key })}
+            style={({ pressed }) => [
+              styles.item,
+              { left: s(item.center - 38), width: s(76), height: s(65) },
+              pressed && styles.pressed,
+            ]}
+          >
+            <View
+              pointerEvents="none"
+              style={[
+                styles.icon,
+                {
+                  left: s(38 - item.size / 2),
+                  top: s(item.top),
+                  width: s(item.size),
+                  height: s(item.size),
+                  borderRadius: item.icon === "brand" ? s(item.size / 2) : 0,
+                },
+              ]}
+            >
+              <MenuIcon item={item} size={s(item.size)} />
+            </View>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  overlay: {
     position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
+    top: undefined,
+    alignSelf: "center",
+    overflow: "visible",
+    zIndex: 20,
+  },
+  glassBase: {
+    position: "absolute",
+    top: 0,
+    overflow: "hidden",
+    backgroundColor: "rgba(255,255,255,0.52)",
+  },
+  backdropGlass: {
+    position: "absolute",
+    top: 0,
     backgroundColor: "transparent",
-    paddingHorizontal: 20,
-    paddingTop: 4,
-    paddingBottom: Platform.OS === "ios" ? 14 : 12,
-    alignItems: "center",
   },
-  bar: {
-    width: "100%",
-    maxWidth: 420,
-    height: 68,
-    borderRadius: 34,
-    paddingHorizontal: 8,
-    borderWidth: 1.5,
-    borderColor: "transparent",
+  selectedPill: {
+    position: "absolute",
+    backgroundColor: "rgba(205,205,205,0.26)",
   },
-  glass: { borderRadius: 34 },
-  fallbackGlass: {
-    backgroundColor: "rgba(255, 255, 255, 0.72)",
-    borderColor: "rgba(255, 255, 255, 0.65)",
-    ...(Platform.OS === "ios"
-      ? { boxShadow: "0 6px 32px rgba(0, 0, 0, 0.16)" }
-      : {
-          shadowColor: "#000000",
-          shadowOffset: { width: 0, height: 6 },
-          shadowOpacity: 0.16,
-          shadowRadius: 16,
-        }),
-    elevation: 8,
-    ...(Platform.OS === "web"
-      ? {
-          backdropFilter: "blur(24px)",
-          WebkitBackdropFilter: "blur(24px)",
-        }
-      : {}),
-  },
-  items: { flex: 1, flexDirection: "row" },
   item: {
-    flex: 1,
-    height: "100%",
+    position: "absolute",
+    top: 0,
     alignItems: "center",
     justifyContent: "center",
   },
   icon: {
-    height: ICON_CONTAINER_HEIGHT,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  glyph: { height: ICON_CONTAINER_HEIGHT },
-  activeIndicator: {
     position: "absolute",
-    top: "50%",
-    marginTop: -INDICATOR_HEIGHT / 2,
-    height: INDICATOR_HEIGHT,
-    backgroundColor: "rgba(110, 115, 125, 0.12)",
-    borderRadius: INDICATOR_HEIGHT / 2,
-  },
-  avatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
-    overflow: "hidden",
-    opacity: 0.75,
   },
-  activeAvatarCircle: {
-    opacity: 1,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  avatarImage: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-  },
-  pressed: {
-    opacity: 0.7,
-  },
+  pressed: { opacity: 0.65 },
 });

@@ -1,68 +1,54 @@
-import { Platform, StyleSheet, View } from "react-native";
-import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "./LiquidGlassBackdrop";
+import { LinearGradient } from 'expo-linear-gradient';
+import { Platform, View, StyleSheet } from 'react-native';
+import LiquidGlassBackdrop from '../../modules/liquid-glass-backdrop';
 
 let NativeBlurView = null;
-if (!hasNativeLiquidGlass && Platform.OS !== "android") {
-  try {
-    NativeBlurView = require("expo-blur").BlurView;
-  } catch {
-    // 이전 dev client에서도 반투명 유리 표면을 유지합니다.
-  }
+try {
+    NativeBlurView = require('expo-blur').BlurView;
+} catch {
+    // 이전 dev client에서도 반투명 유리 레이어는 유지합니다.
 }
 
-export default function LiquidGlass({
-  children,
-  style,
-  intensity = 45,
-  colorScheme = "light",
-  accessibilityViewIsModal,
-}) {
-  const dark = colorScheme === "dark";
-  return (
-    <View
-      accessibilityViewIsModal={accessibilityViewIsModal}
-      style={[styles.surface, style, styles.corners]}
-    >
-      {hasNativeLiquidGlass ? (
-        <LiquidGlassBackdrop colorScheme={colorScheme} style={styles.corners} />
-      ) : (
-        <>
-          {NativeBlurView ? (
-            <NativeBlurView
-              pointerEvents="none"
-              intensity={intensity}
-              tint={colorScheme}
-              style={StyleSheet.absoluteFill}
+function GlassBlur({ intensity, style }) {
+    return NativeBlurView
+        ? <NativeBlurView intensity={intensity} tint="light" experimentalBlurMethod="dimezisBlurView" style={style} />
+        : <View style={[style, styles.fallbackBlur]} />;
+}
+
+/** 반투명 블러, 하이라이트, 테두리를 갖는 재사용 유리 표면입니다. */
+export default function LiquidGlass({ children, style, intensity = 45, refreshKey }) {
+    const cornerRadius = StyleSheet.flatten(style)?.borderRadius ?? 0;
+
+    return (
+        <View style={[styles.surface, style]}>
+            {Platform.OS === 'android' ? (
+                <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.androidTint]} />
+            ) : (
+                <GlassBlur intensity={intensity} style={StyleSheet.absoluteFill} />
+            )}
+            <LinearGradient
+                pointerEvents="none"
+                colors={['rgba(255,255,255,0.56)', 'rgba(255,255,255,0.22)', 'rgba(255,255,255,0.34)']}
+                locations={[0, 0.48, 1]}
+                style={StyleSheet.absoluteFill}
             />
-          ) : null}
-          <View
-            pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              styles.rim,
-              dark ? styles.dark : styles.light,
-              styles.corners,
-            ]}
-          />
-        </>
-      )}
-      {children}
-    </View>
-  );
+            {Platform.OS === 'android' ? (
+                <LiquidGlassBackdrop
+                    pointerEvents="none"
+                    cornerRadius={cornerRadius}
+                    refreshKey={refreshKey}
+                    style={StyleSheet.absoluteFill}
+                />
+            ) : null}
+            <View pointerEvents="none" style={styles.rim} />
+            {children}
+        </View>
+    );
 }
 
 const styles = StyleSheet.create({
-  surface: { overflow: "hidden", boxShadow: "0 4px 16px rgba(0, 0, 0, 0.12)" },
-  corners: { borderRadius: 24 },
-  rim: { borderWidth: 1 },
-  light: {
-    backgroundColor: "rgba(255,255,255,0.72)",
-    borderColor: "rgba(255,255,255,0.76)",
-    borderTopColor: "rgba(255,255,255,0.96)",
-  },
-  dark: {
-    backgroundColor: "rgba(28,28,30,0.76)",
-    borderColor: "rgba(255,255,255,0.24)",
-    borderTopColor: "rgba(255,255,255,0.42)",
-  },
+    surface: { overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.18)' },
+    androidTint: { backgroundColor: 'rgba(255,255,255,0.18)' },
+    fallbackBlur: { backgroundColor: 'rgba(255,255,255,0.30)' },
+    rim: { ...StyleSheet.absoluteFillObject, borderWidth: 1, borderColor: 'rgba(255,255,255,0.80)' },
 });

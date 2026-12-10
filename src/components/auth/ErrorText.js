@@ -1,4 +1,5 @@
 import { StyleSheet, Text } from "react-native";
+import { LAYOUT } from "../../constants/layout/layout";
 import { SEMANTIC } from "../../constants/theme/color";
 import { FONT_SIZE } from "../../constants/theme/typography";
 
@@ -12,7 +13,6 @@ import { FONT_SIZE } from "../../constants/theme/typography";
  */
 export function ErrorText({ message, style }) {
   if (!message) return null;
-
   return (
     <Text style={[styles.text, style]} accessibilityRole="alert" accessibilityLiveRegion="polite">
       {message}
@@ -24,6 +24,7 @@ const styles = StyleSheet.create({
   text: {
     color: SEMANTIC.error,
     fontSize: FONT_SIZE.sm,
+    marginBottom: LAYOUT.spacing.sm,
     textAlign: "center",
     fontWeight: "500",
   },

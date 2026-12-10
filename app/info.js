@@ -1,18 +1,8 @@
-import { useLocalSearchParams } from "expo-router";
-import ConversationInfoScreen from "../src/screens/chat/ConversationInfoScreen";
-import SessionGate from "../src/components/SessionGate";
-import { useCurrentUser } from "../src/providers/CurrentUserProvider";
+import { useLocalSearchParams } from 'expo-router';
+import ConversationInfoScreen from './screens/ConversationInfoScreen';
 
-// 표시 정보는 전달받은 채팅방 ID로 서버에서 확인합니다.
+// 채팅에서 전달받은 상대 정보를 임시 정보 화면에 표시합니다.
 export default function ConversationInfoPage() {
-  const { conversationId } = useLocalSearchParams();
-  const { identityRevision } = useCurrentUser();
-  return (
-    <SessionGate>
-      <ConversationInfoScreen
-        key={JSON.stringify([identityRevision, conversationId])}
-        conversationId={conversationId}
-      />
-    </SessionGate>
-  );
+    const params = useLocalSearchParams();
+    return <ConversationInfoScreen conversationId={params.conversationId || ''} partnerId={params.partnerId || ''} partnerName={params.partnerName || '상대방'} partnerAvatar={params.partnerAvatar || ''} />;
 }

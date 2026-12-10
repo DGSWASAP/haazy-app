@@ -1,53 +1,44 @@
-import { ArchivoBlack_400Regular, useFonts } from "@expo-google-fonts/archivo-black";
-import { Oxygen_400Regular, Oxygen_700Bold } from "@expo-google-fonts/oxygen";
-import { DefaultTheme, Stack, ThemeProvider } from "expo-router";
-import * as SplashScreen from "expo-splash-screen";
+import { Stack, useSegments } from "expo-router";
+import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import PushNotifications from "../src/components/PushNotifications";
-import AppLoading from "../src/components/AppLoading";
-import { SEMANTIC } from "../src/constants/theme/color";
-import { CurrentUserProvider } from "../src/providers/CurrentUserProvider";
+import { Platform, View } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
-SplashScreen.preventAutoHideAsync();
-
-const navigationTheme = {
-  ...DefaultTheme,
-  colors: { ...DefaultTheme.colors, background: SEMANTIC.background },
-};
+let NavigationBar = null;
+try {
+  NavigationBar = require("expo-navigation-bar");
+} catch {}
 
 export default function RootLayout() {
-  const [loaded, error] = useFonts({
-    ArchivoBlack_400Regular,
-    Oxygen_400Regular,
-    Oxygen_700Bold,
+  const segments = useSegments();
+  const isRandomMatching = segments.includes("random-matching");
+  useFonts({
+    Pretendard: require("../assets/fonts/PretendardVariable.ttf"),
+    HannaAir: require("../assets/fonts/BMHANNAAir_ttf.ttf"),
   });
 
   useEffect(() => {
-    if (loaded || error) {
-      SplashScreen.hideAsync();
+    if (Platform.OS === "android" && NavigationBar) {
+      try {
+        NavigationBar.setBackgroundColorAsync(isRandomMatching ? "#000D1E" : "transparent");
+        NavigationBar.setPositionAsync("absolute");
+        NavigationBar.setButtonStyleAsync(isRandomMatching ? "light" : "dark");
+      } catch {}
     }
-  }, [loaded, error]);
-
-  if (!loaded && !error) {
-    return <AppLoading />;
-  }
+  }, [isRandomMatching]);
 
   return (
     <SafeAreaProvider>
-      {/* Route screens start below the status bar and notch. */}
-      <SafeAreaView style={{ flex: 1, backgroundColor: SEMANTIC.background }}>
-        <StatusBar style="dark" />
-        <CurrentUserProvider>
-          <PushNotifications />
-          <ThemeProvider value={navigationTheme}>
-            <Stack initialRouteName="index" screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="features" />
-            </Stack>
-          </ThemeProvider>
-        </CurrentUserProvider>
-      </SafeAreaView>
+      <View style={{ flex: 1, backgroundColor: isRandomMatching ? "#000D1E" : "#F2F2F2" }}>
+        <StatusBar hidden={isRandomMatching} style={isRandomMatching ? "light" : "dark"} translucent backgroundColor="transparent" />
+        <Stack initialRouteName="features" screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="features" />
+          <Stack.Screen name="chat" />
+          <Stack.Screen name="info" />
+          <Stack.Screen name="profile" />
+        </Stack>
+      </View>
     </SafeAreaProvider>
   );
 }
