@@ -1,11 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
 import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
+import RandomMatchIcon from "../../../assets/images/figma/rmicon.svg";
 import { IMAGES } from "../../constants/images";
 import { SEMANTIC } from "../../constants/theme/color";
 import { GlassSelectionGlyph, GlassSelectionIndicator, useReducedMotion } from "../GlassSelection";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../LiquidGlassBackdrop";
 import ErrandStatusHint from "./ErrandStatusHint";
 import styles, { TOGGLE_TAB_WIDTH } from "./styles";
+
+export const HOME_VIEW_OPTIONS = [
+  { value: "home", label: "홈", icon: "home-outline" },
+  { value: "matching", label: "랜덤 매칭", Icon: RandomMatchIcon },
+];
 
 export function HomeToggle({ options, value, onChange, glass = false }) {
   const selectedIndex = options.findIndex(option => option.value === value);

@@ -139,6 +139,126 @@ test("random matching posts no body and accepts new and already matched outcomes
   await assert.rejects(api.randomMatchErrand(15, "token"));
 });
 
+test("recommendation uses every page and skips ineligible, changed, and removed errands", async () => {
+  const active = (id, requesterId = 3) => ({
+    ...item,
+    id,
+    requesterId,
+    status: "MATCHING",
+    performerId: null,
+  });
+  const longId = "9007199254740993";
+  const calls = [];
+  const load = createLoader(
+    {
+      "../api": {
+        request: async (path, token, options) => {
+          calls.push({ path, token, ...options });
+          const page = options.query?.page;
+          if (path === "/api/users/me/blocks")
+            return {
+              page,
+              size: 100,
+              hasNext: page === 0,
+              totalPages: 2,
+              totalElements: 1,
+              content: page === 0 ? [] : [{ userId: 9, nickname: "차단된 회원" }],
+            };
+          if (path === "/api/errands/me/applications")
+            return {
+              page,
+              totalPages: 2,
+              content: page === 0 ? [] : [{ id: 30, errandId: 19, status: "APPLIED" }],
+            };
+          if (path === "/api/errands")
+            return {
+              number: page,
+              totalPages: 2,
+              content:
+                page === 0
+                  ? [
+                      item,
+                      active(16, 1),
+                      active(17, 9),
+                      { ...active(18), performerId: 4 },
+                      active(19),
+                      { ...active(20), status: "COMPLETED" },
+                      active(21),
+                      active(22),
+                    ]
+                  : [
+                      active(22),
+                      options.json.parse(
+                        `{"id":${longId},"requesterId":3,"title":"물","price":100,"status":"MATCHING","performerId":null}`
+                      ),
+                    ],
+            };
+          if (path === "/api/errands/21") return { ...active(21), status: "IN_PROGRESS" };
+          if (path === "/api/errands/22")
+            throw Object.assign(new Error("removed"), { status: 404 });
+          if (path === `/api/errands/${longId}`) return active(longId);
+          throw new Error(`Unexpected path: ${path}`);
+        },
+      },
+    },
+    { Math: { random: () => 0, min: Math.min, floor: Math.floor } }
+  );
+  const api = load("src/services/api/errand/errandApi.js");
+  const { signal } = new AbortController();
+  assert.equal((await api.recommendErrand(1, "token", signal)).id, longId);
+  assert.deepEqual(
+    calls.filter(call => call.query === undefined).map(call => call.path),
+    ["/api/errands/21", "/api/errands/22", `/api/errands/${longId}`]
+  );
+  assert.ok(calls.every(call => call.token === "token" && call.signal === signal && !call.method));
+});
+
+test("an empty recommendation is distinct from a failed listing", async () => {
+  let failure = false;
+  const load = createLoader({
+    "../api": {
+      request: async path => {
+        if (path === "/api/users/me/blocks") {
+          return {
+            page: 0,
+            size: 100,
+            hasNext: false,
+            totalPages: 0,
+            totalElements: 0,
+            content: [],
+          };
+        }
+        if (path === "/api/errands/me/applications") return { page: 0, totalPages: 0, content: [] };
+        if (failure) throw new Error("offline");
+        return { number: 0, totalPages: 1, content: [item] };
+      },
+    },
+  });
+  const api = load("src/services/api/errand/errandApi.js");
+  assert.equal(await api.recommendErrand(1, "token"), null);
+  failure = true;
+  await assert.rejects(api.recommendErrand(1, "token"), /offline/);
+});
+
+test("a recommendation rejects a repeated application page before looking for candidates", async () => {
+  const requestedPages = [];
+  const load = createLoader({
+    "../api": {
+      request: async (path, token, { query }) => {
+        if (path === "/api/users/me/blocks") {
+          return { ...query, hasNext: false, totalPages: 0, totalElements: 0, content: [] };
+        }
+        assert.equal(path, "/api/errands/me/applications");
+        requestedPages.push(query.page);
+        return { page: 0, totalPages: 2, content: [] };
+      },
+    },
+  });
+  const api = load("src/services/api/errand/errandApi.js");
+  await assert.rejects(api.recommendErrand(1, "token"), /심부름 신청 목록 응답/);
+  assert.deepEqual(requestedPages, [0, 1]);
+});
+
 test("errand supports server point and content limits including encoded location", async () => {
   const { api, calls } = harness(15);
   await api.createErrand({ ...body, price: 2147483647, content: "가".repeat(10000) }, "token");
