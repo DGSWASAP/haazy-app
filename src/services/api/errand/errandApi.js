@@ -261,6 +261,22 @@ export async function listMyErrandApplications({ page = 0, size = 20 } = {}, tok
     page
   );
 }
+function isRecruiting(item) {
+  return item.status === "MATCHING" && item.performerId == null;
+}
+
+export async function getRecruitingErrand(errandId, token, signal) {
+  const id = pathId(errandId);
+  try {
+    const item = await getErrand(id, token, signal);
+    if (item.id !== id) throw new Error("다른 심부름의 응답을 받았습니다.");
+    return isRecruiting(item) ? item : null;
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    return null;
+  }
+}
+
 export async function recommendErrand(userId, token, signal) {
   const excludedRequesters = new Set([pathId(userId)]);
   for (let page = 0, hasNext = true; hasNext && !signal?.aborted; page += 1) {
@@ -279,8 +295,7 @@ export async function recommendErrand(userId, token, signal) {
   }
 
   const isEligible = item =>
-    item.status === "MATCHING" &&
-    item.performerId == null &&
+    isRecruiting(item) &&
     /^[1-9]\d*$/.test(String(item.requesterId)) &&
     !excludedRequesters.has(String(item.requesterId)) &&
     !applied.has(item.id);
@@ -299,13 +314,8 @@ export async function recommendErrand(userId, token, signal) {
   const ids = [...candidates];
   while (ids.length && !signal?.aborted) {
     const [id] = ids.splice(Math.floor(Math.random() * ids.length), 1);
-    try {
-      const item = await getErrand(id, token, signal);
-      if (item.id !== id) throw new Error("다른 심부름의 응답을 받았습니다.");
-      if (isEligible(item)) return item;
-    } catch (error) {
-      if (error.status !== 404) throw error;
-    }
+    const item = await getRecruitingErrand(id, token, signal);
+    if (item && isEligible(item)) return item;
   }
   return null;
 }

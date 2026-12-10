@@ -196,7 +196,11 @@ test("recommendation uses every page and skips ineligible, changed, and removed 
           if (path === "/api/errands/21") return { ...active(21), status: "IN_PROGRESS" };
           if (path === "/api/errands/22")
             throw Object.assign(new Error("removed"), { status: 404 });
-          if (path === `/api/errands/${longId}`) return active(longId);
+          if (path === `/api/errands/${longId}`) {
+            return options.json.parse(
+              JSON.stringify(active(longId)).replace(`"${longId}"`, longId)
+            );
+          }
           throw new Error(`Unexpected path: ${path}`);
         },
       },
@@ -211,6 +215,33 @@ test("recommendation uses every page and skips ineligible, changed, and removed 
     ["/api/errands/21", "/api/errands/22", `/api/errands/${longId}`]
   );
   assert.ok(calls.every(call => call.token === "token" && call.signal === signal && !call.method));
+});
+
+test("a nonzero random draw chooses a later candidate and checks its latest state", async () => {
+  const second = { ...item, id: 16, performerId: null, status: "MATCHING" };
+  const load = createLoader(
+    {
+      "../api": {
+        request: async (path, token, { query }) => {
+          if (path === "/api/users/me/blocks")
+            return { ...query, totalPages: 0, totalElements: 0, hasNext: false, content: [] };
+          if (path === "/api/errands/me/applications")
+            return { page: 0, totalPages: 0, content: [] };
+          if (path === "/api/errands")
+            return {
+              number: 0,
+              totalPages: 1,
+              content: [{ ...second, id: 15 }, second],
+            };
+          assert.equal(path, "/api/errands/16");
+          return second;
+        },
+      },
+    },
+    { Math: { random: () => 0.75, floor: Math.floor } }
+  );
+  const api = load("src/services/api/errand/errandApi.js");
+  assert.equal((await api.recommendErrand(2, "token")).id, "16");
 });
 
 test("an empty recommendation is distinct from a failed listing", async () => {

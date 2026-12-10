@@ -20,12 +20,17 @@ import {
   machineLeverSvg,
 } from "../../src/components/home/randomMatchingArt";
 import { SvgXml } from "react-native-svg";
+import { useReducedMotion } from "../../src/components/GlassSelection";
 import LiquidGlassBackdrop from "../../src/components/LiquidGlassBackdrop";
 import SessionGate from "../../src/components/SessionGate";
 import { ROUTES } from "../../src/routes/routes";
 import useAccountScope from "../../src/hooks/useAccountScope";
 import { useCurrentUser } from "../../src/providers/CurrentUserProvider";
-import { applyToErrand, recommendErrand } from "../../src/services/api/errand/errandApi";
+import {
+  applyToErrand,
+  getRecruitingErrand,
+  recommendErrand,
+} from "../../src/services/api/errand/errandApi";
 import { createRequestId } from "../../src/services/requestId";
 
 const CANVAS_WIDTH = 402;
@@ -510,8 +515,8 @@ function RandomDrawScreen({
               />
               <Animated.View
                 {...leverPanHandlers}
-                accessibilityRole="button"
-                accessibilityLabel="레버를 당겨 랜덤 심부름 뽑기"
+                accessible={false}
+                importantForAccessibility="no"
                 style={[
                   styles.leverHitBox,
                   { left: s(211), top: s(291), width: s(120), height: s(155), zIndex: 11 },
@@ -539,6 +544,7 @@ function RandomDrawScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="레버를 눌러 랜덤 뽑기"
+              hitSlop={12}
               disabled={isDrawing}
               onPress={onDraw}
               style={{
@@ -570,7 +576,16 @@ function RandomDrawScreen({
   );
 }
 
-function ResultScreen({ scale, task, onNo, onYes, accepting, applied, applicationError }) {
+function ResultScreen({
+  scale,
+  task,
+  onNo,
+  onYes,
+  onDetails,
+  accepting,
+  applied,
+  applicationError,
+}) {
   const s = value => value * scale;
   const taskTitle = task?.title || "";
   const taskDescription = task?.content || "";
@@ -686,6 +701,18 @@ function ResultScreen({ scale, task, onNo, onYes, accepting, applied, applicatio
           />
         </View>
 
+        {!applied && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="심부름 상세 보기"
+            disabled={accepting}
+            onPress={onDetails}
+            hitSlop={8}
+            style={[styles.detailsButton, { top: s(570), minHeight: 44 }]}
+          >
+            <Text style={styles.detailsLabel}>상세 보기</Text>
+          </Pressable>
+        )}
         <Text
           accessibilityLiveRegion="polite"
           style={[styles.question, { top: s(636), fontSize: s(25), lineHeight: s(32) }]}
@@ -694,6 +721,8 @@ function ResultScreen({ scale, task, onNo, onYes, accepting, applied, applicatio
         </Text>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="다시 뽑기"
+          hitSlop={8}
           disabled={accepting}
           onPress={onNo}
           style={[
@@ -708,6 +737,8 @@ function ResultScreen({ scale, task, onNo, onYes, accepting, applied, applicatio
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={applied ? "완료" : "심부름 신청하기"}
+          hitSlop={8}
           disabled={accepting}
           onPress={onYes}
           style={[
@@ -741,6 +772,7 @@ export default function RandomMatchingRoute() {
 function RandomMatchingScreen() {
   const router = useRouter();
   const getAccountScope = useAccountScope();
+  const reduceMotion = useReducedMotion(true);
   const { profile } = useCurrentUser();
   const profileId = profile?.id;
   const [scale, setScale] = useState(0);
@@ -1039,15 +1071,83 @@ function RandomMatchingScreen() {
     ])
   );
 
-  const openCapsule = useCallback(() => {
+  const resetDraw = useCallback(() => {
+    requestController.current?.abort();
+    requestController.current = null;
+    busyRef.current = false;
+    openingStarted.current = false;
+    setShowResult(false);
+    setSelectedTask(null);
+    setSelectedCapsule(null);
+    drawAccount.current = null;
+    setDrawMessage("");
+    ejectProgress.set(0);
+    machineStateRef.current = "idle";
+    setMachineState("idle");
+    dropProgress.set(0);
+    cameraProgress.set(0);
+    openingProgress.set(0);
+    capsuleMotionActive.set(false);
+    capsuleAgitation.set(0);
+    capsuleSettleProgress.set(1);
+    capsulePhysics.set(createIdleCapsulePhysics());
+    capsuleRunSeed.set(0);
+    leverRotation.set(reduceMotion ? 0 : withSpring(0, { damping: 9, stiffness: 110 }));
+  }, [
+    cameraProgress,
+    capsuleAgitation,
+    capsuleMotionActive,
+    capsulePhysics,
+    capsuleRunSeed,
+    capsuleSettleProgress,
+    dropProgress,
+    ejectProgress,
+    leverRotation,
+    openingProgress,
+    reduceMotion,
+  ]);
+
+  const revealResult = useCallback(
+    async signal => {
+      const account = drawAccount.current;
+      const scope = await getAccountScope();
+      if (signal.aborted) return;
+      if (!account || scope.signal !== account.signal) {
+        throw new Error("로그인이 변경됐어요. 다시 뽑아주세요.");
+      }
+      const latest = await getRecruitingErrand(account.recommendation.id, scope.token, signal);
+      if (signal.aborted) return;
+      if (!latest || String(latest.requesterId) !== String(account.recommendation.requesterId)) {
+        throw new Error("추천한 심부름의 모집이 끝났어요. 다시 뽑아주세요.");
+      }
+      setSelectedTask(latest);
+      machineStateRef.current = "revealed";
+      setMachineState("revealed");
+      setShowResult(true);
+      busyRef.current = false;
+    },
+    [getAccountScope]
+  );
+
+  const failDraw = useCallback(
+    (error, signal) => {
+      if (signal.aborted) return;
+      resetDraw();
+      setDrawMessage(error.message || "심부름을 불러오지 못했어요. 다시 시도해주세요.");
+    },
+    [resetDraw]
+  );
+
+  const openCapsule = useCallback(async () => {
     const signal = requestController.current?.signal;
     if (
       !signal ||
       signal.aborted ||
       openingStarted.current ||
       machineStateRef.current !== "ejected"
-    )
+    ) {
       return;
+    }
     openingStarted.current = true;
     machineStateRef.current = "opening";
     setMachineState("opening");
@@ -1058,14 +1158,14 @@ function RandomMatchingScreen() {
       )
     );
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    setTimeout(() => {
-      if (signal.aborted) return;
-      machineStateRef.current = "revealed";
-      setMachineState("revealed");
-      setShowResult(true);
-      busyRef.current = false;
-    }, 780);
-  }, [openingProgress]);
+    await pause(780);
+    if (signal.aborted) return;
+    try {
+      await revealResult(signal);
+    } catch (error) {
+      failDraw(error, signal);
+    }
+  }, [failDraw, openingProgress, revealResult]);
 
   const draw = useCallback(async () => {
     if (busyRef.current) return;
@@ -1090,10 +1190,14 @@ function RandomMatchingScreen() {
       const recommendation = await recommendErrand(profileId, scope.token, signal);
       if (signal.aborted) return;
       if (!recommendation) {
-        machineStateRef.current = "idle";
-        setMachineState("idle");
-        busyRef.current = false;
+        resetDraw();
         setDrawMessage("지금 신청할 수 있는 심부름이 없어요.");
+        return;
+      }
+
+      drawAccount.current = { signal: scope.signal, recommendation, requestId: null };
+      if (reduceMotion) {
+        await revealResult(signal);
         return;
       }
 
@@ -1208,11 +1312,6 @@ function RandomMatchingScreen() {
       await pause(940);
       if (signal.aborted) return;
 
-      const latestScope = await getAccountScope();
-      if (signal.aborted || latestScope.signal !== scope.signal) return;
-
-      drawAccount.current = { signal: scope.signal, requestId: null };
-      setSelectedTask(recommendation);
       machineStateRef.current = "ejected";
       setMachineState("ejected");
       ejectProgress.set(
@@ -1230,18 +1329,7 @@ function RandomMatchingScreen() {
       if (signal.aborted) return;
       openCapsule();
     } catch (error) {
-      if (signal.aborted) return;
-      cameraProgress.set(withTiming(0, { duration: 380, easing: Easing.inOut(Easing.cubic) }));
-      leverRotation.set(withSpring(0, { damping: 9, stiffness: 100 }));
-      capsuleMotionActive.set(false);
-      capsuleAgitation.set(0);
-      capsuleSettleProgress.set(1);
-      capsulePhysics.set(createIdleCapsulePhysics());
-      machineStateRef.current = "idle";
-      setMachineState("idle");
-      setSelectedCapsule(null);
-      busyRef.current = false;
-      setDrawMessage(error.message || "심부름을 불러오지 못했어요. 다시 시도해주세요.");
+      failDraw(error, signal);
     }
   }, [
     cameraProgress,
@@ -1253,15 +1341,19 @@ function RandomMatchingScreen() {
     capsuleSimulationTime,
     dropProgress,
     ejectProgress,
+    failDraw,
     getAccountScope,
     leverRotation,
     openCapsule,
     openingProgress,
     profileId,
+    reduceMotion,
+    resetDraw,
+    revealResult,
   ]);
 
   const leverPanHandlers = useMemo(() => {
-    const ready = machineState === "idle";
+    const ready = machineState === "idle" && !reduceMotion;
     // PanResponder stores these callbacks and only invokes them during touch events.
     // eslint-disable-next-line react-hooks/refs
     return PanResponder.create({
@@ -1291,14 +1383,20 @@ function RandomMatchingScreen() {
         leverRotation.set(withSpring(0, { damping: 11, stiffness: 125, mass: 0.72 }));
       },
     });
-  }, [draw, leverRotation, machineState]);
+  }, [draw, leverRotation, machineState, reduceMotion]);
 
   const goHome = useCallback(() => router.navigate(ROUTES.HOME), [router]);
   const goProfile = useCallback(() => router.navigate(ROUTES.MY_PAGE), [router]);
 
+  const openDetails = useCallback(() => {
+    if (selectedTask) {
+      router.push({ pathname: ROUTES.ERRAND_DETAIL, params: { id: selectedTask.id } });
+    }
+  }, [router, selectedTask]);
+
   const onYes = useCallback(async () => {
     if (applied) {
-      router.navigate({ pathname: ROUTES.ERRAND_DETAIL, params: { id: selectedTask.id } });
+      openDetails();
       return;
     }
     const signal = requestController.current?.signal;
@@ -1333,39 +1431,7 @@ function RandomMatchingScreen() {
         setAccepting(false);
       }
     }
-  }, [applied, getAccountScope, router, selectedTask]);
-
-  const resetDraw = useCallback(() => {
-    openingStarted.current = false;
-    setShowResult(false);
-    setSelectedTask(null);
-    setSelectedCapsule(null);
-    drawAccount.current = null;
-    setDrawMessage("");
-    ejectProgress.set(0);
-    machineStateRef.current = "idle";
-    setMachineState("idle");
-    dropProgress.set(0);
-    cameraProgress.set(0);
-    openingProgress.set(0);
-    capsuleMotionActive.set(false);
-    capsuleAgitation.set(0);
-    capsuleSettleProgress.set(1);
-    capsulePhysics.set(createIdleCapsulePhysics());
-    capsuleRunSeed.set(0);
-    leverRotation.set(withSpring(0, { damping: 9, stiffness: 110 }));
-  }, [
-    cameraProgress,
-    capsuleAgitation,
-    capsuleMotionActive,
-    capsulePhysics,
-    capsuleRunSeed,
-    capsuleSettleProgress,
-    dropProgress,
-    ejectProgress,
-    leverRotation,
-    openingProgress,
-  ]);
+  }, [applied, getAccountScope, openDetails, selectedTask]);
 
   return (
     <View style={styles.root} onLayout={measureCanvas}>
@@ -1376,6 +1442,7 @@ function RandomMatchingScreen() {
             task={selectedTask}
             onNo={resetDraw}
             onYes={onYes}
+            onDetails={openDetails}
             accepting={accepting}
             applied={applied}
             applicationError={applicationError}
@@ -1475,12 +1542,16 @@ const styles = StyleSheet.create({
   paperShadow: {
     position: "absolute",
     backgroundColor: "#FFFDF9",
-    shadowColor: "#000000",
-    shadowOffset: { width: 1, height: 3 },
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    elevation: 4,
+    boxShadow: "1px 3px 8px rgba(0, 0, 0, 0.18)",
   },
+  detailsButton: {
+    position: "absolute",
+    left: "20%",
+    right: "20%",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  detailsLabel: { color: "#FFFFFF", fontSize: 16, textDecorationLine: "underline" },
   resultWing: { position: "absolute", alignItems: "center", justifyContent: "center" },
   question: {
     position: "absolute",
