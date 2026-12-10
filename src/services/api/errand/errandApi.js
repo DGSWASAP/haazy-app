@@ -193,12 +193,17 @@ function normalizeApplication(application) {
   return { ...application, id: String(application.id), errandId: String(application.errandId) };
 }
 function readApplicationPage(response, requestedPage) {
-  if (!Array.isArray(response?.content) || !Number.isInteger(response.totalPages))
+  if (
+    !Array.isArray(response?.content) ||
+    !Number.isSafeInteger(response.totalPages) ||
+    response.totalPages < 0 ||
+    (response.page !== undefined && response.page !== requestedPage)
+  )
     throw new Error("심부름 신청 목록 응답이 올바르지 않습니다.");
   return {
     ...response,
     content: response.content.map(normalizeApplication),
-    page: Number.isInteger(response.page) ? response.page : requestedPage,
+    page: requestedPage,
   };
 }
 

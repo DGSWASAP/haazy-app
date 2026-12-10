@@ -240,6 +240,25 @@ test("an empty recommendation is distinct from a failed listing", async () => {
   await assert.rejects(api.recommendErrand(1, "token"), /offline/);
 });
 
+test("a recommendation rejects a repeated application page before looking for candidates", async () => {
+  const requestedPages = [];
+  const load = createLoader({
+    "../api": {
+      request: async (path, token, { query }) => {
+        if (path === "/api/users/me/blocks") {
+          return { ...query, hasNext: false, totalPages: 0, totalElements: 0, content: [] };
+        }
+        assert.equal(path, "/api/errands/me/applications");
+        requestedPages.push(query.page);
+        return { page: 0, totalPages: 2, content: [] };
+      },
+    },
+  });
+  const api = load("src/services/api/errand/errandApi.js");
+  await assert.rejects(api.recommendErrand(1, "token"), /심부름 신청 목록 응답/);
+  assert.deepEqual(requestedPages, [0, 1]);
+});
+
 test("errand supports server point and content limits including encoded location", async () => {
   const { api, calls } = harness(15);
   await api.createErrand({ ...body, price: 2147483647, content: "가".repeat(10000) }, "token");
