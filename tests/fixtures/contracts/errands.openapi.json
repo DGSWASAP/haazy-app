@@ -1,0 +1,2668 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Haazy API",
+    "description": "Haazy 백엔드 API 문서",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/errands/{errandId}/photos": {
+      "post": {
+        "tags": ["대신해드림"],
+        "summary": "심부름 사진 첨부",
+        "description": "모집 중(MATCHING)인 심부름의 작성자만 첨부할 수 있습니다. 선정 이후 사진은 읽기 전용입니다. multipart의 image와 requestId(UUID)가 필수입니다. JPEG/PNG 원본 5MiB·2000만 화소 이하, 게시글당 최대 5장입니다. 사진은 최대 변 2048px JPEG로 변환하고 EXIF/GPS를 제거해 DB에 저장합니다. 같은 사진의 재시도에는 같은 requestId를 사용하며 새 사진을 중복 생성하지 않습니다. 목록·상세 응답의 photos에서 첨부 결과를 확인합니다.",
+        "operationId": "upload_1",
+        "parameters": [
+          {
+            "name": "errandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrandPhotoUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "첨부 완료 또는 같은 업로드 재시도 결과",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrandPhotoResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "필수값·UUID·사진 형식 오류 또는 모집 중이 아님(VALIDATION_FAILED/INVALID_IMAGE/ERRAND_NOT_EDITABLE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "유효한 Bearer JWT 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "게시글 작성자가 아님(ERRAND_ACCESS_DENIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "게시글 또는 해당 게시글의 사진 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "5장 제한 또는 같은 requestId에 다른 사진·이미 삭제된 사진(ERRAND_PHOTO_LIMIT_EXCEEDED/ERRAND_PHOTO_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "사진 또는 요청 용량 초과(IMAGE_TOO_LARGE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "multipart/form-data가 아님(UNSUPPORTED_MEDIA_TYPE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{errandId}/photos/{photoId}": {
+      "get": {
+        "tags": ["대신해드림"],
+        "summary": "심부름 사진 조회",
+        "description": "게시글과 동일하게 로그인한 사용자가 조회할 수 있습니다. 상대 경로 url에 Bearer 헤더를 붙여 GET합니다. JPEG 바이트를 반환하며 사진 메타데이터는 게시글 목록·상세의 photos에 포함됩니다.",
+        "operationId": "download_1",
+        "parameters": [
+          {
+            "name": "errandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "photoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "정제된 JPEG 이미지",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "유효한 Bearer JWT 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "게시글 또는 해당 게시글의 사진 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["대신해드림"],
+        "summary": "심부름 사진 삭제",
+        "description": "모집 중(MATCHING)인 심부름의 작성자만 사진 데이터를 삭제할 수 있습니다. 이미 삭제한 사진의 재시도는 선정 이후에도 204입니다. 삭제한 사진은 조회·목록에서 제외되며 같은 업로드 requestId로 복원되지 않습니다. 중복 방지용 ID·해시·시각만 게시글이 존재하는 동안 보관합니다. 게시글을 삭제하면 이 기록도 함께 삭제됩니다.",
+        "operationId": "delete_5",
+        "parameters": [
+          {
+            "name": "errandId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "photoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "사진 삭제 완료"
+          },
+          "400": {
+            "description": "모집 중이 아님(ERRAND_NOT_EDITABLE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "유효한 Bearer JWT 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "게시글 작성자가 아님(ERRAND_ACCESS_DENIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "게시글 또는 해당 게시글의 사진 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{id}/actions/{actionId}/opinions": {
+      "get": {
+        "tags": ["심부름 진행"],
+        "summary": "당사자·관리자의 검토 의견 조회",
+        "description": "요청자·선정된 수행자·관리자만 열람합니다. 작성 시각·ID 오름차순이며 page 0부터, size 기본 20·최대 100입니다. 비어 있으면 content: [].",
+        "operationId": "opinions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          },
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "의견 페이지",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseOpinionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["심부름 진행"],
+        "summary": "검토 중 당사자 의견 제출",
+        "description": "UNDER_REVIEW에서 당사자만 제출합니다. requestId UUID·content(최대 2000자) 필수. 같은 키·같은 내용은 같은 의견을 반환하며 다른 내용은 409입니다. 의견은 기한을 변경하거나 당사자 정산을 허용하지 않습니다.",
+        "operationId": "opinion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          },
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpinionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "저장된 의견 또는 재시도 결과",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpinionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{id}/applications": {
+      "get": {
+        "tags": ["심부름 진행"],
+        "summary": "작성자의 신청자 목록 조회",
+        "description": "작성자만 전체 신청 이력을 조회합니다. 신청 시각·ID 오름차순. page 0부터, size 기본 20·최대 100. 비어 있으면 content: [].",
+        "operationId": "applications",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "신청자 페이지",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseErrandApplicationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["심부름 진행"],
+        "summary": "심부름 신청",
+        "description": "작성자를 제외한 로그인 회원이 MATCHING 글에 신청합니다. requestId(UUID) 필수, message 최대 500자. 재시도 키를 재사용하며 활성 신청이 있으면 같은 신청을 반환합니다. 철회 후 새 UUID로 재신청할 수 있고 이전 키 재전송은 철회된 결과를 유지합니다.",
+        "operationId": "apply",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "신청 또는 기존 신청 결과",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrandApplicationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{id}/applications/{applicationId}/withdraw": {
+      "post": {
+        "tags": ["심부름 진행"],
+        "summary": "본인 신청 철회",
+        "description": "MATCHING 단계의 APPLIED 신청자만 철회할 수 있습니다. 같은 철회의 재시도는 기존 결과를 반환합니다. 선정 후에는 취소 합의 절차를 사용합니다.",
+        "operationId": "withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          },
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "철회된 신청",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrandApplicationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{id}/applications/{applicationId}/select": {
+      "post": {
+        "tags": ["심부름 진행"],
+        "summary": "작성자의 수행자 선정",
+        "description": "작성자가 APPLIED 신청 중 한 명을 선정합니다. 보관된 보상이 있어야 하며 다른 신청은 REJECTED가 됩니다. 동시 선정도 한 명만 확정하고 같은 선정의 재시도는 현재 상태를 반환합니다.",
+        "operationId": "select",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          },
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "선정된 심부름 흐름",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrandWorkflowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{id}/completion-requests": {
+      "post": {
+        "tags": ["심부름 진행"],
+        "summary": "수행자의 완료 요청",
+        "description": "선정된 수행자만 요청합니다. requestId UUID 필수, reason 최대 1000자. 보상은 계속 보관하고 COMPLETION_PENDING으로 전환합니다. 같은 대기 요청의 반복은 UUID가 달라도 최초 requestedAt·48시간 deadlineAt을 유지합니다.",
+        "operationId": "complete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "완료 요청 또는 기존 대기 결과",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrandWorkflowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{id}/cancellation-requests": {
+      "post": {
+        "tags": ["심부름 진행"],
+        "summary": "심부름 취소 요청",
+        "description": "requestId UUID와 reason(공백 제외 필수·최대 1000자)을 보냅니다. 선정 전에는 요청자가 즉시 취소·보관 해제합니다. 선정 후에는 당사자 중 한 명이 요청하고 상대방의 AGREE가 필요합니다. 반복 요청은 최초 48시간 기한을 유지합니다.",
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "즉시 취소 또는 취소 합의 대기",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrandWorkflowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{id}/actions/{actionId}/respond": {
+      "post": {
+        "tags": ["심부름 진행"],
+        "summary": "완료 확인·취소 응답",
+        "description": "완료 요청은 요청자만, 취소 요청은 요청을 시작하지 않은 상대방만 응답합니다. decision=AGREE면 완료 전액 이전 또는 취소 보관 해제, DISAGREE면 reason 필수로 운영자 검토에 이관합니다. 기한 도달 시에도 검토로 이관하고 409를 반환합니다. UNDER_REVIEW 이후 당사자의 AGREE는 허용되지 않습니다.",
+        "operationId": "respond",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          },
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RespondRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "최종 확정 또는 이견에 따른 검토 이관",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrandWorkflowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{id}/workflow": {
+      "get": {
+        "tags": ["심부름 진행"],
+        "summary": "심부름 진행 상세 조회",
+        "description": "요청자·선정된 수행자·관리자만 조회합니다. 세부 workflowStatus·현재 요청·최초 시각과 기한·권한을 반환합니다. 만료된 대기는 조회 시에도 UNDER_REVIEW로 확정하며 자동 정산하지 않습니다. 기존 글 status는 MATCHING/IN_PROGRESS/COMPLETED/CANCELLED를 유지합니다.",
+        "operationId": "get_1",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "exclusiveMinimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "당사자별 진행 상태와 권한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrandWorkflowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/me/applications": {
+      "get": {
+        "tags": ["심부름 진행"],
+        "summary": "내 심부름 신청 이력",
+        "description": "JWT 본인의 신청만 최신 신청 시각·ID 내림차순으로 조회합니다. page 0부터, size 기본 20·최대 100. 철회·선정·거절 이력도 포함합니다.",
+        "operationId": "myApplications",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "본인 신청 페이지",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseErrandApplicationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력·페이지 조건 오류(VALIDATION_FAILED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "당사자 권한 없음(ERRAND_ACCESS_DENIED) 또는 새 매칭 제한(INTERACTION_BLOCKED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글·신청·완료/취소 요청·보관 기록 없음",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "단계 충돌·검토 이관·요청 ID 충돌(ERRAND_STATE_CONFLICT/ERRAND_REVIEW_REQUIRED/ERRAND_REQUEST_CONFLICT)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands": {
+      "get": {
+        "tags": ["대신해드림"],
+        "summary": "일 목록 조회·검색·카테고리 필터",
+        "description": "### 사용 방법\n전체 목록, 제목·내용 검색, 카테고리 필터를 같은 API로 조회합니다.\n검색어와 카테고리를 함께 입력하면 두 조건에 모두 맞는 글을 조회합니다.\n최신 작성일 순으로 정렬하며, 작성일이 같으면 글 ID가 큰 순서입니다.\n\n### 조회 예시\n- 전체 목록: /api/errands\n- 검색: /api/errands?keyword=편의점\n- 카테고리: /api/errands?categoryId=1\n- 함께 조회: /api/errands?keyword=편의점&categoryId=1&page=0&size=20\n\n### 입력 조건\n- keyword: 선택, 앞뒤 공백 제거, 공백만 입력하면 전체 조회\n- categoryId: 선택, 양수\n- page: 기본 0, 0 이상\n- size: 기본 20, 1~100\n\n### 성공\n200 OK와 페이지 정보를 반환합니다. content는 글 목록, totalElements는 전체 글 수입니다.\n검색 결과가 없거나 결과를 넘어선 페이지는 200과 빈 content를 반환합니다.\n없는 양수 카테고리 ID로 필터해도 빈 목록을 반환합니다.\n\n### 오류\n- 400 VALIDATION_FAILED: page=-1, page=abc, size=0, size=101 등 범위·타입 오류\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n",
+        "operationId": "getErrands",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "제목·내용 검색어. 공백만 입력하면 전체 조회",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "편의점"
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "description": "카테고리 ID 필터. 생략하면 전체 카테고리",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": 1
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "페이지 번호(0 이상)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minimum": 0
+            },
+            "example": 0
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 페이지 크기(1~100)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공: 일 목록 조회·검색·카테고리 필터",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "예시": {
+                    "description": "예시",
+                    "value": {
+                      "content": [
+                        {
+                          "id": 1,
+                          "requesterId": 10,
+                          "performerId": null,
+                          "categoryId": 1,
+                          "title": "편의점에서 물 사다 주세요",
+                          "content": "기숙사 입구에서 받을게요.",
+                          "price": 2000,
+                          "status": "MATCHING",
+                          "createdAt": "2026-10-13T17:30:00"
+                        }
+                      ],
+                      "number": 0,
+                      "size": 20,
+                      "totalElements": 1,
+                      "totalPages": 1,
+                      "first": true,
+                      "last": true,
+                      "numberOfElements": 1,
+                      "empty": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "page는 0 이상, size는 1~100이어야 합니다. page=abc 같은 타입 오류도 400입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["대신해드림"],
+        "summary": "일 등록",
+        "description": "### 사용 방법\n로그인 후 Authorize에 accessToken을 입력하고 Try it out으로 요청합니다.\ncategoryId는 실제 DB에 존재하는 카테고리 ID로 바꾸세요. 작성자는 JWT에서 자동으로 결정됩니다.\n\n### 요청 예시\n```json\n{\"categoryId\":1,\"title\":\"편의점에서 물 사다 주세요\",\"content\":\"기숙사 입구에서 받을게요.\",\"price\":2000}\n```\n\n### 입력 조건\n- categoryId: 필수, 1 이상, 존재하는 카테고리\n- title: 필수, 공백만 입력 불가, 최대 100자\n- content: 선택\n- price: 필수, 정수, 0 이상\n\n### 성공\n201 Created와 생성된 글 ID를 반환합니다. 예: 1. 신규 상태는 MATCHING입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: 필수값 누락, 제목 101자 이상, 음수 보상금, JSON·타입 오류\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 404 CATEGORY_NOT_FOUND: 존재하지 않는 카테고리\n",
+        "operationId": "createErrand",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrandDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "성공: 일 등록",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "예시": {
+                    "description": "예시",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "categoryId는 양수, title은 필수이며 최대 100자, price는 0 이상이어야 합니다. 잘못된 JSON·타입도 400입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "카테고리를 찾을 수 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "CATEGORY_NOT_FOUND": {
+                    "description": "CATEGORY_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "CATEGORY_NOT_FOUND",
+                      "message": "카테고리를 찾을 수 없습니다.",
+                      "path": "/api/errands"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/{errandId}": {
+      "get": {
+        "tags": ["대신해드림"],
+        "summary": "일 상세 조회",
+        "description": "### 사용 방법\n등록 응답으로 받은 글 ID를 errandId에 입력합니다. 예: /api/errands/1\n\n### 성공\n200 OK와 글 정보를 반환합니다.\nrequesterId는 작성자, performerId는 수행자, price는 보상금(원), createdAt은 작성 일시입니다.\n신규 글의 performerId는 null이고 status는 MATCHING입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: errandId에 abc처럼 숫자가 아닌 값 입력\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 404 ERRAND_NOT_FOUND: 존재하지 않는 글\n",
+        "operationId": "getErrand",
+        "parameters": [
+          {
+            "name": "errandId",
+            "in": "path",
+            "description": "등록된 글 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공: 일 상세 조회",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "예시": {
+                    "description": "예시",
+                    "value": {
+                      "id": 1,
+                      "requesterId": 10,
+                      "performerId": null,
+                      "categoryId": 1,
+                      "title": "편의점에서 물 사다 주세요",
+                      "content": "기숙사 입구에서 받을게요.",
+                      "price": 2000,
+                      "status": "MATCHING",
+                      "createdAt": "2026-10-13T17:30:00"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "errandId가 숫자가 아닌 경우 400입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "심부름을 찾을 수 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "ERRAND_NOT_FOUND": {
+                    "description": "ERRAND_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "ERRAND_NOT_FOUND",
+                      "message": "심부름을 찾을 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["대신해드림"],
+        "summary": "일 삭제",
+        "description": "### 사용 방법\n본인이 작성한 MATCHING 상태의 글 ID를 입력합니다. 요청 본문은 필요하지 않습니다.\n예: DELETE /api/errands/1\n\n### 성공\n204 No Content. 삭제가 완료되었으며 응답 본문이 없는 것이 정상입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: 숫자가 아닌 errandId\n- 400 ERRAND_NOT_EDITABLE: MATCHING이 아닌 글\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 403 ERRAND_ACCESS_DENIED: 다른 사람이 작성한 글\n- 404 ERRAND_NOT_FOUND: 존재하지 않거나 이미 삭제된 글\n",
+        "operationId": "deleteErrand",
+        "parameters": [
+          {
+            "name": "errandId",
+            "in": "path",
+            "description": "등록된 글 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "성공: 일 삭제"
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "심부름을 찾을 수 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "ERRAND_NOT_FOUND": {
+                    "description": "ERRAND_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "ERRAND_NOT_FOUND",
+                      "message": "심부름을 찾을 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "해당 심부름에 접근할 권한이 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "ERRAND_ACCESS_DENIED": {
+                    "description": "ERRAND_ACCESS_DENIED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 403,
+                      "code": "ERRAND_ACCESS_DENIED",
+                      "message": "해당 심부름에 접근할 권한이 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "현재 상태에서는 심부름을 수정하거나 삭제할 수 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "ERRAND_NOT_EDITABLE": {
+                    "description": "ERRAND_NOT_EDITABLE",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "ERRAND_NOT_EDITABLE",
+                      "message": "현재 상태에서는 심부름을 수정하거나 삭제할 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["대신해드림"],
+        "summary": "일 수정",
+        "description": "### 사용 방법\n본인이 작성한 MATCHING 상태의 글만 수정할 수 있습니다.\nPATCH이지만 categoryId·title·price를 모두 보내야 합니다.\ncontent를 생략하거나 null로 보내면 기존 내용이 유지됩니다.\n\n### 요청 예시\n```json\n{\"categoryId\":1,\"title\":\"편의점에서 생수 두 병 사다 주세요\",\"content\":\"기숙사 입구에서 받을게요.\",\"price\":3000}\n```\n\n### 입력 조건\n등록과 동일합니다. 제목은 최대 100자이며 보상금은 0 이상입니다.\n\n### 성공\n204 No Content. 수정이 완료되었으며 응답 본문이 없는 것이 정상입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: 필수값 누락, 제목 101자 이상, 잘못된 JSON·타입\n- 400 ERRAND_NOT_EDITABLE: MATCHING이 아닌 글\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n- 403 ERRAND_ACCESS_DENIED: 다른 사람이 작성한 글\n- 404 ERRAND_NOT_FOUND: 존재하지 않는 글\n- 404 CATEGORY_NOT_FOUND: 존재하지 않는 카테고리\n",
+        "operationId": "updateErrand",
+        "parameters": [
+          {
+            "name": "errandId",
+            "in": "path",
+            "description": "등록된 글 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": 1
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrandDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "성공: 일 수정"
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력 검증 실패(VALIDATION_FAILED) 또는 MATCHING이 아닌 글(ERRAND_NOT_EDITABLE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  },
+                  "ERRAND_NOT_EDITABLE": {
+                    "description": "ERRAND_NOT_EDITABLE",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "ERRAND_NOT_EDITABLE",
+                      "message": "현재 상태에서는 심부름을 수정하거나 삭제할 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "글(ERRAND_NOT_FOUND) 또는 카테고리(CATEGORY_NOT_FOUND)가 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "ERRAND_NOT_FOUND": {
+                    "description": "ERRAND_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "ERRAND_NOT_FOUND",
+                      "message": "심부름을 찾을 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  },
+                  "CATEGORY_NOT_FOUND": {
+                    "description": "CATEGORY_NOT_FOUND",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 404,
+                      "code": "CATEGORY_NOT_FOUND",
+                      "message": "카테고리를 찾을 수 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "해당 심부름에 접근할 권한이 없습니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "ERRAND_ACCESS_DENIED": {
+                    "description": "ERRAND_ACCESS_DENIED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 403,
+                      "code": "ERRAND_ACCESS_DENIED",
+                      "message": "해당 심부름에 접근할 권한이 없습니다.",
+                      "path": "/api/errands/1"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/me": {
+      "get": {
+        "tags": ["마이페이지"],
+        "summary": "내가 등록한 일 조회",
+        "description": "### 사용 방법\nJWT 사용자가 작성한 글만 최신순으로 조회합니다. 사용자 ID를 따로 입력하지 않습니다.\n예: /api/errands/me?page=0&size=20\n\n### 입력 조건\n- page: 기본 0, 0 이상\n- size: 기본 20, 1~100\n\n### 성공\n200 OK와 페이지 정보를 반환합니다. 등록한 글이 없으면 content는 빈 배열입니다.\n\n### 오류\n- 400 VALIDATION_FAILED: page=-1, page=abc, size=0 등 범위·타입 오류\n- 401 UNAUTHORIZED: JWT 없음·만료·잘못된 토큰\n",
+        "operationId": "getMyErrands",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "페이지 번호(0 이상)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minimum": 0
+            },
+            "example": 0
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "한 페이지 크기(1~100)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공: 내가 등록한 일 조회",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "예시": {
+                    "description": "예시",
+                    "value": {
+                      "content": [
+                        {
+                          "id": 1,
+                          "requesterId": 10,
+                          "performerId": null,
+                          "categoryId": 1,
+                          "title": "편의점에서 물 사다 주세요",
+                          "content": "기숙사 입구에서 받을게요.",
+                          "price": 2000,
+                          "status": "MATCHING",
+                          "createdAt": "2026-10-13T17:30:00"
+                        }
+                      ],
+                      "number": 0,
+                      "size": 20,
+                      "totalElements": 1,
+                      "totalPages": 1,
+                      "first": true,
+                      "last": true,
+                      "numberOfElements": 1,
+                      "empty": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증이 필요한 요청입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "description": "UNAUTHORIZED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 401,
+                      "code": "UNAUTHORIZED",
+                      "message": "인증이 필요한 요청입니다.",
+                      "path": "/api/errands/me"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "page는 0 이상, size는 1~100이어야 합니다. page=abc 같은 타입 오류도 400입니다.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "description": "VALIDATION_FAILED",
+                    "value": {
+                      "timestamp": "2026-10-13T17:30:00",
+                      "status": 400,
+                      "code": "VALIDATION_FAILED",
+                      "message": "요청 값이 올바르지 않습니다.",
+                      "path": "/api/errands/me"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/errands/me/history": {
+      "get": {
+        "tags": ["마이페이지"],
+        "summary": "내 심부름 내역",
+        "description": "### 사용 방법\n로그인 후 **Authorize**에 `accessToken`을 입력하고 실행합니다. 사용자 ID는 토큰에서 확인합니다.\n\n### 응답\n내가 요청했거나 수행자로 지정된 심부름을 등록 최신순으로 반환합니다.\n`requesterId`는 요청자, `performerId`는 수행자입니다. 수행자가 정해지기 전에는 `performerId`가 `null`입니다.\n`price`는 보상금(원)이고 `createdAt`은 글 등록 시각입니다. 내역이 없으면 `content`는 빈 배열입니다.\n",
+        "operationId": "getMyHistory",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "페이지 번호. 첫 페이지는 0입니다.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minimum": 0
+            },
+            "example": 0
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "페이지당 항목 수. 1~100개까지 조회할 수 있습니다.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "내 심부름 내역과 페이지 정보 반환",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "심부름 내역": {
+                    "description": "심부름 내역",
+                    "value": {
+                      "content": [
+                        {
+                          "id": 15,
+                          "requesterId": 10,
+                          "performerId": null,
+                          "categoryId": 1,
+                          "title": "편의점에서 물 사다 주세요",
+                          "content": "기숙사 입구에서 받을게요.",
+                          "price": 2000,
+                          "status": "MATCHING",
+                          "createdAt": "2026-11-03T17:00:00"
+                        }
+                      ],
+                      "number": 0,
+                      "size": 20,
+                      "totalElements": 1,
+                      "totalPages": 1,
+                      "first": true,
+                      "last": true,
+                      "numberOfElements": 1,
+                      "empty": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "페이지 번호 또는 크기의 범위·형식 오류",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "액세스 토큰이 없거나 만료되었거나 유효하지 않음",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ErrandPhotoUploadRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "새 사진마다 발급하는 UUID. 재시도에는 기존 값 사용"
+          },
+          "image": {
+            "type": "string",
+            "format": "binary",
+            "description": "JPEG 또는 PNG 한 장"
+          }
+        },
+        "required": ["image", "requestId"]
+      },
+      "ErrandPhotoResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "사진 업로드 시 보낸 UUID"
+          },
+          "url": {
+            "type": "string",
+            "description": "Bearer 인증 후 GET으로 사진을 받는 상대 경로"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "byteSize": {
+            "type": "integer",
+            "format": "int64",
+            "description": "저장된 JPEG의 바이트 크기"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OpinionRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 0
+          }
+        },
+        "required": ["content", "requestId"]
+      },
+      "OpinionResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "actionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "authorId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "content": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PageResponseOpinionResponse": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpinionResponse"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "hasNext": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PageResponseErrandApplicationResponse": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErrandApplicationResponse"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "hasNext": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ApplicationRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          }
+        },
+        "required": ["requestId"]
+      },
+      "ErrandApplicationResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "errandId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "errandTitle": {
+            "type": "string"
+          },
+          "applicantId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "avatarId": {
+            "type": "string"
+          },
+          "applicantAvailable": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["APPLIED", "WITHDRAWN", "SELECTED", "REJECTED"]
+          },
+          "message": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ErrandWorkflowResponse": {
+        "type": "object",
+        "properties": {
+          "errandId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "workflowStatus": {
+            "type": "string",
+            "enum": [
+              "MATCHING",
+              "IN_PROGRESS",
+              "COMPLETION_PENDING",
+              "CANCELLATION_PENDING",
+              "UNDER_REVIEW",
+              "COMPLETED",
+              "CANCELLED"
+            ]
+          },
+          "requesterId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "performerId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rewardPoints": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fundingStatus": {
+            "type": "string",
+            "enum": ["RESERVED", "SETTLED", "RELEASED"]
+          },
+          "currentAction": {
+            "$ref": "#/components/schemas/ErrandActionResponse"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/Permissions"
+          }
+        }
+      },
+      "ActionRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
+          }
+        },
+        "required": ["requestId"]
+      },
+      "RespondRequest": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": ["AGREE", "DISAGREE"]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
+          }
+        },
+        "required": ["decision"]
+      },
+      "ErrandActionResponse": {
+        "type": "object",
+        "description": "최초 요청 시각·48시간 기한은 재시도나 의견 제출로 바뀌지 않습니다.",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["COMPLETION", "CANCELLATION"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["PENDING", "AGREED", "ESCALATED", "RESOLVED"]
+          },
+          "initiatorId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deadlineAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "respondedBy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "responseDecision": {
+            "type": "string",
+            "enum": ["AGREE", "DISAGREE"]
+          },
+          "responseReason": {
+            "type": "string"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewCause": {
+            "type": "string",
+            "enum": ["TIMEOUT", "DISAGREEMENT"]
+          },
+          "reviewRequestedBy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reviewReason": {
+            "type": "string"
+          },
+          "reviewStartedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": ["COMPLETE", "CANCEL"]
+          },
+          "resolutionReason": {
+            "type": "string"
+          },
+          "resolvedBy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "opinionCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Permissions": {
+        "type": "object",
+        "properties": {
+          "canRequestCompletion": {
+            "type": "boolean"
+          },
+          "canRequestCancellation": {
+            "type": "boolean"
+          },
+          "canRespond": {
+            "type": "boolean"
+          },
+          "canSubmitOpinion": {
+            "type": "boolean"
+          },
+          "canResolveReview": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ErrandDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "DB에 존재하는 카테고리 ID(소수 불가)",
+            "example": 1,
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "일 제목(1~100자)",
+            "example": "편의점에서 물 사다 주세요",
+            "maxLength": 100,
+            "minLength": 0
+          },
+          "content": {
+            "type": "string",
+            "description": "일 상세 내용(선택)",
+            "example": "기숙사 입구에서 받을게요."
+          },
+          "price": {
+            "type": "integer",
+            "format": "int32",
+            "description": "보상금(원, 0 이상 정수, 소수 불가)",
+            "example": 2000,
+            "minimum": 0
+          }
+        },
+        "required": ["categoryId", "price", "title"]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
