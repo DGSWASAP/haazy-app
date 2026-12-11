@@ -7,6 +7,12 @@ function sessionHarness({ platform = "web", storage = new Map(), failWrite = () 
     if (failWrite(key)) throw new Error("storage failed");
     storage.set(key, value);
   };
+  const storageListeners = new Set();
+  const localStorage = {
+    getItem: key => storage.get(key) || null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  };
   const session = createLoader(
     {
       "react-native": { Platform: { OS: platform } },
@@ -18,15 +24,21 @@ function sessionHarness({ platform = "web", storage = new Map(), failWrite = () 
     },
     {
       globalThis: {
-        localStorage: {
-          getItem: key => storage.get(key) || null,
-          setItem: (key, value) => storage.set(key, value),
-          removeItem: key => storage.delete(key),
-        },
+        localStorage,
+        addEventListener: (_, listener) => storageListeners.add(listener),
+        removeEventListener: (_, listener) => storageListeners.delete(listener),
       },
     }
   )("src/services/session.js");
-  return { session, storage };
+  return {
+    session,
+    storage,
+    storageListeners,
+    async dispatchStorageChange(key, storageArea = localStorage) {
+      for (const listener of storageListeners) listener({ key, storageArea });
+      await session.withSessionStorage(() => {});
+    },
+  };
 }
 
 const refreshToken = "a".repeat(43);
@@ -165,6 +177,32 @@ test("another_web_tabs_login_invalidates_old_revision_before_conditional_clear",
   assert.equal(await second.getAccessToken(), "account-b");
   assert.equal((await first.getSession()).refreshToken, null);
   await second.clearSession();
+});
+
+test("web session subscribers observe login and logout from another tab without a request", async () => {
+  const first = sessionHarness();
+  const second = sessionHarness({ storage: first.storage });
+  await first.session.saveSession({ accessToken: "account-a", refreshToken });
+  const updates = [];
+  const unsubscribe = first.session.subscribeSession((token, { reason }) =>
+    updates.push([token, reason])
+  );
+  const unsubscribeOther = first.session.subscribeSession(() => {});
+  assert.equal(first.storageListeners.size, 1);
+  await second.session.saveSession({ accessToken: "account-b" });
+  await first.dispatchStorageChange("unrelated");
+  await first.dispatchStorageChange("userToken", {});
+  assert.deepEqual(updates, []);
+  await first.dispatchStorageChange("userToken");
+  assert.deepEqual(updates, [["account-b", "login"]]);
+
+  first.storage.clear();
+  await first.dispatchStorageChange(null);
+  assert.deepEqual(updates, [["account-b", "login"], [null, "logout"]]);
+  unsubscribeOther();
+  assert.equal(first.storageListeners.size, 1);
+  unsubscribe();
+  assert.equal(first.storageListeners.size, 0);
 });
 
 test("pending mobile logouts survive token rotation, sign out and app restart", async () => {

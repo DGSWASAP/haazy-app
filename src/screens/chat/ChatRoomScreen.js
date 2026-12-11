@@ -16,10 +16,11 @@ import {
 } from "../../services/api/chat/chatApi";
 import { watchChatRooms } from "../../services/api/chat/chatRealtime";
 import { deleteChatPhoto, sendChatPhoto } from "../../services/api/chat/chatPhotoApi";
+import { getSession } from "../../services/session";
 
 export default function ChatRoomScreen() {
   const params = useLocalSearchParams();
-  const { profile, status } = useCurrentUser();
+  const { identityRevision, profile, status } = useCurrentUser();
   const userId = status === "authenticated" && profile?.id ? String(profile.id) : null;
   const conversationId =
     typeof params.conversationId === "string" && /^[1-9]\d*$/.test(params.conversationId)
@@ -28,14 +29,15 @@ export default function ChatRoomScreen() {
 
   return (
     <ChatRoom
-      key={JSON.stringify([userId, conversationId])}
+      key={JSON.stringify([identityRevision, userId, conversationId])}
+      identityRevision={identityRevision}
       conversationId={conversationId}
       userId={userId}
     />
   );
 }
 
-function ChatRoom({ conversationId, userId }) {
+function ChatRoom({ conversationId, identityRevision, userId }) {
   const [room, setRoom] = useState(null);
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -89,13 +91,21 @@ function ChatRoom({ conversationId, userId }) {
       if (showLoading) setIsLoading(true);
       let roomVerified = false;
       try {
-        const currentRoom = await getChatRoom(conversationId, undefined, signal);
+        const session = await getSession();
+        if (signal.aborted) return;
+        if (!session || session.identityRevision !== identityRevision)
+          throw Object.assign(new Error("로그인 세션이 변경되었습니다."), {
+            code: "SESSION_CHANGED",
+          });
+        const { accessToken } = session;
+        const currentRoom = await getChatRoom(conversationId, accessToken, signal);
         if (signal.aborted) return;
         roomVerified = true;
-        scope.permission ??= {};
+        scope.permission ??= { accessToken };
         setRoom(currentRoom);
         if (!scope.socket) {
           scope.socket = watchChatRooms({
+            accessToken,
             onReady() {
               if (signal.aborted) return;
               scope.socketReady = true;
@@ -124,6 +134,7 @@ function ChatRoom({ conversationId, userId }) {
           page = await syncChatMessages({
             conversationId,
             afterId: cursor.current,
+            accessToken,
             signal,
           });
           if (signal.aborted) return;
@@ -137,7 +148,7 @@ function ChatRoom({ conversationId, userId }) {
           compareChatIds(viewed, readCursor.current) > 0 &&
           compareChatIds(viewed, cursor.current) <= 0
         ) {
-          await markChatRead(conversationId, viewed, signal);
+          await markChatRead(conversationId, viewed, signal, accessToken);
           if (signal.aborted) return;
           readCursor.current = viewed;
         }
@@ -151,7 +162,7 @@ function ChatRoom({ conversationId, userId }) {
               offset += CHAT_LOOKUP_LIMIT
             ) {
               const batch = ids.slice(offset, offset + CHAT_LOOKUP_LIMIT);
-              const latest = await lookupChatMessages(conversationId, batch, signal);
+              const latest = await lookupChatMessages(conversationId, batch, signal, accessToken);
               if (!signal.aborted) mergeMessages(latest);
             }
           } catch (error) {
@@ -162,7 +173,11 @@ function ChatRoom({ conversationId, userId }) {
         if (!signal.aborted) setErrorMessage("");
       } catch (error) {
         if (signal.aborted) return;
-        if (error.status === 403 || (!roomVerified && error.status === 404)) {
+        if (
+          error.code === "SESSION_CHANGED" ||
+          error.status === 403 ||
+          (!roomVerified && error.status === 404)
+        ) {
           scope.permission = null;
           scope.socket?.close();
           scope.socket = null;
@@ -187,7 +202,7 @@ function ChatRoom({ conversationId, userId }) {
         }
       }
     },
-    [conversationId, configError, mergeMessages, userId]
+    [conversationId, configError, identityRevision, mergeMessages, userId]
   );
 
   const onViewableItemsChanged = useCallback(
@@ -248,11 +263,18 @@ function ChatRoom({ conversationId, userId }) {
     if (attachment && text?.trim()) throw new Error("사진과 글은 별도 메시지로 보내주세요.");
     const { signal } = scope.controller;
     const message = attachment
-      ? await sendChatPhoto({ conversationId, image: attachment, requestId, signal })
+      ? await sendChatPhoto({
+          conversationId,
+          image: attachment,
+          requestId,
+          accessToken: permission.accessToken,
+          signal,
+        })
       : await createChatMessage({
           conversationId,
           content: text,
           requestId,
+          accessToken: permission.accessToken,
           signal,
         });
     if (signal.aborted || scope.permission !== permission) return false;
@@ -265,7 +287,12 @@ function ChatRoom({ conversationId, userId }) {
       permission = scope?.permission;
     if (!permission) return false;
     const { signal } = scope.controller;
-    const message = await deleteChatPhoto(conversationId, messageId, signal);
+    const message = await deleteChatPhoto(
+      conversationId,
+      messageId,
+      signal,
+      permission.accessToken
+    );
     if (signal.aborted || scope.permission !== permission) return false;
     mergeMessages([message]);
     return true;

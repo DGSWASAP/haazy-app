@@ -89,16 +89,31 @@ test("photo acknowledgement and deletion are merged once and an older live event
         })
       ).resolves.toBe(true)
     );
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ accessToken: "token" }));
     expect(h.tree.root.findByType("FlatList").props.data[0].from).toBe("user");
     await expect(
       screen().props.onSendMessage({ attachment: {}, text: "내용", requestId: "request" })
     ).rejects.toThrow(/별도/);
     await act(async () => screen().props.onDeletePhoto("42"));
+    expect(remove).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal), "token");
     await act(async () => h.sockets[0].onUpdate("15", photo));
     const latest = h.tree.root.findByType("FlatList").props.data[0];
     expect(latest.revision).toBe(2);
     expect(latest.photo.deletedAt).toBeTruthy();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a room waits for the session belonging to the displayed account", async () => {
+  const getChatRoom = jest.fn(async () => room(15));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getSession: async () => ({ accessToken: "other-account", identityRevision: 2 }),
+    getChatRoom,
+  });
+  try {
+    expect(getChatRoom).not.toHaveBeenCalled();
+    expect(h.sockets).toHaveLength(0);
   } finally {
     await h.dispose();
   }
@@ -187,7 +202,7 @@ async function mount(
       "../../components/chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
       "../../components/chat/SharedPostCard": { default: "SharedPostCard", __esModule: true },
       "../../providers/CurrentUserProvider": {
-        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
+        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 }, identityRevision: 1 }),
       },
       "expo-status-bar": { StatusBar: "StatusBar" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
@@ -213,7 +228,10 @@ async function mount(
         lookupChatMessages: async () => [],
         ...api,
       },
-      "../../services/session": { getAccessToken: async () => "token" },
+      "../../services/session": {
+        getAccessToken: async () => "token",
+        getSession: api.getSession ?? (async () => ({ accessToken: "token", identityRevision: 1 })),
+      },
       "@callstack/liquid-glass": {
         LiquidGlassView: "LiquidGlassView",
         isLiquidGlassSupported: glassSupported,
@@ -736,7 +754,7 @@ test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_
     expect(syncChatMessages.mock.calls.map(([request]) => request.afterId)).toEqual(["0", "42"]);
     expect(markChatRead).not.toHaveBeenCalled();
     await showMessages(h, "42");
-    expect(markChatRead).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal));
+    expect(markChatRead).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal), "token");
     const input = h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
     await act(async () => input.props.onChangeText(sent.text));
     await act(async () =>
@@ -746,6 +764,7 @@ test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_
       conversationId: "15",
       content: sent.text,
       requestId: h.makeUuid.mock.results[0].value,
+      accessToken: "token",
       signal: expect.any(AbortSignal),
     });
     expect(input.props.value).toBe("");
@@ -867,7 +886,7 @@ test("live messages display immediately and do not advance the REST catch-up cur
     await act(async () => inFlight.resolve({ messages: [], nextCursor: "0", hasMore: false }));
     expect(syncChatMessages).toHaveBeenCalledTimes(3);
     expect(syncChatMessages.mock.lastCall[0].afterId).toBe("0");
-    expect(markChatRead).toHaveBeenCalledWith("15", "43", expect.any(AbortSignal));
+    expect(markChatRead).toHaveBeenCalledWith("15", "43", expect.any(AbortSignal), "token");
     expect(h.tree.root.findByType("FlatList").props.data.map(message => message.text)).toEqual([
       "실시간",
       "누락분",
@@ -918,7 +937,7 @@ test("foreground sync receives missing messages and reconciles photo revisions o
     expect(lookupChatMessages).toHaveBeenCalledTimes(1);
     expect(h.tree.root.findByType("FlatList").props.data.at(-1).text).toBe("삭제된 사진");
     await act(async () => h.sockets[0].onReady());
-    expect(lookupChatMessages).toHaveBeenCalledWith("15", ["41"], expect.any(AbortSignal));
+    expect(lookupChatMessages).toHaveBeenCalledWith("15", ["41"], expect.any(AbortSignal), "token");
     expect(syncChatMessages.mock.lastCall[0].afterId).toBe("42");
     expect(h.tree.root.findByType("FlatList").props.data.map(item => item.text)).toEqual([
       incoming.text,

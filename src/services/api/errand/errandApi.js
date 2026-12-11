@@ -32,12 +32,12 @@ export async function listMyErrandsHistory({ page = 0, size = 20 } = {}, token, 
   );
 }
 export async function getErrand(errandId, token, signal) {
-  return normalizeErrand(
-    await request(`/api/errands/${encodeURIComponent(errandId)}`, token, {
-      signal,
-      json: integerJson,
-    })
+  const id = pathId(errandId);
+  const item = normalizeErrand(
+    await request(`/api/errands/${id}`, token, { signal, json: integerJson })
   );
+  if (item.id !== id) throw new Error("다른 심부름의 응답을 받았습니다.");
+  return item;
 }
 export function normalizeErrand(item) {
   if (
@@ -266,10 +266,8 @@ function isRecruiting(item) {
 }
 
 export async function getRecruitingErrand(errandId, token, signal) {
-  const id = pathId(errandId);
   try {
-    const item = await getErrand(id, token, signal);
-    if (item.id !== id) throw new Error("다른 심부름의 응답을 받았습니다.");
+    const item = await getErrand(errandId, token, signal);
     return isRecruiting(item) ? item : null;
   } catch (error) {
     if (error.status !== 404) throw error;

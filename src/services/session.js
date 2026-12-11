@@ -32,9 +32,22 @@ export function withSessionStorage(task) {
 function notify(token, reason) {
   for (const listener of listeners) listener(token, { revision, identityRevision, reason });
 }
+function handleWebSessionChange({ key, storageArea }) {
+  if (
+    storageArea === globalThis.localStorage &&
+    [STORAGE_KEYS.ACCESS_TOKEN, EXPIRY_KEY, null].includes(key)
+  )
+    getSession().catch(() => {});
+}
 export function subscribeSession(listener) {
+  if (Platform.OS === "web" && !listeners.size)
+    globalThis.addEventListener?.("storage", handleWebSessionChange);
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+    if (Platform.OS === "web" && !listeners.size)
+      globalThis.removeEventListener?.("storage", handleWebSessionChange);
+  };
 }
 async function read(key) {
   return Platform.OS === "web"
