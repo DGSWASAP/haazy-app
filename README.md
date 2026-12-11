@@ -27,7 +27,7 @@ npm install
 
 ### 2. Environment Variables (`.env`)
 
-`.env.example`을 `.env.local`로 복사합니다. 앱이 사용하는 환경 변수는 `EXPO_PUBLIC_API_BASE_URL`이며, `src/constants/api.js`에서 읽습니다. 현재 개발·운영은 같은 API를 사용하고 EAS의 모든 빌드 프로필에도 해당 공개 주소를 지정합니다. 주소를 바꾸면 로컬 환경 파일과 `eas.json`을 함께 수정하세요.
+`.env.example`을 `.env.local`로 복사합니다. `EXPO_PUBLIC_API_BASE_URL`은 `src/constants/api.js`에서 읽습니다. 현재 개발·운영은 같은 API를 사용하고 EAS의 모든 빌드 프로필에도 해당 공개 주소를 지정합니다. 주소를 바꾸면 로컬 환경 파일과 `eas.json`을 함께 수정하세요. iOS OAuth와 모바일 푸시 변수는 [Google 로그인 설정](docs/google-login.md)과 아래 개발 빌드 안내를 참고하세요.
 
 ```bash
 cp .env.example .env.local
@@ -64,6 +64,8 @@ npx expo start -c
 모든 PR과 `main`·`develop` push에서 lint, Jest, API/화면 회귀 테스트, Expo 의존성 호환성 검사, Android·iOS·Web 번들 내보내기를 실행합니다. 치명적 의존성 취약점이 발견되면 실패합니다. SDK 54 시점의 보안 점검과 수동 검증 범위는 [개발 점검 기록](docs/development-audit.md)에 정리합니다.
 
 `main` push는 품질 검사를 통과한 뒤 기존 Android Preview APK EAS 빌드를 실행합니다. PR 검사는 EAS 토큰 없이 실행되며, 원격 빌드는 `EXPO_TOKEN` secret이 필요합니다. 저장소 브랜치 보호에서 `quality`를 필수 검사로 지정할 수 있습니다.
+
+Google Play 및 App Store용 빌드의 설정, 검증 결과와 제출 조건은 [스토어 배포 점검](docs/release-readiness.md)에 정리합니다.
 
 ---
 
