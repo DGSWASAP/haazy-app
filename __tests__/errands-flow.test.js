@@ -80,6 +80,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
             : props.ListEmptyComponent,
           props.ListFooterComponent
         ),
+      AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
       StyleSheet: { create: styles => styles },
       Platform: { OS: platform, select: values => values[platform] || values.default },
       useWindowDimensions: () => ({ width: 390, height: 844 }),

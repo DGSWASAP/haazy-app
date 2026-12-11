@@ -53,6 +53,14 @@ async function mount(
       tree.update(React.createElement(Screen));
     },
   };
+  const appStateListeners = new Set();
+  const appState = {
+    currentState: "active",
+    addEventListener: (_, listener) => {
+      appStateListeners.add(listener);
+      return { remove: () => appStateListeners.delete(listener) };
+    },
+  };
   const alerts = jest.fn();
   const share = jest.fn(async () => ({}));
   const loadLocation = jest.fn();
@@ -106,6 +114,7 @@ async function mount(
                 )
               : props.ListEmptyComponent
           ),
+        AppState: appState,
         StyleSheet: { create: styles => styles },
         Platform: { OS: native.platform ?? "ios", select: values => values.ios || values.default },
         TurboModuleRegistry: { get: () => (native.pickerAvailable === false ? null : {}) },
@@ -188,6 +197,12 @@ async function mount(
     async params(value) {
       params = value;
       await act(async () => tree.update(React.createElement(Screen)));
+    },
+    async changeAppState(value) {
+      await act(async () => {
+        appState.currentState = value;
+        for (const listener of appStateListeners) listener(value);
+      });
     },
     async focus(value) {
       focused = value;
@@ -1038,6 +1053,7 @@ test.each([
   ["LOST", "ios", "localized", "대구 달성군 현풍읍 예시로 1"],
   ["FOUND", "android", "localized", "대구 달성군 현풍읍 예시로 1"],
   ["FOUND", "android", "slow", "대구 달성군 현풍읍 예시로 1"],
+  ["FOUND", "android", "malformed", "대구 달성군 현풍읍 예시로"],
   ["LOST", "ios", "locality", "대구 달성군 현풍읍"],
   ["FOUND", "android", "timeout", "본관 앞"],
   ["LOST", "ios", "english", "본관 앞"],
@@ -1054,6 +1070,13 @@ test.each([
   const koreanAddress = jest.fn(() => {
     if (result === "timeout") return new Promise(() => {});
     if (result === "legacy") return Promise.resolve(null);
+    if (result === "malformed")
+      return Promise.resolve({
+        ...detailedAddress,
+        city: "\u202e대구\u202c",
+        street: "  예시로  ",
+        streetNumber: 1,
+      });
     if (result === "slow")
       return new Promise(resolve => setTimeout(() => resolve(detailedAddress), 4500));
     return Promise.resolve(
@@ -1128,6 +1151,106 @@ test.each([
     jest.useRealTimers();
   }
 });
+
+test.each(["position", "address"])(
+  "a GPS %s result arriving after backgrounding cannot populate the form",
+  async (stage) => {
+    const coords = { latitude: 35.67, longitude: 128.44 };
+    const address = { city: "대구", district: "달성군", street: "예시로" };
+    const result = pending();
+    const getCurrentPositionAsync = jest.fn(async () => ({ coords }));
+    const reverseGeocodeAsync = jest.fn(async () => address);
+    if (stage === "position")
+      getCurrentPositionAsync.mockReturnValueOnce(result.promise);
+    else reverseGeocodeAsync.mockReturnValueOnce(result.promise);
+
+    const h = await mount(
+      "src/screens/lostFound/LostItemEditorScreen.js",
+      {},
+      {},
+      "light",
+      undefined,
+      {
+        platform: "android",
+        postAddress: { reverseGeocodeAsync },
+        location: {
+          Accuracy: { High: 4 },
+          requestForegroundPermissionsAsync: async () => ({ granted: true }),
+          hasServicesEnabledAsync: async () => true,
+          getCurrentPositionAsync,
+        },
+      },
+    );
+    try {
+      await act(async () => field(h, "장소").props.onChangeText("본관 앞"));
+      let selecting;
+      await act(async () => {
+        selecting = button(h, "현재 위치 선택").props.onPress();
+      });
+      await h.changeAppState("background");
+      if (stage === "address") await h.changeAppState("active");
+      await act(async () => {
+        result.resolve(stage === "position" ? { coords } : address);
+        await selecting;
+      });
+      expect(reverseGeocodeAsync).toHaveBeenCalledTimes(
+        stage === "position" ? 0 : 1,
+      );
+      expect(field(h, "장소").props.value).toBe("본관 앞");
+      await h.changeAppState("active");
+      await act(async () => button(h, "현재 위치 선택").props.onPress());
+      expect(field(h, "장소").props.value).toBe("대구 달성군 예시로");
+    } finally {
+      await h.dispose();
+    }
+  },
+);
+
+test.each([
+  ["ios", "inactive"],
+  ["android", "background"],
+])(
+  "%s location permission can return from %s without losing the request",
+  async (platform, state) => {
+    const permission = pending();
+    const h = await mount(
+      "src/screens/lostFound/LostItemEditorScreen.js",
+      {},
+      {},
+      "light",
+      undefined,
+      {
+        platform,
+        postAddress: {
+          reverseGeocodeAsync: async () => ({ city: "대구", street: "예시로" }),
+        },
+        location: {
+          Accuracy: { High: 4 },
+          requestForegroundPermissionsAsync: () => permission.promise,
+          hasServicesEnabledAsync: async () => true,
+          getCurrentPositionAsync: async () => ({
+            coords: { latitude: 35.67, longitude: 128.44 },
+          }),
+        },
+      },
+    );
+    try {
+      let selecting;
+      await act(async () => {
+        selecting = button(h, "현재 위치 선택").props.onPress();
+      });
+      await h.changeAppState(state);
+      await h.changeAppState("active");
+      await act(async () => {
+        permission.resolve({ granted: true });
+        await selecting;
+      });
+      expect(field(h, "장소").props.value).toBe("대구 예시로");
+    } finally {
+      await h.dispose();
+    }
+  },
+);
 
 test("unavailable or stalled device location preserves the typed place and re-enables saving", async () => {
   jest.useFakeTimers();

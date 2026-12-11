@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput } from "react-native";
+import { AppState, Platform, Pressable, StyleSheet, Text, TextInput } from "react-native";
 import { Colors } from "../constants/theme/color";
 import { PostFormField, postForm } from "./PostForm";
 
@@ -26,6 +26,15 @@ async function withTimeout(operation, timeoutMs) {
   }
 }
 
+function cleanAddressPart(value) {
+  return typeof value === "string"
+    ? value
+        .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+    : "";
+}
+
 async function getKoreanAddress(Location, coords) {
   const postAddress = requireOptionalNativeModule("PostAddress");
   const address = postAddress
@@ -33,12 +42,16 @@ async function getKoreanAddress(Location, coords) {
     : (await Location.reverseGeocodeAsync(coords))[0];
   if (!address) return "";
 
-  const includesHangul = part => /[가-힣]/.test(part ?? "");
-  const street = includesHangul(address.street) ? address.street : null;
+  const includesHangul = part => /[가-힣]/.test(part);
+  const street = cleanAddressPart(address.street);
+  const hasKoreanStreet = includesHangul(street);
   const areas = [address.region, address.city, address.subregion, address.district];
-  const parts = [...areas, street ?? address.name].filter(includesHangul);
-  if (street && address.streetNumber) parts.push(address.streetNumber);
-  return [...new Set(parts.map(part => part.replace(/\s+/g, " ").trim()))].join(" ").slice(0, 255);
+  const parts = areas.map(cleanAddressPart).filter(includesHangul);
+  const name = hasKoreanStreet ? street : cleanAddressPart(address.name);
+  if (includesHangul(name)) parts.push(name);
+  const streetNumber = cleanAddressPart(address.streetNumber);
+  if (hasKoreanStreet && streetNumber) parts.push(streetNumber);
+  return [...new Set(parts)].join(" ").slice(0, 255);
 }
 
 export default function PostLocationField({
@@ -57,7 +70,15 @@ export default function PostLocationField({
   useFocusEffect(
     useCallback(() => {
       setLocating(false);
+      const subscription = AppState.addEventListener("change", state => {
+        // Android can also report background during the system location dialogs.
+        if (state === "background" && pending.current?.geocoding) {
+          pending.current = null;
+          setLocating(false);
+        }
+      });
       return () => {
+        subscription.remove();
         pending.current = null;
       };
     }, [setLocating])
@@ -67,7 +88,7 @@ export default function PostLocationField({
   }, [disabled]);
 
   async function selectCurrentLocation() {
-    if (disabled || pending.current) return;
+    if (disabled || pending.current || AppState.currentState === "background") return;
     const request = {};
     pending.current = request;
     setLocating(true);
@@ -96,7 +117,12 @@ export default function PostLocationField({
         Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
         POSITION_TIMEOUT_MS
       );
-      if (pending.current !== request || isDisabled.current) return;
+      if (
+        pending.current !== request ||
+        isDisabled.current ||
+        AppState.currentState === "background"
+      )
+        return;
       const { latitude, longitude } = coords;
       if (
         !Number.isFinite(latitude) ||
@@ -106,10 +132,16 @@ export default function PostLocationField({
       )
         throw new Error("Invalid location coordinates");
 
+      request.geocoding = true;
       const label = await withTimeout(getKoreanAddress(Location, coords), ADDRESS_TIMEOUT_MS).catch(
         () => ""
       );
-      if (pending.current !== request || isDisabled.current) return;
+      if (
+        pending.current !== request ||
+        isDisabled.current ||
+        AppState.currentState === "background"
+      )
+        return;
       if (label) onChange(label);
       else {
         if (LEGACY_COORDINATE_LABEL.test(value)) onChange("");
