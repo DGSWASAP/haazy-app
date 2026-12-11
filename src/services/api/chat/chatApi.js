@@ -303,10 +303,10 @@ export async function decideChatInvitation(id, status, token, signal) {
     throw new Error("초대 결과를 확인하지 못했습니다.");
   return receipt;
 }
-export async function syncChatMessages({ conversationId, afterId, signal }) {
+export async function syncChatMessages({ conversationId, afterId, accessToken, signal }) {
   const id = roomId(conversationId);
   const cursor = afterId === "0" ? afterId : roomId(afterId);
-  const response = await requestChat(`/api/chat/rooms/${id}/messages/sync`, undefined, {
+  const response = await requestChat(`/api/chat/rooms/${id}/messages/sync`, accessToken, {
     query: { afterId: cursor, size: 100 },
     signal,
   });
@@ -323,22 +323,22 @@ export async function syncChatMessages({ conversationId, afterId, signal }) {
   return { messages, nextCursor: next, hasMore: response.hasMore };
 }
 
-export async function markChatRead(conversationId, messageId, signal) {
+export async function markChatRead(conversationId, messageId, signal, accessToken) {
   const id = roomId(conversationId);
   const lastReadMessageId = new LosslessNumber(roomId(messageId));
-  await requestChat(`/api/chat/rooms/${id}/read`, undefined, {
+  await requestChat(`/api/chat/rooms/${id}/read`, accessToken, {
     method: "PUT",
     body: { lastReadMessageId },
     signal,
   });
 }
 
-export async function lookupChatMessages(conversationId, messageIds, signal) {
+export async function lookupChatMessages(conversationId, messageIds, signal, accessToken) {
   const id = roomId(conversationId);
   const ids = [...new Set(messageIds.map(roomId))];
   if (!ids.length || ids.length > CHAT_LOOKUP_LIMIT)
     throw new Error("조회할 메시지 ID를 확인해주세요.");
-  const response = await requestChat(`/api/chat/rooms/${id}/messages/lookup`, undefined, {
+  const response = await requestChat(`/api/chat/rooms/${id}/messages/lookup`, accessToken, {
     query: { ids: ids.join(",") },
     signal,
   });
