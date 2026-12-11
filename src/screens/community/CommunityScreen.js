@@ -5,13 +5,12 @@ import {
   BackHandler,
   KeyboardAvoidingView,
   Platform,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
 import BackIcon from "../../components/BackIcon";
-import PostDetailHeader, { PostDetailMenu } from "../../components/PostDetailHeader";
-import { Action, BLUE, Icon, styles } from "../../components/community/CommunityUI";
+import PostDetailHeader, { PostDetailMenuItem } from "../../components/PostDetailHeader";
+import { Action, BLUE, styles } from "../../components/community/CommunityUI";
 import PostDetail from "../../components/community/PostDetail";
 import PostEditor from "../../components/community/PostEditor";
 import HomeFeed from "../../components/home/HomeFeed";
@@ -383,7 +382,66 @@ function CommunityContent({ profile }) {
               title: selected.title,
             }
           }
-        />
+        >
+          {canManageSelected ? (
+            confirmDelete ? (
+              <>
+                <Text>이 게시글을 삭제할까요?</Text>
+                <PostDetailMenuItem
+                  label="삭제 확인"
+                  title="삭제"
+                  icon="trash-outline"
+                  destructive
+                  disabled={busy}
+                  onPress={remove}
+                />
+                <PostDetailMenuItem
+                  label="삭제 취소"
+                  title="취소"
+                  icon="close-outline"
+                  disabled={busy}
+                  onPress={() => setConfirmDelete(false)}
+                />
+              </>
+            ) : (
+              <>
+                <PostDetailMenuItem
+                  label="게시글 수정"
+                  title="수정"
+                  icon="create-outline"
+                  disabled={busy}
+                  onPress={() => {
+                    setEditingId(selected.id);
+                    setTitle(selected.title);
+                    setBody(selected.body);
+                    showScreen("compose");
+                  }}
+                />
+                <PostDetailMenuItem
+                  label="게시글 삭제"
+                  title="삭제"
+                  icon="trash-outline"
+                  destructive
+                  disabled={busy}
+                  onPress={() => setConfirmDelete(true)}
+                />
+              </>
+            )
+          ) : selected?.authorId != null ? (
+            <PostDetailMenuItem
+              label="게시글 신고"
+              title="신고"
+              icon="flag-outline"
+              disabled={busy}
+              onPress={() =>
+                router.push({
+                  pathname: ROUTES.REPORT,
+                  params: { targetType: "COMMUNITY_POST", targetId: selected.id },
+                })
+              }
+            />
+          ) : null}
+        </PostDetailHeader>
       ) : screen === "compose" ? (
         <View style={styles.detailHeader}>
           <Action
@@ -479,71 +537,6 @@ function CommunityContent({ profile }) {
       ) : (
         selected && (
           <>
-            {menuOpen && (
-              <PostDetailMenu style={menuStyles.popup}>
-                {!canManageSelected && selected.authorId != null ? (
-                  <Action
-                    label="게시글 신고"
-                    style={menuStyles.item}
-                    disabled={busy}
-                    onPress={() =>
-                      router.push({
-                        pathname: ROUTES.REPORT,
-                        params: { targetType: "COMMUNITY_POST", targetId: selected.id },
-                      })
-                    }
-                  >
-                    <Icon name="flag-outline" size={24} color={BLUE} />
-                    <Text style={styles.link}>신고</Text>
-                  </Action>
-                ) : null}
-                {canManageSelected && (
-                  <>
-                    {confirmDelete ? (
-                      <>
-                        <Text>이 게시글을 삭제할까요?</Text>
-                        <Action label="삭제 확인" disabled={busy} onPress={remove}>
-                          <Text style={{ color: "#B43C3C" }}>삭제</Text>
-                        </Action>
-                        <Action
-                          label="삭제 취소"
-                          disabled={busy}
-                          onPress={() => setConfirmDelete(false)}
-                        >
-                          <Text>취소</Text>
-                        </Action>
-                      </>
-                    ) : (
-                      <>
-                        <Action
-                          label="게시글 수정"
-                          style={menuStyles.item}
-                          disabled={busy}
-                          onPress={() => {
-                            setEditingId(selected.id);
-                            setTitle(selected.title);
-                            setBody(selected.body);
-                            showScreen("compose");
-                          }}
-                        >
-                          <Icon name="create-outline" size={24} color={BLUE} />
-                          <Text style={styles.link}>수정</Text>
-                        </Action>
-                        <Action
-                          label="게시글 삭제"
-                          style={menuStyles.item}
-                          disabled={busy}
-                          onPress={() => setConfirmDelete(true)}
-                        >
-                          <Icon name="trash-outline" size={24} color="#B43C3C" />
-                          <Text style={menuStyles.deleteLabel}>삭제</Text>
-                        </Action>
-                      </>
-                    )}
-                  </>
-                )}
-              </PostDetailMenu>
-            )}
             <PostDetail
               key={selected.id}
               post={selected}
@@ -568,24 +561,3 @@ function CommunityContent({ profile }) {
     </KeyboardAvoidingView>
   );
 }
-
-const menuStyles = StyleSheet.create({
-  popup: {
-    position: "absolute",
-    top: 50,
-    right: 28,
-    zIndex: 2,
-    elevation: 4,
-    marginHorizontal: 0,
-    minWidth: 130,
-    padding: 8,
-    boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
-  },
-  item: {
-    flexDirection: "row",
-    justifyContent: "flex-start",
-    gap: 16,
-    paddingHorizontal: 12,
-  },
-  deleteLabel: { color: "#B43C3C", fontSize: 14, fontWeight: "700" },
-});

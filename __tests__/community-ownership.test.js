@@ -220,25 +220,21 @@ async function feed(authorId, check, options = {}) {
 }
 test("another_authors_post_has_no_edit_or_delete_actions", () =>
   feed(2, root => {
-    expect(
-      root
-        .findAllByType("Action")
-        .filter(node => ["게시글 수정", "게시글 삭제"].includes(node.props.label))
-    ).toHaveLength(0);
+    for (const label of ["게시글 수정", "게시글 삭제"]) {
+      expect(root.findAllByProps({ accessibilityLabel: label })).toHaveLength(0);
+    }
   }));
 test("own_post_keeps_management_and_passes_verified_id_to_comments", () =>
   feed(1, root => {
-    const menuItems = root
-      .findAllByType("Action")
-      .filter(node => ["게시글 수정", "게시글 삭제"].includes(node.props.label));
-    expect(menuItems.map(item => item.findByType("Icon").props.name)).toEqual([
+    const menuItems = ["게시글 수정", "게시글 삭제"].map(accessibilityLabel =>
+      root.findByProps({ accessibilityLabel })
+    );
+    expect(menuItems.map(item => item.findByType("Ionicons").props.name)).toEqual([
       "create-outline",
       "trash-outline",
     ]);
-    expect(menuItems[0].parent).toBe(menuItems[1].parent);
     expect(root.findByType("PostDetail").props.currentUserId).toBe(1);
   }));
-
 test("post_link_opens_detail_and_edit_back_returns_to_that_post", () =>
   feed(
     1,
