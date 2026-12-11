@@ -1,8 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
-import PostDetailHeader, { PostDetailMenu } from "../../components/PostDetailHeader";
+import { ActivityIndicator, Alert, ScrollView, Text, View } from "react-native";
+import PostDetailHeader, { PostDetailMenuItem } from "../../components/PostDetailHeader";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import OpenChatButton from "../../components/chat/OpenChatButton";
 import { getLostStatusLabel } from "../../constants/lostFound";
@@ -144,49 +144,42 @@ export default function LostItemDetailScreen() {
         post={
           item && { path: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id }, title: item.title }
         }
-      />
-      {item && menuOpen ? (
-        <PostDetailMenu palette={palette}>
-          {own ? (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="게시글 수정"
-                disabled={deleting || changing}
-                onPress={() =>
-                  router.push({ pathname: ROUTES.LOST_FOUND_WRITE, params: { id: item.id } })
-                }
-                style={styles.secondaryAction}
-              >
-                <Text style={styles.detailValue}>게시글 수정</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="게시글 삭제"
-                disabled={deleting || changing}
-                onPress={remove}
-                style={styles.destructive}
-              >
-                <Text style={styles.error}>{deleting ? "삭제 중..." : "게시글 삭제"}</Text>
-              </Pressable>
-            </>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="게시글 신고"
+      >
+        {own ? (
+          <>
+            <PostDetailMenuItem
+              label="게시글 수정"
+              icon="create-outline"
+              palette={palette}
+              disabled={deleting || changing}
               onPress={() =>
-                router.push({
-                  pathname: ROUTES.REPORT,
-                  params: { targetType: "LOST_ITEM", targetId: item.id },
-                })
+                router.push({ pathname: ROUTES.LOST_FOUND_WRITE, params: { id: item.id } })
               }
-              style={styles.secondaryAction}
-            >
-              <Text style={styles.detailValue}>게시글 신고</Text>
-            </Pressable>
-          )}
-        </PostDetailMenu>
-      ) : null}
+            />
+            <PostDetailMenuItem
+              label="게시글 삭제"
+              title={deleting ? "삭제 중…" : "게시글 삭제"}
+              icon="trash-outline"
+              palette={palette}
+              destructive
+              disabled={deleting || changing}
+              onPress={remove}
+            />
+          </>
+        ) : item ? (
+          <PostDetailMenuItem
+            label="게시글 신고"
+            icon="flag-outline"
+            palette={palette}
+            onPress={() =>
+              router.push({
+                pathname: ROUTES.REPORT,
+                params: { targetType: "LOST_ITEM", targetId: item.id },
+              })
+            }
+          />
+        ) : null}
+      </PostDetailHeader>
       <ScrollView contentContainerStyle={styles.content}>
         {loading ? <ActivityIndicator accessibilityLabel="게시글 불러오는 중" /> : null}
         {error ? (
