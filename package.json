@@ -100,6 +100,9 @@
   "private": true,
   "overrides": {
     "postcss": "^8.5.31",
-    "brace-expansion@^1.1.7": "^1.1.21"
+    "brace-expansion@^1.1.7": "^1.1.21",
+    "@firebase/firestore": {
+      "@grpc/grpc-js": "1.14.7"
+    }
   }
 }
