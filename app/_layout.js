@@ -9,11 +9,10 @@ import {
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import PushNotifications from "../src/components/PushNotifications";
 import AppLoading from "../src/components/AppLoading";
-import { PrimaryButton } from "../src/components/PrimaryButton";
 import { SEMANTIC } from "../src/constants/theme/color";
 import { CurrentUserProvider } from "../src/providers/CurrentUserProvider";
 
@@ -33,7 +32,13 @@ export function ErrorBoundary({ error, retry }) {
         <Text accessibilityRole="header" style={errorStyles.title}>
           화면을 열지 못했어요.
         </Text>
-        <PrimaryButton title="다시 시도" onPress={retry} />
+        <Pressable
+          accessibilityRole="button"
+          onPress={retry}
+          style={({ pressed }) => [errorStyles.retry, pressed && errorStyles.retryPressed]}
+        >
+          <Text style={errorStyles.retryLabel}>다시 시도</Text>
+        </Pressable>
       </View>
     </SafeAreaView>
   );
@@ -89,4 +94,14 @@ const errorStyles = StyleSheet.create({
     fontWeight: "600",
     textAlign: "center",
   },
+  retry: {
+    minHeight: 48,
+    backgroundColor: SEMANTIC.primary,
+    borderRadius: 8,
+    padding: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  retryPressed: { backgroundColor: SEMANTIC.primaryLight },
+  retryLabel: { color: SEMANTIC.textPrimary, fontSize: 16, fontWeight: "600", textAlign: "center" },
 });

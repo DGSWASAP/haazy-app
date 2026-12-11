@@ -95,7 +95,9 @@ test("the release route error boundary offers retry without rendering error deta
     "화면을 열지 못했어요."
   );
   expect(JSON.stringify(tree.toJSON())).not.toContain("internal backend error");
-  await act(async () => tree.root.findByProps({ accessibilityLabel: "다시 시도" }).props.onPress());
+  const retryButton = tree.root.findByProps({ accessibilityRole: "button" });
+  expect(retryButton.findByType("Text").props.children).toBe("다시 시도");
+  await act(async () => retryButton.props.onPress());
   expect(retry).toHaveBeenCalledTimes(1);
   await act(async () => tree.unmount());
 });
