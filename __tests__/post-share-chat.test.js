@@ -119,6 +119,12 @@ test.each(["ios", "android"])(
       expect(tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toContain(
         "1개 채팅방"
       );
+      // Closing destroys RoomPicker; the uncertain request must outlive it.
+      await press("닫기");
+      await press("게시글 공유");
+      await press("채팅으로 공유");
+      await press("채팅방 더 보기");
+      await press("다음 채팅방");
       await press("1개 채팅방에 보내기");
       expect(randomUUID).toHaveBeenCalledTimes(2);
       expect(
