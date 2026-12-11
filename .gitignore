@@ -73,4 +73,7 @@ _bmad-output
 .codex
 graphify-out/
 .superpowers/
-modules/
+
+/modules/*
+!/modules/post-address/
+/modules/post-address/android/build/
