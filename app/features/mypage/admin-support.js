@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import ReportContext, { reportTitle } from "../../../src/components/mypage/ReportContext";
 import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import { OperationsPage, operationStyles } from "../../../src/components/mypage/OperationsUI";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
@@ -288,31 +289,14 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
           <>
             <View style={styles.card}>
               <Text accessibilityRole="header" style={styles.title}>
-                {reports ? `${data.targetType} #${data.targetId}` : data.title}
+                {reports ? reportTitle(data) : data.title}
               </Text>
               <Text style={styles.text}>현재 상태 {statuses[data.status]}</Text>
               <Text selectable style={styles.text}>
                 {reports ? data.reason : data.content}
               </Text>
               {data.createdAt && <Text style={styles.meta}>접수 {data.createdAt}</Text>}
-              {reports && (
-                <>
-                  <Text style={styles.meta}>
-                    신고자 #{data.reporterId ?? "—"} · 대상 작성자 #{data.targetAuthorId ?? "—"}
-                  </Text>
-                  <Text style={styles.title}>대상 미리보기</Text>
-                  <Text selectable style={styles.text}>
-                    {data.target.available
-                      ? [data.target.title, data.target.text].filter(Boolean).join("\n")
-                      : "대상을 확인할 수 없습니다."}
-                  </Text>
-                  {data.processedAt && (
-                    <Text style={styles.meta}>
-                      처리 {data.processedAt} · 관리자 #{data.processedBy ?? "—"}
-                    </Text>
-                  )}
-                </>
-              )}
+              {reports && <ReportContext report={data} />}
             </View>
             {reviewRequired && (
               <View style={styles.card}>
@@ -381,11 +365,14 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
                 onPress={() => onSelect(item.id)}
               >
                 <Text style={operationStyles.label}>
-                  {reports ? `${item.targetType} #${item.targetId}` : item.title}
+                  {reports ? reportTitle(item) : item.title}
                 </Text>
                 <Text style={operationStyles.text} numberOfLines={2}>
                   {reports ? item.reason : item.content}
                 </Text>
+                {reports && item.reporter && (
+                  <Text style={operationStyles.muted}>신고자 {item.reporter.nickname}</Text>
+                )}
                 <Text style={operationStyles.muted}>{statuses[item.status]}</Text>
               </Pressable>
             ))}

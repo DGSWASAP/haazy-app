@@ -120,3 +120,45 @@ test("rejects malformed pages details and mismatched response IDs", async () => 
   );
   await assert.rejects(() => setup({ ...inquiry, status: "UNKNOWN" }).api.getAdminInquiry(1));
 });
+
+test("binds profile navigation to the report subject and preserves 64-bit message and sender IDs", async () => {
+  const sender = { id: "9007199254740993", nickname: "하늘", avatarId: "leaf" };
+  const report = { ...summary, targetAuthorId: sender.id, targetAuthor: sender };
+  const target = { available: true };
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify((await setup({ summary: report, target }).api.getAdminReport(2)).targetAuthor)
+    ),
+    sender
+  );
+  await assert.rejects(() =>
+    setup({
+      summary: { ...report, targetAuthorId: 8 },
+      target,
+    }).api.getAdminReport(2)
+  );
+  const message = {
+    id: "9007199254740995",
+    sender,
+    kind: "TEXT",
+    content: "확인",
+    createdAt: "2026-12-11T10:00:00",
+    photoAvailable: false,
+  };
+  const { api, calls } = setup({
+    page: 1,
+    size: 20,
+    totalPages: 2,
+    totalElements: 21,
+    hasNext: false,
+    content: [message],
+  });
+  const signal = new AbortController().signal;
+  const result = await api.listReportMessages(2, 1, signal);
+  assert.equal(calls[0][0], "/api/admin/reports/2/messages");
+  assert.equal(calls[0][2].query.page, 1);
+  assert.equal(calls[0][2].signal, signal);
+  assert.equal(result.content[0].id, message.id);
+  assert.equal(result.content[0].sender.id, sender.id);
+  await assert.rejects(() => api.listReportMessages(2, 0, signal));
+});

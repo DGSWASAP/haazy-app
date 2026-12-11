@@ -12,13 +12,21 @@ import {
   Text,
   View,
 } from "react-native";
-import { getChatPhoto } from "../../services/api/chat/chatPhotoApi";
+import { getChatPhoto, getReportChatPhoto } from "../../services/api/chat/chatPhotoApi";
 import { photoDataUri } from "../../services/api/photoResponse";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const PHOTO_RADIUS = 14;
 
-export default function ChatPhoto({ message, imageUrl, style, preview, onClose, reduceMotion }) {
+export default function ChatPhoto({
+  message,
+  reportId,
+  imageUrl,
+  style,
+  preview,
+  onClose,
+  reduceMotion,
+}) {
   const [uri, setUri] = useState(null),
     [error, setError] = useState("");
   const pending = useRef(null);
@@ -39,7 +47,11 @@ export default function ChatPhoto({ message, imageUrl, style, preview, onClose, 
     };
     setUri(null);
     setError("");
-    getChatPhoto(message.chatRoomId, message.id, controller.signal)
+    const photo =
+      reportId == null
+        ? getChatPhoto(message.chatRoomId, message.id, controller.signal)
+        : getReportChatPhoto(reportId, message.id, controller.signal);
+    photo
       .then(value => {
         if (Platform.OS !== "web") {
           if (!controller.signal.aborted) setUri(photoDataUri(value));
@@ -57,7 +69,7 @@ export default function ChatPhoto({ message, imageUrl, style, preview, onClose, 
         close();
         if (!controller.signal.aborted) setError(error.message || "사진을 불러오지 못했습니다.");
       });
-  }, [message.chatRoomId, message.id]);
+  }, [message.chatRoomId, message.id, reportId]);
   useFocusEffect(
     useCallback(() => {
       if (imageUrl) return;

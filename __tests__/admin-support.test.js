@@ -40,20 +40,23 @@ async function mount(overrides = {}, grade = "ADMIN") {
     processInquiry: jest.fn(async (id, body) => ({ ...inquiry, ...body })),
     ...overrides,
   };
+  const push = jest.fn();
   const load = createLoader({
+    "../chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
+    "../../services/api/admin/supportApi": api,
     "react-native": {
       ...Object.fromEntries(
-        ["View", "Text", "TextInput", "Pressable", "ScrollView", "ActivityIndicator"].map(x => [
-          x,
-          x,
-        ])
+        ["Image", "View", "Text", "TextInput", "Pressable", "ScrollView", "ActivityIndicator"].map(
+          x => [x, x]
+        )
       ),
+      Platform: { OS: "web" },
       StyleSheet: { create: x => x },
     },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "expo-router": {
-      useRouter: () => ({}),
+      useRouter: () => ({ push }),
       useFocusEffect: fn => React.useEffect(() => (focused ? fn() : undefined), [fn, focused]),
     },
     "../../../src/providers/CurrentUserProvider": {
@@ -70,6 +73,7 @@ async function mount(overrides = {}, grade = "ADMIN") {
   const h = {
     tree,
     api,
+    push,
     press: async label =>
       act(async () => {
         const node = tree.root.findByProps({ accessibilityLabel: label });
@@ -391,6 +395,83 @@ test("a processed report displays the final result instead of a local selection"
     expect(h.tree.root.findByProps({ accessibilityLabel: "처리 메모" }).props.value).toBe(
       "서버 처리 메모"
     );
+  } finally {
+    await h.close();
+  }
+});
+
+test.each([
+  ["COMMUNITY_POST", "/features/(tabs)/home/Home", { postId: "12" }],
+  ["COMMUNITY_COMMENT", "/features/(tabs)/home/Home", { postId: "7" }],
+  ["ERRAND", "/features/(tabs)/errand-detail", { id: "12" }],
+  ["LOST_ITEM", "/features/lost-found/detail", { id: "12" }],
+])(
+  "opens the %s post and the reported author's public profile",
+  async (targetType, pathname, params) => {
+    const h = await mount({
+      getAdminReport: async () => ({
+        ...report,
+        targetType,
+        targetId: "12",
+        containerId: "7",
+        targetAuthor: { id: "9", nickname: "하늘", avatarId: "default" },
+        target: { available: true, title: "제목", text: "신고한 내용" },
+      }),
+    });
+    try {
+      await h.press("신고 2 상세");
+      expect(h.text("제목\n신고한 내용")).toBe(true);
+      await h.press("게시물 상세 보기");
+      expect(h.push).toHaveBeenCalledWith({ pathname, params });
+      await h.press("대상 작성자 하늘 프로필");
+      expect(h.push).toHaveBeenCalledWith({
+        pathname: "/features/public-profile",
+        params: { userId: "9" },
+      });
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+test("reviews every chat page with sender profiles and identifies the reported message", async () => {
+  const listReportMessages = jest.fn(async (_id, n) => ({
+    content: [
+      {
+        id: String(n + 2),
+        kind: "TEXT",
+        content: n ? "신고 내용" : "이전 내용",
+        createdAt: "2026-12-10T11:00:00",
+        sender: { id: "9", nickname: "하늘" },
+      },
+    ],
+    hasNext: n === 0,
+  }));
+  const h = await mount({
+    listReportMessages,
+    getAdminReport: async () => ({
+      ...report,
+      targetType: "CHAT_MESSAGE",
+      targetId: "3",
+      target: { available: true },
+    }),
+  });
+  try {
+    await h.press("신고 2 상세");
+    expect(listReportMessages).not.toHaveBeenCalled();
+    await h.press("전체 대화 기록 보기");
+    expect(h.text("이전 내용")).toBe(true);
+    await h.press("다음 페이지");
+    expect(listReportMessages.mock.calls.map(([id, p]) => [id, p])).toEqual([
+      [2, 0],
+      [2, 1],
+    ]);
+    expect(h.text("신고된 메시지")).toBe(true);
+    await h.press("보낸 사람 하늘 프로필");
+    expect(h.push).toHaveBeenCalledWith({
+      pathname: "/features/public-profile",
+      params: { userId: "9" },
+    });
   } finally {
     await h.close();
   }

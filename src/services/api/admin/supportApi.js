@@ -21,6 +21,18 @@ function inquiry(value) {
     invalid();
   return value;
 }
+function profile(value, expectedId) {
+  if (value == null) return null;
+  const id = positiveId(value.id);
+  if (
+    (expectedId != null && id !== positiveId(expectedId)) ||
+    !text(value.nickname) ||
+    !value.nickname.trim() ||
+    (value.avatarId != null && !text(value.avatarId))
+  )
+    invalid();
+  return { id, nickname: value.nickname, avatarId: value.avatarId };
+}
 function report(value) {
   const item = value?.report;
   if (
@@ -34,6 +46,10 @@ function report(value) {
   return {
     ...item,
     targetId: positiveId(item.targetId),
+    containerId: item.containerId == null ? null : positiveId(item.containerId),
+    reporter: profile(value.reporter, value.reporterId),
+    targetAuthor: profile(value.targetAuthor, value.targetAuthorId),
+    processor: profile(value.processor, value.processedBy),
     reporterId: value.reporterId,
     targetAuthorId: value.targetAuthorId,
     processedBy: value.processedBy,
@@ -71,6 +87,29 @@ export async function getAdminReport(id, token, signal) {
     invalid();
   return { ...item, target: value.target };
 }
+export async function listReportMessages(reportId, page, signal) {
+  if (!validId(reportId) || !isPageRequest(page, 20)) invalid();
+  const result = await request(`/api/admin/reports/${reportId}/messages`, undefined, {
+    query: { page, size: 20 },
+    json: integerJson,
+    signal,
+  });
+  if (!matchesPage(result, page, 20) || typeof result.hasNext !== "boolean") invalid();
+  return {
+    ...result,
+    content: result.content.map(row => {
+      if (
+        !["TEXT", "PHOTO"].includes(row?.kind) ||
+        !text(row.content) ||
+        !text(row.createdAt) ||
+        typeof row.photoAvailable !== "boolean"
+      )
+        invalid();
+      return { ...row, id: positiveId(row.id), sender: profile(row.sender) };
+    }),
+  };
+}
+
 export async function getAdminInquiry(id, token, signal) {
   if (!validId(id)) invalid();
   const value = inquiry(await request(`/api/admin/inquiries/${id}`, token, { signal }));

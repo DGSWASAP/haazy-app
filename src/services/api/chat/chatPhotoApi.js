@@ -40,11 +40,21 @@ export async function sendChatPhoto({ conversationId, image, requestId, signal }
 }
 
 export async function getChatPhoto(conversationId, messageId, signal) {
-  const photo = await request(
+  return readPhoto(
     `/api/chat/rooms/${positiveId(conversationId)}/messages/${positiveId(messageId)}/photo`,
-    undefined,
-    { responseType: photoResponseType, signal }
+    signal
   );
+}
+
+export function getReportChatPhoto(reportId, messageId, signal) {
+  return readPhoto(
+    `/api/admin/reports/${positiveId(reportId)}/messages/${positiveId(messageId)}/photo`,
+    signal
+  );
+}
+
+async function readPhoto(path, signal) {
+  const photo = await request(path, undefined, { responseType: photoResponseType, signal });
   if (
     photo?.type !== "image/jpeg" ||
     !Number.isSafeInteger(photo.size) ||
