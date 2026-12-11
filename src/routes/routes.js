@@ -8,6 +8,7 @@ export const ROUTES = {
   NOTICES: "/features/mypage/notices",
   INQUIRIES: "/features/mypage/inquiries",
   REPORT: "/features/mypage/report",
+  POST_MODERATION: "/features/mypage/post-moderation",
   REPORTS: "/features/mypage/reports",
   BLOCKS: "/features/mypage/blocks",
   WITHDRAWAL: "/features/mypage/withdrawal",

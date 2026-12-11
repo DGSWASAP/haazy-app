@@ -17,7 +17,8 @@ export function sharedPostMessage(post) {
   const destination = boards.find(({ pathname }) => pathname === post.path);
   if (!destination) throw new Error("공유할 게시글을 확인해주세요.");
   const { prefix, idParam, board } = destination;
-  const title = typeof post.title === "string" ? post.title.trim() : "";
+  const title =
+    destination.pathname !== ROUTES.HOME && typeof post.title === "string" ? post.title.trim() : "";
   const preview = Array.from(title || board)
     .slice(0, 100)
     .join("");
@@ -34,7 +35,11 @@ export function readSharedPost(text) {
   const { prefix, pathname, idParam, board } = destination;
   try {
     const id = positiveId(link.slice(prefix.length));
-    return { title: text.slice(0, split), board, href: { pathname, params: { [idParam]: id } } };
+    return {
+      title: pathname === ROUTES.HOME ? board : text.slice(0, split),
+      board,
+      href: { pathname, params: { [idParam]: id } },
+    };
   } catch {
     return null;
   }

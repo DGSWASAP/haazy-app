@@ -54,11 +54,13 @@ async function mount(overrides = {}, grade = "ADMIN") {
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "expo-router": {
       useRouter: () => ({}),
+      useLocalSearchParams: () => ({}),
       useFocusEffect: fn => React.useEffect(() => (focused ? fn() : undefined), [fn, focused]),
     },
     "../../../src/providers/CurrentUserProvider": {
       useCurrentUser: () => ({ status: "authenticated", profile }),
     },
+    "../../../src/components/community/PostModeration": { ModerationHistory: "ModerationHistory" },
     "../../../src/services/session": { getSession: async () => session },
     "../../../src/services/api/admin/supportApi": api,
   });

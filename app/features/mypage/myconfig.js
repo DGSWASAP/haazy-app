@@ -310,6 +310,7 @@ export default function MyConfig() {
           <Shift title="서비스 이용약관" onPress={handleOpenTerms} />
           <Shift title="개인정보 처리방침" onPress={handleOpenPrivacy} />
           <Shift title="문의하기·내 문의" onPress={() => router.push(ROUTES.INQUIRIES)} />
+          <Shift title="내 게시글 조치 내역" onPress={() => router.push(ROUTES.POST_MODERATION)} />
           <Shift title="내 신고" onPress={() => router.push(ROUTES.REPORTS)} />
         </View>
       </ScrollView>
