@@ -112,7 +112,10 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
         Platform: { OS: "ios" },
       },
       "../../providers/CurrentUserProvider": {
-        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 } }),
+        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 }, identityRevision: 1 }),
+      },
+      "../../services/session": {
+        getSession: async () => ({ accessToken: "token", identityRevision: 1 }),
       },
       "./ChatScreen": { default: "ChatScreen", __esModule: true },
       "../../services/api/chat/chatApi": {
@@ -140,6 +143,7 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
     expect(syncChatMessages).toHaveBeenCalledWith({
       conversationId: "15",
       afterId: "0",
+      accessToken: "token",
       signal: expect.any(AbortSignal),
     });
     const props = tree.root.findByType("ChatScreen").props;
