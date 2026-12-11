@@ -490,6 +490,32 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
   }
 });
 
+test("web errand creation accepts a typed place without requesting coordinates", async () => {
+  const createErrand = jest.fn(async () => 15);
+  const getCurrentPosition = jest.fn();
+  const h = await mount("app/features/(tabs)/errands-write.js", { createErrand }, {}, "web", {
+    globalThis: { navigator: { geolocation: { getCurrentPosition } } },
+  });
+  try {
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "현재 위치 선택" })).toHaveLength(0);
+    const fields = h.tree.root.findAllByType("TextInput");
+    await act(async () => {
+      fields[0].props.onChangeText("제목");
+      fields[1].props.onChangeText("설명");
+      fields[2].props.onChangeText("본관 앞");
+      fields[3].props.onChangeText("20");
+    });
+    await act(async () => card(h.tree, "작성 완료").props.onPress());
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(createErrand).toHaveBeenCalledWith(
+      { categoryId: 1, title: "제목", content: "설명", price: 20, location: "본관 앞" },
+      "token"
+    );
+  } finally {
+    await h.dispose();
+  }
+});
+
 test.each(["ios", "web"])("creates_once_and_returns_after_confirmation (%s)", async platform => {
   const saved = deferred();
   const createErrand = jest.fn(() => saved.promise);
