@@ -1,7 +1,7 @@
-import { Platform } from "react-native";
 import { validateDraftImage } from "../ai/postDraftApi";
-import { apiUrl, getValidAccessToken, request } from "../api";
+import { request } from "../api";
 import { appendPhoto } from "../photoFormData";
+import { photoDataUri, photoResponseType } from "../photoResponse";
 import { integerJson } from "../integerJson";
 import { listBlockedUsers } from "../settings/safetyApi";
 
@@ -489,16 +489,9 @@ export function getErrandPhotos(item) {
     }
   });
 }
-/** 웹에서는 인증된 바이너리 응답을 이미지에 표시한다. */
 export async function getErrandPhotoSource(path, signal) {
-  if (Platform.OS === "web") {
-    const blob = await request(path, undefined, { responseType: "blob", signal });
-    return { uri: URL.createObjectURL(blob) };
-  }
-  return {
-    uri: apiUrl(path),
-    headers: { Authorization: `Bearer ${await getValidAccessToken()}` },
-  };
+  const photo = await request(path, undefined, { responseType: photoResponseType, signal });
+  return { uri: photoResponseType === "blob" ? URL.createObjectURL(photo) : photoDataUri(photo) };
 }
 export async function uploadErrandPhoto(errandId, image, { requestId } = {}, token) {
   validateErrandPhoto(image);

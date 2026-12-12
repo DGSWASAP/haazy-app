@@ -166,9 +166,10 @@ test("a refreshed binary response is released if another account logs in during 
   const h = await mobileHarness(async (url, options) => {
     if (url.endsWith("/refresh"))
       return reply(200, { accessToken: "rotated", refreshToken: refreshB, expiresIn: 3600 });
-    if (options.headers.Authorization === "Bearer original") return reply(401, {});
+    if (options.headers.Authorization === "Bearer original")
+      return Response.json({}, { status: 401 });
     return {
-      ok: true,
+      status: 200,
       blob: async () => {
         await h.session.saveSession({ accessToken: "other" });
         return {
@@ -557,7 +558,7 @@ for (const method of ["login", "googleLogin"]) {
     await started.promise;
     controller.abort();
     response.resolve(reply(200, { accessToken: "late", refreshToken: refreshB, expiresIn: 3600 }));
-    await pending;
+    assert.equal(await pending, null);
     assert.equal((await h.session.getSession()).accessToken, "original");
     assert.equal(h.calls[0].signal.aborted, true);
     await h.session.clearSession();
