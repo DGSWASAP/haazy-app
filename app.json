@@ -5,7 +5,7 @@
     "owner": "haazy",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/app-logo.png",
     "scheme": "haazyrn",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -17,10 +17,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundImage": "./assets/images/icon.png",
-        "monochromeImage": "./assets/images/favicon.png"
+        "backgroundColor": "#F9F8F3",
+        "foregroundImage": "./assets/images/app-logo-adaptive.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.heepal.haazyrn",
