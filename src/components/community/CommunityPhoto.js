@@ -3,13 +3,14 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Platform, Text } from "react-native";
 import { IMAGES } from "../../constants/images";
-import { getCommunityPhoto } from "../../services/api/community/communityApi";
+import { getCommunityPhoto, getModerationPhoto } from "../../services/api/community/communityApi";
 import { photoDataUri } from "../../services/api/photoResponse";
 import { subscribeSession } from "../../services/session";
 import { Action } from "./CommunityUI";
 
 export default function CommunityPhoto({
   path,
+  moderationPhotoId,
   postId,
   label,
   style,
@@ -35,7 +36,11 @@ export default function CommunityPhoto({
       });
       setResult(null);
       setRatio(1);
-      getCommunityPhoto(postId, path, controller.signal)
+      const request =
+        moderationPhotoId == null
+          ? getCommunityPhoto(postId, path, controller.signal)
+          : getModerationPhoto(postId, moderationPhotoId, controller.signal);
+      request
         .then(photo => {
           try {
             if (controller.signal.aborted) return;
@@ -55,7 +60,7 @@ export default function CommunityPhoto({
         unsubscribe();
         clear();
       };
-    }, [attempt, path, postId])
+    }, [attempt, path, postId, moderationPhotoId])
   );
 
   const waiting = result?.path !== path || result.attempt !== attempt;

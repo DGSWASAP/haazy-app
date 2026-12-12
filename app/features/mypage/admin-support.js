@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import { OperationsPage, operationStyles } from "../../../src/components/mypage/OperationsUI";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
+import { ModerationHistory } from "../../../src/components/community/PostModeration";
 import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
 import { getSession } from "../../../src/services/session";
 import {
@@ -27,14 +28,23 @@ const inquiryChanged = (previous, current) =>
     previous.answer !== current.answer);
 
 export default function AdminSupport() {
-  const { status, profile } = useCurrentUser();
+  const { status, profile, identityRevision } = useCurrentUser();
+  const { reviewPostId } = useLocalSearchParams();
   if (status !== "authenticated" || profile?.grade !== "ADMIN")
     return <Text accessibilityRole="alert">관리자 권한이 필요합니다.</Text>;
-  return <SupportPage key={profile.id} />;
+  const postId =
+    typeof reviewPostId === "string" && /^[1-9]\d*$/.test(reviewPostId) ? reviewPostId : null;
+  return <SupportPage key={`${profile.id}:${identityRevision}:${postId}`} initialPostId={postId} />;
 }
 
-function SupportPage() {
-  const [kind, setKind] = useState("reports");
+function SupportPage({ initialPostId }) {
+  const [kind, setKind] = useState(initialPostId ? "moderation" : "reports");
+  const [moderationPost, setModerationPost] = useState(initialPostId);
+  function reviewPost(postId) {
+    setSelected(null);
+    setKind("moderation");
+    setModerationPost(postId);
+  }
   const [filter, setFilter] = useState("");
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState(null);
@@ -46,6 +56,7 @@ function SupportPage() {
             {[
               ["reports", "신고"],
               ["inquiries", "문의"],
+              ["moderation", "게시글 조치"],
             ].map(([value, label]) => (
               <Choice
                 key={value}
@@ -53,6 +64,7 @@ function SupportPage() {
                 selected={kind === value}
                 onPress={() => {
                   setKind(value);
+                  setModerationPost(null);
                   setPage(0);
                   setFilter("");
                 }}
@@ -76,15 +88,28 @@ function SupportPage() {
           )}
         </>
       )}
-      <SupportContent
-        key={`${kind}:${filter}:${page}:${selected}`}
-        kind={kind}
-        filter={filter}
-        page={page}
-        selected={selected}
-        onSelect={setSelected}
-        onPage={setPage}
-      />
+      {kind === "moderation" ? (
+        <>
+          {moderationPost && <Choice label="조치 목록" onPress={() => setModerationPost(null)} />}
+          <ModerationHistory
+            key={moderationPost}
+            admin
+            postId={moderationPost}
+            onOpen={reviewPost}
+          />
+        </>
+      ) : (
+        <SupportContent
+          key={`${kind}:${filter}:${page}:${selected}`}
+          kind={kind}
+          filter={filter}
+          page={page}
+          selected={selected}
+          onSelect={setSelected}
+          onPage={setPage}
+          onReviewPost={reviewPost}
+        />
+      )}
     </OperationsPage>
   );
 }
@@ -104,7 +129,7 @@ function Choice({ label, selected, disabled, onPress }) {
   );
 }
 
-function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
+function SupportContent({ kind, filter, page, selected, onSelect, onPage, onReviewPost }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -130,6 +155,12 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
     (reports && !reportPending ? data?.resolutionNote : draft.note) ??
     (reports ? data?.resolutionNote : data?.answer) ??
     "";
+  const reviewPostId =
+    data?.targetType === "COMMUNITY_POST"
+      ? data.targetId
+      : data?.targetType === "COMMUNITY_COMMENT"
+        ? data.containerId
+        : null;
   function edit(field, value) {
     setDraft(current => ({ ...current, [field]: value }));
     setSaved(false);
@@ -286,6 +317,13 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage }) {
       {data &&
         (detail ? (
           <>
+            {reports && reviewPostId != null && (
+              <Choice
+                label="신고 게시글 검토"
+                disabled={saving}
+                onPress={() => onReviewPost(reviewPostId)}
+              />
+            )}
             <View style={styles.card}>
               <Text accessibilityRole="header" style={styles.title}>
                 {reports ? `${data.targetType} #${data.targetId}` : data.title}

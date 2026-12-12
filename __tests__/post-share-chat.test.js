@@ -163,7 +163,7 @@ test.each(["ios", "android"])(
       ]);
       expect(createChatMessage).toHaveBeenNthCalledWith(3, {
         conversationId: "28",
-        content: "게시글 제목\nhaazyrn:///features/home/Home?postId=12",
+        content: "커뮤니티\nhaazyrn:///features/home/Home?postId=12",
         accessToken: "sender-token",
         requestId: secondRequestId,
         signal: expect.any(AbortSignal),
