@@ -365,6 +365,24 @@ test("lost listing loads every server page before filtering and deduplicates mov
   assert.ok(calls.every(call => call.signal === controller.signal && call.token === "token"));
 });
 
+test("lost listing reports a full page that adds no new posts", async () => {
+  const batch = Array.from({ length: 100 }, (_, index) => ({ ...item, id: index + 1 }));
+  const pages = [];
+  const load = createLoader({
+    "../api": {
+      request: async (_, token, { query }) => {
+        pages.push(query.page);
+        return query.page < 2 ? batch : [];
+      },
+    },
+  });
+  await assert.rejects(
+    () => load("src/services/api/lostFound/lostFoundApi.js").listLostItems("token"),
+    /다음 페이지/
+  );
+  assert.deepEqual(pages, [0, 1]);
+});
+
 test("lost listing stops requesting later pages after cancellation", async () => {
   const controller = new AbortController();
   let calls = 0;

@@ -18,7 +18,7 @@ export function validateChatPhoto(image) {
     throw new Error("해상도를 확인할 수 있는 2천만 화소 이하의 사진을 선택해주세요.");
 }
 
-export async function sendChatPhoto({ conversationId, image, requestId, signal }) {
+export async function sendChatPhoto({ conversationId, image, requestId, accessToken, signal }) {
   const id = positiveId(conversationId);
   validateChatPhoto(image);
   const key = normalizeChatRequestId(requestId);
@@ -26,7 +26,7 @@ export async function sendChatPhoto({ conversationId, image, requestId, signal }
   const body = new FormData();
   body.append("requestId", key);
   appendPhoto(body, image);
-  const response = await request(`/api/chat/rooms/${id}/photos`, undefined, {
+  const response = await request(`/api/chat/rooms/${id}/photos`, accessToken, {
     method: "POST",
     body,
     signal,
@@ -67,10 +67,10 @@ async function readPhoto(path, signal) {
   return photo;
 }
 
-export async function deleteChatPhoto(conversationId, messageId, signal) {
+export async function deleteChatPhoto(conversationId, messageId, signal, accessToken) {
   const id = positiveId(conversationId),
     photoId = positiveId(messageId);
-  const response = await request(`/api/chat/rooms/${id}/messages/${photoId}/photo`, undefined, {
+  const response = await request(`/api/chat/rooms/${id}/messages/${photoId}/photo`, accessToken, {
     method: "DELETE",
     signal,
     json: integerJson,

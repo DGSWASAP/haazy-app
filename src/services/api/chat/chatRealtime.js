@@ -4,7 +4,7 @@ import { apiUrl, getValidAccessToken } from "../api";
 import { subscribeSession } from "../../session";
 import { parseChatJson, toMessage } from "./chatApi";
 
-export function watchChatRooms({ onUpdate, onReady, onUnavailable }) {
+export function watchChatRooms({ onUpdate, onReady, onUnavailable, accessToken }) {
   const subscriptions = new Map();
   let roomIds = [];
   let subscriptionTimer;
@@ -24,7 +24,7 @@ export function watchChatRooms({ onUpdate, onReady, onUnavailable }) {
     appendMissingNULLonIncoming: Platform.OS !== "web",
     async beforeConnect() {
       try {
-        const token = await getValidAccessToken();
+        const token = await getValidAccessToken(accessToken);
         if (!closed) client.connectHeaders = { Authorization: `Bearer ${token}` };
       } catch (error) {
         if (closed) return;
