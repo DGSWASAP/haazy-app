@@ -23,7 +23,13 @@ export function normalizeAccessToken(value) {
 }
 
 async function authenticate(path, body, signal) {
-  const response = await publicRequest(path, { method: "POST", body, signal });
+  let response;
+  try {
+    response = await publicRequest(path, { method: "POST", body, signal });
+  } catch (error) {
+    if (signal?.aborted && error.name === "AbortError") return null;
+    throw error;
+  }
   if (signal?.aborted) return null;
   const accessToken = normalizeAccessToken(response?.accessToken || "");
   if (!(await saveSession({ ...response, accessToken }, signal))) return null;

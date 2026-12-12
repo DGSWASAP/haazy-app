@@ -254,20 +254,18 @@ test("binary photo requests refresh 401 and preserve structured permission error
       process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://backend.example.com" } },
       fetch: async (url, options) => {
         calls.push({ url, options });
-        const refresh = url.endsWith("/auth/user/refresh");
-        return {
-          ok: calls.length > 1,
-          status: calls.length === 1 ? 401 : 200,
-          text: async () =>
-            JSON.stringify(
-              refresh
-                ? { accessToken: "rotated", refreshToken: "b".repeat(43), expiresIn: 3600 }
-                : {}
-            ),
-          headers: { get: () => "image/jpeg" },
-          arrayBuffer: async () => Uint8Array.of(255, 216, 255).buffer,
-          blob: async () => assert.fail("Native photo responses must bypass React Native Blob"),
-        };
+        if (url.endsWith("/auth/user/refresh"))
+          return Response.json({
+            accessToken: "rotated",
+            refreshToken: "b".repeat(43),
+            expiresIn: 3600,
+          });
+        if (calls.length === 1) return Response.json({}, { status: 401 });
+        if (calls.length > 3)
+          return Response.json({ message: "사진을 볼 수 없습니다." }, { status: 403 });
+        return new Response(Uint8Array.of(255, 216, 255), {
+          headers: { "Content-Type": "image/jpeg" },
+        });
       },
     }
   );
@@ -286,6 +284,10 @@ test("binary photo requests refresh 401 and preserve structured permission error
   assert.equal(calls.length, 3);
   assert.equal(calls[2].options.headers.Authorization, "Bearer rotated");
   assert.equal(calls[0].options.redirect, "error");
+  await assert.rejects(
+    () => load("src/services/api/lostFound/lostFoundApi.js").getLostPhoto(15, 3),
+    { status: 403, message: "사진을 볼 수 없습니다." }
+  );
   const forbidden = Object.assign(new Error("작성자만 삭제할 수 있습니다."), { status: 403 });
   const h = harness();
   h.fail(forbidden);

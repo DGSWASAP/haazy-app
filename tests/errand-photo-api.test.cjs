@@ -21,8 +21,6 @@ function harness(response, platform = "web") {
       calls.push({ path, token, ...options });
       return response;
     },
-    apiUrl: path => `https://api.example${path}`,
-    getValidAccessToken: async () => "fresh-token",
     ApiError: Error,
   };
   const load = createLoader(
@@ -47,16 +45,22 @@ test("photo_upload_sends_documented_multipart_fields_with_retry_id", async () =>
   assert.equal(saved.id, "3");
 });
 
-test("photo_view_and_delete_use_documented_paths_and_bearer_header", async () => {
-  const { api, calls } = harness(undefined, "ios");
+test("native photo view and delete use the authenticated API", async () => {
+  const { api, calls } = harness(
+    { bytes: Uint8Array.of(255, 216, 255), size: 3, type: "image/jpeg" },
+    "ios"
+  );
   assert.ok(contract.paths["/api/errands/{errandId}/photos/{photoId}"].get);
   assert.ok(contract.paths["/api/errands/{errandId}/photos/{photoId}"].delete);
-  const source = await api.getErrandPhotoSource(photo.url);
-  assert.equal(source.uri, "https://api.example/api/errands/15/photos/3");
-  assert.equal(source.headers.Authorization, "Bearer fresh-token");
+  const { signal } = new AbortController();
+  const source = await api.getErrandPhotoSource(photo.url, signal);
+  assert.equal(source.uri, "data:image/jpeg;base64,/9j/");
+  assert.equal(calls[0].path, photo.url);
+  assert.equal(calls[0].responseType, "bytes");
+  assert.equal(calls[0].signal, signal);
   await api.deleteErrandPhoto(15, 3, "token");
-  assert.equal(calls[0].path, "/api/errands/15/photos/3");
-  assert.equal(calls[0].method, "DELETE");
+  assert.equal(calls[1].path, photo.url);
+  assert.equal(calls[1].method, "DELETE");
 });
 
 test("only_photos_belonging_to_the_errand_are_shown", () => {
@@ -107,7 +111,7 @@ test("web photo display downloads bytes with the current session before displayi
     {
       fetch: async (url, options) => {
         calls.push({ url, ...options });
-        return { ok: true, blob: async () => blob };
+        return { status: 200, blob: async () => blob };
       },
       URL: {
         createObjectURL(received) {

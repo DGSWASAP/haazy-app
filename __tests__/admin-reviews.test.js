@@ -39,6 +39,7 @@ function setup(grade = "ADMIN", permitted = true, request) {
   });
   const load = createLoader({
     "react-native": {
+      Platform: { OS: "web" },
       View: "View",
       Text: "Text",
       Pressable: "Pressable",
