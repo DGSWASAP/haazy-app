@@ -5,19 +5,25 @@ const createLoader = require("./helpers/load-module.cjs");
 test("board uses the current time zone when appending and refreshing items", async () => {
   const previousZone = process.env.TZ;
   const row = (id, createdAt) => ({ id, title: id, createdAt });
-  let list, focus, cursor, refreshing = false;
+  let list,
+    focus,
+    cursor,
+    refreshing = false;
   const slots = [];
   const react = {
     useState(initial) {
       const i = cursor++;
       if (!(i in slots)) slots[i] = initial;
-      return [slots[i], value => {
-        slots[i] = typeof value === "function" ? value(slots[i]) : value;
-      }];
+      return [
+        slots[i],
+        value => {
+          slots[i] = typeof value === "function" ? value(slots[i]) : value;
+        },
+      ];
     },
     useRef(initial) {
       const i = cursor++;
-      return slots[i] ??= { current: initial };
+      return (slots[i] ??= { current: initial });
     },
     useCallback: callback => callback,
   };
@@ -30,7 +36,9 @@ test("board uses the current time zone when appending and refreshing items", asy
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "expo-router": {
-      useFocusEffect: effect => { focus = effect; },
+      useFocusEffect: effect => {
+        focus = effect;
+      },
       useLocalSearchParams: () => ({}),
       useRouter: () => ({}),
     },
@@ -39,9 +47,8 @@ test("board uses the current time zone when appending and refreshing items", asy
     "../../services/api/errand/errandApi": {
       listErrands: async ({ page }) => {
         pages.push(page);
-        const item = page === 0
-          ? row("first", "2026-12-10T05:00:00Z")
-          : row("second", "2026-12-10T04:00:00Z");
+        const item =
+          page === 0 ? row("first", "2026-12-10T05:00:00Z") : row("second", "2026-12-10T04:00:00Z");
         return { number: page, totalPages: refreshing ? 1 : 2, content: [item] };
       },
     },
@@ -59,8 +66,14 @@ test("board uses the current time zone when appending and refreshing items", asy
     "../../routes/routes": {},
   });
   const Screen = load("src/screens/lostFound/LostFoundScreen.js").default;
-  const render = () => { cursor = 0; Screen(); };
-  const settle = async () => { await new Promise(resolve => setImmediate(resolve)); render(); };
+  const render = () => {
+    cursor = 0;
+    Screen();
+  };
+  const settle = async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    render();
+  };
   const ids = () => Array.from(list.data, item => item.id);
   try {
     process.env.TZ = "UTC";

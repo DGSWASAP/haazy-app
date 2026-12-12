@@ -379,7 +379,7 @@ export default function ChatScreen({
 }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  // Android's root layout already accounts for the bottom inset, including the IME.
+  // Android's root SafeAreaView already accounts for the bottom system bar inset.
   const bottomInset = Platform.OS === "android" ? 0 : insets.bottom;
   const blurTarget = useRef(null);
   const MessageListSurface =
@@ -639,7 +639,7 @@ export default function ChatScreen({
   return (
     <KeyboardAvoidingView
       style={styles.root}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "web" ? undefined : "padding"}
       keyboardVerticalOffset={insets.top}
     >
       <StatusBar style="dark" />

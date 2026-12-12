@@ -133,7 +133,11 @@ export default function Login() {
         <WordmarkD style={styles.logo} />
       </View>
       <View style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.title_container}>
             <AuthTitle>Sign in to your account.</AuthTitle>
           </View>

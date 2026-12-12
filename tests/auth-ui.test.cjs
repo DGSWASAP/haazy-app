@@ -768,3 +768,30 @@ for (const token of [undefined, "", " ", 123]) {
     await ui.unmount();
   });
 }
+
+test("login and signup screens hide the vertical scroll indicator", async () => {
+  try {
+    for (const route of [
+      "features/auth/Login.js",
+      "features/auth/EmailVerification.js",
+      "features/auth/Signup.js",
+    ]) {
+      if (route === "features/auth/Signup.js") {
+        verificationStore.saveSignupVerification("user@dgsw.hs.kr", {
+          verificationToken: "verified",
+          expiresIn: 60,
+        });
+      }
+      const ui = screen(route);
+      await ui.mount();
+      try {
+        const scrollView = ui.tree.root.findByType("ScrollView");
+        assert.equal(scrollView.props.showsVerticalScrollIndicator, false, route);
+      } finally {
+        await ui.unmount();
+      }
+    }
+  } finally {
+    verificationStore.clearSignupVerification();
+  }
+});

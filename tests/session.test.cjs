@@ -198,7 +198,10 @@ test("web session subscribers observe login and logout from another tab without 
 
   first.storage.clear();
   await first.dispatchStorageChange(null);
-  assert.deepEqual(updates, [["account-b", "login"], [null, "logout"]]);
+  assert.deepEqual(updates, [
+    ["account-b", "login"],
+    [null, "logout"],
+  ]);
   unsubscribeOther();
   assert.equal(first.storageListeners.size, 1);
   unsubscribe();

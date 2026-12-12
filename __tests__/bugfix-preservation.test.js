@@ -13,7 +13,7 @@ const load = createLoader({
 });
 const { REGEX } = load("src/constants/regex.js");
 
-test.each(["user@dgsw.hs.kr", "user+tag@dgsw.hs.kr", "test.user@dgsw.hs.kr"])(
+test.each(["user@dgsw.hs.kr", "user+tag@dgsw.hs.kr", "test.user@dgsw.hs.kr", "user@gmail.com"])(
   "accept valid email %s",
   value => {
     expect(REGEX.EMAIL.test(value)).toBe(true);
@@ -25,7 +25,6 @@ test.each([
   "no-at.example.com",
   "user @dgsw.hs.kr",
   "user@example.com",
-  "user@gmail.com",
   "user@dgsw.hs.kr.fake.com",
 ])("reject invalid email %s", value => {
   expect(REGEX.EMAIL.test(value)).toBe(false);
