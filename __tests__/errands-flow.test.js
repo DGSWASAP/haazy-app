@@ -273,6 +273,38 @@ test("failed_replacement_search_requires_page_zero_retry_before_automatic_append
   }
 });
 
+test("the board shows distinct borders and visible labels for each errand status", async () => {
+  const statuses = [
+    ["MATCHING", "모집중"],
+    ["MATCHED", "매칭완료"],
+    ["IN_PROGRESS", "진행중"],
+    ["COMPLETION_PENDING", "완료 확인중"],
+    ["CANCELLATION_PENDING", "취소 확인중"],
+    ["UNDER_REVIEW", "검토중"],
+    ["COMPLETED", "완료"],
+    ["CANCELLED", "취소됨"],
+  ];
+  const h = await mount("app/features/(tabs)/lost-found.js", {
+    listErrands: async () => page(statuses.map(([status], index) => errand(index + 1, { status }))),
+    listLostItems: async () => [{ id: "99", title: "지갑", type: "LOST" }],
+  });
+  try {
+    const colors = statuses.map(([, label], index) => {
+      const node = card(h.tree, `심부름 ${index + 1}`);
+      const style = Object.assign({}, ...node.props.style({ pressed: false }));
+      expect(style.borderWidth).toBeGreaterThan(0);
+      expect(style.borderColor).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(node.findAllByType("Text").map(text => text.props.children)).toContain(label);
+      return style.borderColor;
+    });
+    expect(new Set(colors).size).toBe(statuses.length);
+    const lostStyle = card(h.tree, "지갑").props.style({ pressed: false });
+    expect(Object.assign({}, ...lostStyle).borderColor).toBeUndefined();
+  } finally {
+    await h.dispose();
+  }
+});
+
 test.each(["FUTURE_STATUS", "__proto__", "constructor"])(
   "unknown_errand_status_is_not_reported_as_recruiting (%s)",
   async status => {
