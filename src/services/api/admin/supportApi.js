@@ -21,19 +21,35 @@ function inquiry(value) {
     invalid();
   return value;
 }
+function profile(value, expectedId) {
+  if (value == null) return null;
+  const id = positiveId(value.id);
+  if (
+    (expectedId != null && id !== positiveId(expectedId)) ||
+    !text(value.nickname) ||
+    !value.nickname.trim() ||
+    (value.avatarId != null && !text(value.avatarId))
+  )
+    invalid();
+  return { id, nickname: value.nickname, avatarId: value.avatarId };
+}
 function report(value) {
   const item = value?.report;
   if (
-    !validId(item?.id) ||
-    !text(item.targetType) ||
+    !text(item?.targetType) ||
     !text(item.reason) ||
     !Object.hasOwn(REPORT_STATUSES, item.status) ||
     (value.resolutionNote != null && !text(value.resolutionNote))
   )
     invalid();
+  positiveId(item.id);
   return {
     ...item,
     targetId: positiveId(item.targetId),
+    containerId: item.containerId == null ? null : positiveId(item.containerId),
+    reporter: profile(value.reporter, value.reporterId),
+    targetAuthor: profile(value.targetAuthor, value.targetAuthorId),
+    processor: profile(value.processor, value.processedBy),
     reporterId: value.reporterId,
     targetAuthorId: value.targetAuthorId,
     processedBy: value.processedBy,
@@ -59,11 +75,11 @@ export const listAdminInquiries = (options, token, signal) =>
   list("inquiries", options, token, signal);
 
 export async function getAdminReport(id, token, signal) {
-  if (!validId(id)) invalid();
-  const value = await request(`/api/admin/reports/${id}`, token, { signal, json: integerJson });
+  const key = positiveId(id);
+  const value = await request(`/api/admin/reports/${key}`, token, { signal, json: integerJson });
   const item = report(value?.summary);
   if (
-    item.id !== id ||
+    positiveId(item.id) !== key ||
     typeof value.target?.available !== "boolean" ||
     (value.target.title != null && !text(value.target.title)) ||
     (value.target.text != null && !text(value.target.text))
@@ -71,6 +87,29 @@ export async function getAdminReport(id, token, signal) {
     invalid();
   return { ...item, target: value.target };
 }
+export async function listReportMessages(reportId, page, signal) {
+  if (!isPageRequest(page, 20)) invalid();
+  const result = await request(`/api/admin/reports/${positiveId(reportId)}/messages`, undefined, {
+    query: { page, size: 20 },
+    json: integerJson,
+    signal,
+  });
+  if (!matchesPage(result, page, 20) || typeof result.hasNext !== "boolean") invalid();
+  return {
+    ...result,
+    content: result.content.map(row => {
+      if (
+        !["TEXT", "PHOTO"].includes(row?.kind) ||
+        !text(row.content) ||
+        !text(row.createdAt) ||
+        typeof row.photoAvailable !== "boolean"
+      )
+        invalid();
+      return { ...row, id: positiveId(row.id), sender: profile(row.sender) };
+    }),
+  };
+}
+
 export async function getAdminInquiry(id, token, signal) {
   if (!validId(id)) invalid();
   const value = inquiry(await request(`/api/admin/inquiries/${id}`, token, { signal }));
@@ -78,21 +117,21 @@ export async function getAdminInquiry(id, token, signal) {
   return value;
 }
 export async function processReport(id, { status, resolutionNote }, token) {
+  const key = positiveId(id);
   if (
-    !validId(id) ||
     !["RESOLVED", "DISMISSED"].includes(status) ||
     !text(resolutionNote) ||
     resolutionNote.length > 1000
   )
     invalid();
   const value = report(
-    await request(`/api/admin/reports/${id}`, token, {
+    await request(`/api/admin/reports/${key}`, token, {
       json: integerJson,
       method: "PATCH",
       body: { status, resolutionNote: resolutionNote.trim() },
     })
   );
-  if (value.id !== id) invalid();
+  if (positiveId(value.id) !== key) invalid();
   return value;
 }
 export async function processInquiry(id, { status, answer }, token) {

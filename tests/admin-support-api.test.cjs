@@ -13,28 +13,49 @@ const summary = {
   reporterId: 1,
   resolutionNote: null,
 };
-test("admin report list, detail and processing retain a signed 64-bit chat message target", async () => {
+test("report list, detail, processing and chat use exact signed 64-bit IDs", async () => {
+  const reportId = "9007199254740995";
   const targetId = "9007199254740993";
-  const large = { ...summary, report: { ...summary.report, targetType: "CHAT_MESSAGE", targetId } };
+  const large = {
+    ...summary,
+    report: { ...summary.report, id: reportId, targetType: "CHAT_MESSAGE", targetId },
+  };
+  const calls = [];
   const api = load({
     "../api": {
       request: async (path, token, options) => {
+        calls.push(path);
         const value =
           path === "/api/admin/reports"
             ? { content: [large], page: 0, size: 20, totalPages: 1, totalElements: 1 }
-            : options.method === "PATCH"
-              ? large
-              : { summary: large, target: { available: true, text: "신고 메시지" } };
-        return options.json.parse(JSON.stringify(value).replace(`"${targetId}"`, targetId));
+            : path.endsWith("/messages")
+              ? { content: [], page: 0, size: 20, totalPages: 0, totalElements: 0, hasNext: false }
+              : options.method === "PATCH"
+                ? large
+                : { summary: large, target: { available: true, text: "신고 메시지" } };
+        const wire = JSON.stringify(value)
+          .replace(`"${reportId}"`, reportId)
+          .replace(`"${targetId}"`, targetId);
+        return options.json.parse(wire);
       },
     },
   })("src/services/api/admin/supportApi.js");
-  assert.equal((await api.listAdminReports()).content[0].targetId, targetId);
-  assert.equal((await api.getAdminReport(2)).targetId, targetId);
+  const [reported] = (await api.listAdminReports()).content;
+  assert.equal(reported.id, reportId);
+  assert.equal(reported.targetId, targetId);
+  assert.equal((await api.getAdminReport(reported.id)).targetId, targetId);
   assert.equal(
-    (await api.processReport(2, { status: "RESOLVED", resolutionNote: "확인" })).targetId,
-    targetId
+    (await api.processReport(reported.id, { status: "RESOLVED", resolutionNote: "확인" })).id,
+    reportId
   );
+  assert.deepEqual((await api.listReportMessages(reported.id, 0)).content, []);
+  await assert.rejects(() => api.getAdminReport(Number(reportId)));
+  assert.deepEqual(calls, [
+    "/api/admin/reports",
+    `/api/admin/reports/${reportId}`,
+    `/api/admin/reports/${reportId}`,
+    `/api/admin/reports/${reportId}/messages`,
+  ]);
 });
 function setup(response) {
   const calls = [];
@@ -119,4 +140,46 @@ test("rejects malformed pages details and mismatched response IDs", async () => 
     setup({ summary, target: { available: true, text: 5 } }).api.getAdminReport(2)
   );
   await assert.rejects(() => setup({ ...inquiry, status: "UNKNOWN" }).api.getAdminInquiry(1));
+});
+
+test("binds profile navigation to the report subject and preserves 64-bit message and sender IDs", async () => {
+  const sender = { id: "9007199254740993", nickname: "하늘", avatarId: "leaf" };
+  const report = { ...summary, targetAuthorId: sender.id, targetAuthor: sender };
+  const target = { available: true };
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify((await setup({ summary: report, target }).api.getAdminReport(2)).targetAuthor)
+    ),
+    sender
+  );
+  await assert.rejects(() =>
+    setup({
+      summary: { ...report, targetAuthorId: 8 },
+      target,
+    }).api.getAdminReport(2)
+  );
+  const message = {
+    id: "9007199254740995",
+    sender,
+    kind: "TEXT",
+    content: "확인",
+    createdAt: "2026-12-11T10:00:00",
+    photoAvailable: false,
+  };
+  const { api, calls } = setup({
+    page: 1,
+    size: 20,
+    totalPages: 2,
+    totalElements: 21,
+    hasNext: false,
+    content: [message],
+  });
+  const signal = new AbortController().signal;
+  const result = await api.listReportMessages(2, 1, signal);
+  assert.equal(calls[0][0], "/api/admin/reports/2/messages");
+  assert.equal(calls[0][2].query.page, 1);
+  assert.equal(calls[0][2].signal, signal);
+  assert.equal(result.content[0].id, message.id);
+  assert.equal(result.content[0].sender.id, sender.id);
+  await assert.rejects(() => api.listReportMessages(2, 0, signal));
 });
