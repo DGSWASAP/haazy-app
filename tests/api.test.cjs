@@ -695,6 +695,18 @@ test("errand location survives the existing content contract and can be changed"
   assert.equal(api.normalizeErrand({ id: 1, ...errand }).content, errand.content);
 });
 
+test("errand details must match the requested ID before reaching readers and editors", async () => {
+  const h = harness();
+  const api = h.load("src/services/api/errand/errandApi.js");
+  h.storage.set("userToken", "fixture-token");
+  h.setReply(200, { ...errand, id: 16 });
+  await assert.rejects(() => api.getErrand("15"), /다른 심부름/);
+
+  const requestedId = "9007199254740993";
+  h.setReply(200, `{"id":${requestedId},${JSON.stringify(errand).slice(1)}`);
+  assert.equal((await api.getErrand(requestedId)).id, requestedId);
+});
+
 test("errand descriptions that resemble a location header stay intact", async () => {
   const h = harness();
   const api = h.load("src/services/api/errand/errandApi.js");

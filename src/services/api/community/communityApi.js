@@ -32,6 +32,17 @@ export function validateCommunityPhotos(photos) {
 export async function getCommunityPhoto(postId, path, signal) {
   if (!isPostPhoto(path, positiveId(postId)))
     throw new Error("게시글 사진 주소가 올바르지 않습니다.");
+  return readCommunityPhoto(path, signal);
+}
+
+export function getModerationPhoto(postId, photoId, signal) {
+  return readCommunityPhoto(
+    `/api/admin/community/posts/${positiveId(postId)}/photos/${positiveId(photoId)}`,
+    signal
+  );
+}
+
+async function readCommunityPhoto(path, signal) {
   const photo = await request(path, undefined, { responseType: photoResponseType, signal });
   if (
     photo?.type !== "image/jpeg" ||

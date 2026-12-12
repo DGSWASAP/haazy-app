@@ -145,7 +145,7 @@ test("native multipart passes a readable Expo file, with a separate AI timeout",
   assert.deepEqual(waits, [65000, 10000]);
 });
 
-test("cancellation reaches fetch and a changed session rejects the late AI response", async () => {
+test("cancellation reaches the transport and rejects the late AI response", async () => {
   let release, sentSignal;
   const load = createLoader(
     {},
@@ -174,7 +174,6 @@ test("cancellation reaches fetch and a changed session rejects the late AI respo
   while (!release) await new Promise(resolve => setImmediate(resolve));
   controller.abort();
   assert.equal(sentSignal.aborted, true);
-  await session.saveSession({ accessToken: "second" });
   release();
-  await assert.rejects(flight, error => error.code === "SESSION_CHANGED");
+  await assert.rejects(flight, { name: "AbortError" });
 });

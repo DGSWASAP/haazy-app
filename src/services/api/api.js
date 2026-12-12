@@ -71,8 +71,8 @@ function refreshSession(snapshot) {
   return flight.promise;
 }
 
-export async function getValidAccessToken() {
-  let snapshot = await getSession();
+export async function getValidAccessToken(expectedToken) {
+  let snapshot = await getSession(expectedToken);
   if (!snapshot) throw new ApiError("로그인이 필요합니다. 다시 로그인해주세요.", 401);
   if (canRefresh(snapshot) && snapshot.expiresAt && Date.now() >= snapshot.expiresAt)
     snapshot = await refreshSession(snapshot);

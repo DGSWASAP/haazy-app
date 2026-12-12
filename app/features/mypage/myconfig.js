@@ -24,7 +24,7 @@ import {
   View,
 } from "react-native";
 
-import HaazyWordmark from "../../../assets/images/wordmark.svg";
+import HaazyPayLogo from "../../../assets/images/haazypay.svg";
 
 function showMessage(title, message) {
   if (Platform.OS === "web") window.alert(`${title}\n${message}`);
@@ -205,12 +205,7 @@ export default function MyConfig() {
             onPress={() => showUnavailable("haazyPAY 등록")}
             style={({ pressed }) => [styles.payRow, pressed && styles.pressed]}
           >
-            <View style={styles.payWordmark}>
-              <HaazyWordmark width={70} height={28} />
-              <Text style={styles.payBrand}>
-                PAY<Text style={styles.paySpark}>✓</Text>
-              </Text>
-            </View>
+            <HaazyPayLogo width={124} height={32} />
             <Text style={styles.payLabel}>등록</Text>
             <Ionicons name="chevron-forward" size={22} color="#B0B0B0" />
           </Pressable>
@@ -315,6 +310,7 @@ export default function MyConfig() {
           <Shift title="서비스 이용약관" onPress={handleOpenTerms} />
           <Shift title="개인정보 처리방침" onPress={handleOpenPrivacy} />
           <Shift title="문의하기·내 문의" onPress={() => router.push(ROUTES.INQUIRIES)} />
+          <Shift title="내 게시글 조치 내역" onPress={() => router.push(ROUTES.POST_MODERATION)} />
           <Shift title="내 신고" onPress={() => router.push(ROUTES.REPORTS)} />
         </View>
       </ScrollView>
@@ -443,9 +439,6 @@ const styles = StyleSheet.create({
   userSubText: { fontSize: 13, color: "#737373", marginTop: 4 },
   profileDivider: { height: 2, backgroundColor: "#E6E6E6", marginLeft: 76, marginVertical: 4 },
   payRow: { flexDirection: "row", alignItems: "center", minHeight: 44, gap: 12, paddingLeft: 12 },
-  payWordmark: { flexDirection: "row", alignItems: "center" },
-  payBrand: { fontFamily: "ArchivoBlack_400Regular", fontSize: 23, color: PALETTE.black },
-  paySpark: { fontSize: 16, color: PALETTE.green },
   payLabel: { flex: 1, fontSize: 17, color: PALETTE.black },
   pressed: { opacity: 0.65 },
   versionHint: { fontSize: 11, color: "#737373", marginLeft: 40, marginTop: -6, paddingBottom: 2 },

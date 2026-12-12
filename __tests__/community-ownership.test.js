@@ -112,6 +112,8 @@ async function feed(authorId, check, options = {}) {
   const navigation = { setOptions: jest.fn() };
   const share = jest.fn(async () => ({}));
   const router = {
+    push: jest.fn(),
+
     setParams: jest.fn(next => {
       Object.assign(params, next);
       tree.update(React.createElement(Component));
@@ -162,7 +164,7 @@ async function feed(authorId, check, options = {}) {
       : { "../../components/community/PostDetail": { __esModule: true, default: "PostDetail" } }),
     "../../components/community/PostEditor": { __esModule: true, default: "PostEditor" },
     "../../providers/CurrentUserProvider": {
-      useCurrentUser: () => ({ profile: { id: 1 }, identityRevision }),
+      useCurrentUser: () => ({ profile: { id: 1, grade: options.grade }, identityRevision }),
     },
     "../../services/session": {
       getAccessToken: async () => accessToken,
@@ -220,25 +222,36 @@ async function feed(authorId, check, options = {}) {
 }
 test("another_authors_post_has_no_edit_or_delete_actions", () =>
   feed(2, root => {
-    expect(
-      root
-        .findAllByType("Action")
-        .filter(node => ["게시글 수정", "게시글 삭제"].includes(node.props.label))
-    ).toHaveLength(0);
+    for (const label of ["게시글 수정", "게시글 삭제"]) {
+      expect(root.findAllByProps({ accessibilityLabel: label })).toHaveLength(0);
+    }
   }));
+test("administrator opens moderation review without author edit or delete controls", () =>
+  feed(
+    2,
+    async (root, { router, deletePost }) => {
+      expect(root.findAllByProps({ label: "게시글 삭제" })).toHaveLength(0);
+      expect(root.findAllByProps({ label: "게시글 수정" })).toHaveLength(0);
+      await act(async () => root.findByProps({ label: "게시글 운영 조치" }).props.onPress());
+      expect(router.push).toHaveBeenCalledWith({
+        pathname: "/features/mypage/admin-support",
+        params: { reviewPostId: "10" },
+      });
+      expect(deletePost).not.toHaveBeenCalled();
+    },
+    { grade: "ADMIN" }
+  ));
 test("own_post_keeps_management_and_passes_verified_id_to_comments", () =>
   feed(1, root => {
-    const menuItems = root
-      .findAllByType("Action")
-      .filter(node => ["게시글 수정", "게시글 삭제"].includes(node.props.label));
-    expect(menuItems.map(item => item.findByType("Icon").props.name)).toEqual([
+    const menuItems = ["게시글 수정", "게시글 삭제"].map(accessibilityLabel =>
+      root.findByProps({ accessibilityLabel })
+    );
+    expect(menuItems.map(item => item.findByType("Ionicons").props.name)).toEqual([
       "create-outline",
       "trash-outline",
     ]);
-    expect(menuItems[0].parent).toBe(menuItems[1].parent);
     expect(root.findByType("PostDetail").props.currentUserId).toBe(1);
   }));
-
 test("post_link_opens_detail_and_edit_back_returns_to_that_post", () =>
   feed(
     1,

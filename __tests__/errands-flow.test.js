@@ -80,6 +80,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
             : props.ListEmptyComponent,
           props.ListFooterComponent
         ),
+      AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
       StyleSheet: { create: styles => styles },
       Platform: { OS: platform, select: values => values[platform] || values.default },
       useWindowDimensions: () => ({ width: 390, height: 844 }),
@@ -267,6 +268,38 @@ test("failed_replacement_search_requires_page_zero_retry_before_automatic_append
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
     expect(listErrands.mock.calls.at(-1)[0]).toMatchObject({ keyword: "새 검색", page: 1 });
     expect(ids(h.tree)).toEqual(["10", "11"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("the board shows distinct borders and visible labels for each errand status", async () => {
+  const statuses = [
+    ["MATCHING", "모집중"],
+    ["MATCHED", "매칭완료"],
+    ["IN_PROGRESS", "진행중"],
+    ["COMPLETION_PENDING", "완료 확인중"],
+    ["CANCELLATION_PENDING", "취소 확인중"],
+    ["UNDER_REVIEW", "검토중"],
+    ["COMPLETED", "완료"],
+    ["CANCELLED", "취소됨"],
+  ];
+  const h = await mount("app/features/(tabs)/lost-found.js", {
+    listErrands: async () => page(statuses.map(([status], index) => errand(index + 1, { status }))),
+    listLostItems: async () => [{ id: "99", title: "지갑", type: "LOST" }],
+  });
+  try {
+    const colors = statuses.map(([, label], index) => {
+      const node = card(h.tree, `심부름 ${index + 1}`);
+      const style = Object.assign({}, ...node.props.style({ pressed: false }));
+      expect(style.borderWidth).toBeGreaterThan(0);
+      expect(style.borderColor).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(node.findAllByType("Text").map(text => text.props.children)).toContain(label);
+      return style.borderColor;
+    });
+    expect(new Set(colors).size).toBe(statuses.length);
+    const lostStyle = card(h.tree, "지갑").props.style({ pressed: false });
+    expect(Object.assign({}, ...lostStyle).borderColor).toBeUndefined();
   } finally {
     await h.dispose();
   }
@@ -485,6 +518,32 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
       "token"
     );
     expect(h.router.back).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("web errand creation accepts a typed place without requesting coordinates", async () => {
+  const createErrand = jest.fn(async () => 15);
+  const getCurrentPosition = jest.fn();
+  const h = await mount("app/features/(tabs)/errands-write.js", { createErrand }, {}, "web", {
+    globalThis: { navigator: { geolocation: { getCurrentPosition } } },
+  });
+  try {
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "현재 위치 선택" })).toHaveLength(0);
+    const fields = h.tree.root.findAllByType("TextInput");
+    await act(async () => {
+      fields[0].props.onChangeText("제목");
+      fields[1].props.onChangeText("설명");
+      fields[2].props.onChangeText("본관 앞");
+      fields[3].props.onChangeText("20");
+    });
+    await act(async () => card(h.tree, "작성 완료").props.onPress());
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(createErrand).toHaveBeenCalledWith(
+      { categoryId: 1, title: "제목", content: "설명", price: 20, location: "본관 앞" },
+      "token"
+    );
   } finally {
     await h.dispose();
   }

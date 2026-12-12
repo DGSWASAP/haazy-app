@@ -1,5 +1,5 @@
 import { Redirect, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -38,9 +38,18 @@ export default function Signup() {
   const palette = Colors.light;
 
   const [verification, setVerification] = useState(getSignupVerification);
+  const [submitting, setSubmitting] = useState(false);
+  const focusedView = useRef(null);
+  const pending = useRef(null);
   useFocusEffect(
     useCallback(() => {
+      const view = {};
+      focusedView.current = view;
       setVerification(getSignupVerification());
+      setSubmitting(Boolean(pending.current));
+      return () => {
+        if (focusedView.current === view) focusedView.current = null;
+      };
     }, [])
   );
   useEffect(() => {
@@ -57,7 +66,6 @@ export default function Signup() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
   // Form validation errors
@@ -90,12 +98,16 @@ export default function Signup() {
    * 성공 시 로그인 화면으로 이동합니다.
    */
   const handleSubmit = async () => {
-    if (!isValid || submitting) return;
+    if (!isValid || pending.current || !focusedView.current) return;
     if (getSignupVerification() !== verification) {
       setVerification(null);
       return;
     }
 
+    const request = { view: focusedView.current, verification };
+    pending.current = request;
+    const current = () =>
+      focusedView.current === request.view && getSignupVerification() === request.verification;
     setError(null);
     setSubmitting(true);
 
@@ -108,6 +120,7 @@ export default function Signup() {
         nickname: name,
       });
 
+      if (!current()) return;
       clearSignupVerification();
 
       // 성공 시 로그인 화면으로 이동
@@ -116,13 +129,17 @@ export default function Signup() {
       }
       router.replace(ROUTES.LOGIN);
     } catch (err) {
+      if (!current()) return;
       if (err.status === 409) {
         setError("이미 존재하는 계정입니다");
       } else {
         setError(err.message || "회원가입에 실패했습니다");
       }
     } finally {
-      setSubmitting(false);
+      if (pending.current === request) {
+        pending.current = null;
+        if (focusedView.current) setSubmitting(false);
+      }
     }
   };
 

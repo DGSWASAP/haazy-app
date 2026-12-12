@@ -4,6 +4,10 @@ Read the exact versioned docs at https://docs.expo.dev/versions/v58.0.0/ before 
 
 PR / 이슈 생성은 [Git 작업 규칙](docs/git-workflow.md)에 따른다.
 
+## 개발
+
+- **개발 흐름**: 기능/오류 개발/개선 전에 모든 각 기능에 대해서 Issue 및 브랜치 생성 후 개발하며, 개발 완료 시 PR 등록 후 해당 PR을 검토 및 리뷰하고 개선된 기능이 의도대로 정상적으로 작동할 때까지 개발과 검토를 반복.
+
 ## 코드베이스 탐색 및 분석 규칙 (Graphify 필수 사용)
 
 프로젝트의 구조 파악, 함수 호출 관계 추적, 기능 위치 검색 시 **일반 파일 탐색(grep, find, 전체 파일 읽기)보다 `graphify` 조회를 최우선으로 실행**할 것.

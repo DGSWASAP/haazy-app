@@ -173,7 +173,6 @@ test("home switches community modes, searches, and opens existing detail routes"
     expect(header.props.style).toMatchObject({ position: "absolute", top: 0 });
     expect(header.props.style.backgroundColor).toBeUndefined();
     const matching = root.findByProps({ accessibilityLabel: "랜덤 매칭" });
-    const home = root.findByProps({ accessibilityLabel: "홈" });
     expect(root.findAllByType("LiquidGlassView")).toHaveLength(1);
     expect(timing).not.toHaveBeenCalled();
     const hints = () =>
@@ -195,27 +194,10 @@ test("home switches community modes, searches, and opens existing detail routes"
     await act(async () => touchSurface.props.onTouchEndCapture({ nativeEvent: { touches: [] } }));
     await act(async () => jest.advanceTimersByTime(10000));
     expect(hints()[0].props.accessibilityElementsHidden).toBe(false);
-    timing.mockClear();
     await act(async () => matching.props.onPress());
-    expect(matching.props.accessibilityState.selected).toBe(true);
-    expect(root.findAllByType("RandomMatchIcon").some(icon => icon.props.width === 27)).toBe(true);
-    expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([48, 21, 0]);
-    expect(timing.mock.calls.every(([, config]) => config.duration === 300)).toBe(true);
+    expect(push).toHaveBeenCalledWith("/features/random-matching");
+    push.mockClear();
 
-    timing.mockClear();
-    await act(async () => home.props.onPress());
-    expect(timing.mock.calls.map(([, config]) => config.toValue)).toEqual([0, 0, -18]);
-
-    timing.mockClear();
-    await act(async () => setReduceMotion(true));
-    await act(async () => matching.props.onPress());
-    expect(matching.props.accessibilityState.selected).toBe(true);
-    expect(timing).not.toHaveBeenCalled();
-    const indicator = root
-      .findAllByType("Animated.View")
-      .find(view => view.props.pointerEvents === "none");
-    expect(indicator.props.style[1].transform[0].translateX.value).toBe(48);
-    await act(async () => home.props.onPress());
     expect(root.findByType("FlatList").props.data).toEqual([]);
     expect(root.findByType("FlatList").props.onEndReached).toBeUndefined();
     expect(root.findByType("ErrandCarousel").props.items.map(item => item.id)).toEqual(["1"]);

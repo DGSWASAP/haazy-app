@@ -290,24 +290,24 @@ test("name search, room creation, and invitation decisions use selected member I
   assert.equal(h.calls[3].options.body, '{"status":"ACCEPTED"}');
 });
 
-test("chat_management_mutations_forward_abort_signals", async () => {
+test("chat management mutations skip the network when already cancelled", async () => {
   const h = harness();
   h.reply(room);
   const controller = new AbortController();
   controller.abort();
-  await h.api.createChatRoom(
-    { name: "과제 모임", participants: ["friend@dgsw.hs.kr"] },
-    undefined,
-    controller.signal
+  await assert.rejects(
+    h.api.createChatRoom(
+      { name: "과제 모임", participants: ["friend@dgsw.hs.kr"] },
+      undefined,
+      controller.signal
+    ),
+    { name: "AbortError" }
   );
-  await h.api.addChatParticipant(
-    15,
-    { username: "second@dgsw.hs.kr" },
-    undefined,
-    controller.signal
+  await assert.rejects(
+    h.api.addChatParticipant(15, { username: "second@dgsw.hs.kr" }, undefined, controller.signal),
+    { name: "AbortError" }
   );
-  controller.abort();
-  assert.ok(h.calls.every(call => call.options.signal.aborted));
+  assert.equal(h.calls.length, 0);
 });
 
 test("pending invites and leaving the room use the member endpoints", async () => {

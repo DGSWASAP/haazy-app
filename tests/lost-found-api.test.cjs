@@ -34,7 +34,7 @@ function harness(platform = "ios") {
         request: async (path, token, options = {}) => {
           calls.push({ path, token, method: "GET", ...options });
           if (failure) throw failure;
-          return result;
+          return typeof result === "function" ? result(options) : result;
         },
       },
     },
@@ -254,20 +254,18 @@ test("binary photo requests refresh 401 and preserve structured permission error
       process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://backend.example.com" } },
       fetch: async (url, options) => {
         calls.push({ url, options });
-        const refresh = url.endsWith("/auth/user/refresh");
-        return {
-          ok: calls.length > 1,
-          status: calls.length === 1 ? 401 : 200,
-          text: async () =>
-            JSON.stringify(
-              refresh
-                ? { accessToken: "rotated", refreshToken: "b".repeat(43), expiresIn: 3600 }
-                : {}
-            ),
-          headers: { get: () => "image/jpeg" },
-          arrayBuffer: async () => Uint8Array.of(255, 216, 255).buffer,
-          blob: async () => assert.fail("Native photo responses must bypass React Native Blob"),
-        };
+        if (url.endsWith("/auth/user/refresh"))
+          return Response.json({
+            accessToken: "rotated",
+            refreshToken: "b".repeat(43),
+            expiresIn: 3600,
+          });
+        if (calls.length === 1) return Response.json({}, { status: 401 });
+        if (calls.length > 3)
+          return Response.json({ message: "사진을 볼 수 없습니다." }, { status: 403 });
+        return new Response(Uint8Array.of(255, 216, 255), {
+          headers: { "Content-Type": "image/jpeg" },
+        });
       },
     }
   );
@@ -286,6 +284,10 @@ test("binary photo requests refresh 401 and preserve structured permission error
   assert.equal(calls.length, 3);
   assert.equal(calls[2].options.headers.Authorization, "Bearer rotated");
   assert.equal(calls[0].options.redirect, "error");
+  await assert.rejects(
+    () => load("src/services/api/lostFound/lostFoundApi.js").getLostPhoto(15, 3),
+    { status: 403, message: "사진을 볼 수 없습니다." }
+  );
   const forbidden = Object.assign(new Error("작성자만 삭제할 수 있습니다."), { status: 403 });
   const h = harness();
   h.fail(forbidden);
@@ -365,6 +367,24 @@ test("lost listing loads every server page before filtering and deduplicates mov
   assert.ok(calls.every(call => call.signal === controller.signal && call.token === "token"));
 });
 
+test("lost listing reports a full page that adds no new posts", async () => {
+  const batch = Array.from({ length: 100 }, (_, index) => ({ ...item, id: index + 1 }));
+  const pages = [];
+  const load = createLoader({
+    "../api": {
+      request: async (_, token, { query }) => {
+        pages.push(query.page);
+        return query.page < 2 ? batch : [];
+      },
+    },
+  });
+  await assert.rejects(
+    () => load("src/services/api/lostFound/lostFoundApi.js").listLostItems("token"),
+    /다음 페이지/
+  );
+  assert.deepEqual(pages, [0, 1]);
+});
+
 test("lost listing stops requesting later pages after cancellation", async () => {
   const controller = new AbortController();
   let calls = 0;
@@ -393,4 +413,31 @@ test("malformed successful lost-item creation receipts are marked uncertain", as
     error => error.code === "INVALID_CREATE_RESPONSE"
   );
   assert.equal(h.calls.length, 1);
+});
+
+test("lost item and photo responses preserve unquoted int64 IDs", async t => {
+  const id = "9223372036854775807";
+  const photoId = "9007199254740993";
+  const requestId = "11111111-1111-4111-8111-111111111111";
+  const photo = `{"id":${photoId},"url":"/lost/items/${id}/photos/${photoId}","requestId":"${requestId}"}`;
+  const post = `{"id":${id},"type":"LOST","categoryId":9,"title":"지갑","status":"COMPLETED","photos":[${photo}]}`;
+  const asset = { uri: "file:///photo.jpg", mimeType: "image/jpeg", fileSize: 100, width: 1, height: 1 };
+  for (const [name, raw, invoke] of [
+    ["list", `[${post}]`, async api => (await api.listLostItems())[0]],
+    ["detail", post, api => api.getLostItem(id)],
+    ["update", post, api => api.updateLostItem(id, payload)],
+    ["completion", post, api => api.completeLostItem(id)],
+    ["upload", photo, api => api.uploadLostPhoto(id, asset, requestId)],
+  ]) {
+    await t.test(name, async () => {
+      const h = harness();
+      h.reply(({ json = JSON }) => json.parse(raw));
+      const result = await invoke(h.api);
+      if (name === "upload") assert.equal(result.id, photoId);
+      else {
+        assert.equal(result.id, id);
+        assert.equal(result.photos[0].id, photoId);
+      }
+    });
+  }
 });

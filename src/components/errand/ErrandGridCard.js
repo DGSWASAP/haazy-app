@@ -1,15 +1,19 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { IMAGES } from "../../constants/images";
-import { getErrandStatusLabel } from "../../constants/errands";
+import { getErrandStatusInfo } from "../../constants/errands";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { getErrandPhotos } from "../../services/api/errand/errandApi";
 import LostPhoto from "../lostFound/LostPhoto";
 import { ErrandPhoto } from "./ErrandPhoto";
 
+const CARD_RADIUS = 20;
+const STATUS_BORDER_WIDTH = 2;
+
 export default function ErrandGridCard({ item, onPress }) {
   const lost = item.board === "lost";
   const photo = lost ? item.photos?.[0] : getErrandPhotos(item)[0];
-  const status = lost ? getLostStatusLabel(item) : getErrandStatusLabel(item.status);
+  const errandStatus = lost ? null : getErrandStatusInfo(item.status);
+  const status = lost ? getLostStatusLabel(item) : errandStatus.label;
   const closed = ["COMPLETED", "CANCELLED", "CLOSED"].includes(item.status);
   const reward = lost
     ? item.type === "FOUND"
@@ -22,9 +26,14 @@ export default function ErrandGridCard({ item, onPress }) {
       accessibilityRole="button"
       accessibilityLabel={`${item.title}, ${reward}, ${status}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.card,
+        errandStatus && styles.statusBorder,
+        errandStatus && { borderColor: errandStatus.color },
+        pressed && styles.pressed,
+      ]}
     >
-      <View style={[styles.artwork, closed && styles.closed]}>
+      <View style={[styles.artwork, !lost && styles.borderedArtwork, closed && styles.closed]}>
         {lost && photo ? (
           <LostPhoto
             key={`${item.id}:${photo.id}`}
@@ -49,7 +58,9 @@ export default function ErrandGridCard({ item, onPress }) {
         </Text>
         <Text style={[styles.reward, lost && styles.lost]}>{reward}</Text>
       </View>
-      {closed || status === "상태 확인 필요" ? <Text style={styles.status}>{status}</Text> : null}
+      {!lost || closed || status === "상태 확인 필요" ? (
+        <Text style={styles.status}>{status}</Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -59,12 +70,14 @@ const styles = StyleSheet.create({
     width: "47.5%",
     minWidth: 0,
     aspectRatio: 1,
-    borderRadius: 20,
+    borderRadius: CARD_RADIUS,
     backgroundColor: "#FAF9F6",
     boxShadow: "0 2px 9px rgba(0, 0, 0, 0.16)",
   },
+  statusBorder: { borderWidth: STATUS_BORDER_WIDTH },
   pressed: { opacity: 0.8 },
-  artwork: { flex: 1, borderRadius: 20, overflow: "hidden" },
+  artwork: { flex: 1, borderRadius: CARD_RADIUS, overflow: "hidden" },
+  borderedArtwork: { borderRadius: CARD_RADIUS - STATUS_BORDER_WIDTH },
   closed: { opacity: 0.45 },
   image: { width: "100%", height: "100%" },
   badge: {

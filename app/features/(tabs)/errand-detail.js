@@ -1,6 +1,6 @@
 import { SEMANTIC } from "../../../src/constants/theme/color";
 import { Ionicons } from "@expo/vector-icons";
-import PostDetailHeader, { PostDetailMenu } from "@components/PostDetailHeader";
+import PostDetailHeader, { PostDetailMenuItem } from "@components/PostDetailHeader";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -133,58 +133,47 @@ export default function ErrandDetail() {
         menuOpen={menuOpen}
         busy={busy}
         post={item && { path: ROUTES.ERRAND_DETAIL, params: { id: item.id }, title: item.title }}
-      />
-      {item && menuOpen ? (
-        <PostDetailMenu>
-          {canManage ? (
-            <>
-              {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
-              {confirmDelete ? <Text>이 심부름을 삭제할까요?</Text> : null}
-              <View style={styles.manageActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={confirmDelete ? "심부름 삭제 취소" : "심부름 수정"}
-                  disabled={busy}
-                  onPress={() => {
-                    if (confirmDelete) {
-                      setConfirmDelete(false);
-                      setDeleteError("");
-                    } else {
-                      router.push({ pathname: ROUTES.ERRAND_WRITE, params: { id: item.id } });
-                    }
-                  }}
-                  style={styles.menuAction}
-                >
-                  <Text style={styles.retryText}>{confirmDelete ? "취소" : "수정"}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={confirmDelete ? "심부름 삭제 확인" : "심부름 삭제"}
-                  disabled={busy}
-                  onPress={confirmDelete ? remove : () => setConfirmDelete(true)}
-                  style={styles.menuAction}
-                >
-                  <Text style={styles.deleteText}>{busy ? "삭제 중…" : "삭제"}</Text>
-                </Pressable>
-              </View>
-            </>
-          ) : !own ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="게시글 신고"
-              onPress={() =>
-                router.push({
-                  pathname: ROUTES.REPORT,
-                  params: { targetType: "ERRAND", targetId: item.id },
-                })
-              }
-              style={styles.menuAction}
-            >
-              <Text style={styles.retryText}>게시글 신고</Text>
-            </Pressable>
-          ) : null}
-        </PostDetailMenu>
-      ) : null}
+      >
+        {canManage ? (
+          <>
+            {deleteError ? <Text accessibilityRole="alert">{deleteError}</Text> : null}
+            {confirmDelete ? <Text>이 심부름을 삭제할까요?</Text> : null}
+            <PostDetailMenuItem
+              label={confirmDelete ? "심부름 삭제 취소" : "심부름 수정"}
+              title={confirmDelete ? "취소" : "수정"}
+              icon={confirmDelete ? "close-outline" : "create-outline"}
+              disabled={busy}
+              onPress={() => {
+                if (confirmDelete) {
+                  setConfirmDelete(false);
+                  setDeleteError("");
+                } else {
+                  router.push({ pathname: ROUTES.ERRAND_WRITE, params: { id: item.id } });
+                }
+              }}
+            />
+            <PostDetailMenuItem
+              label={confirmDelete ? "심부름 삭제 확인" : "심부름 삭제"}
+              title={busy ? "삭제 중…" : "삭제"}
+              icon="trash-outline"
+              destructive
+              disabled={busy}
+              onPress={confirmDelete ? remove : () => setConfirmDelete(true)}
+            />
+          </>
+        ) : item && !own ? (
+          <PostDetailMenuItem
+            label="게시글 신고"
+            icon="flag-outline"
+            onPress={() =>
+              router.push({
+                pathname: ROUTES.REPORT,
+                params: { targetType: "ERRAND", targetId: item.id },
+              })
+            }
+          />
+        ) : null}
+      </PostDetailHeader>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
@@ -418,9 +407,6 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     backgroundColor: "#F2F2F2",
   },
-  manageActions: { flexDirection: "row", justifyContent: "flex-end", gap: 12 },
-  menuAction: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
-  deleteText: { color: "#B43C3C", fontWeight: "700" },
   helpButton: {
     minHeight: 58,
     borderRadius: 32,

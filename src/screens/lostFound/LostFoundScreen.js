@@ -122,7 +122,11 @@ export default function LostFoundScreen() {
                 ...nextItems,
               ].map(item => [`${item.board}-${item.id}`, item])
             ).values(),
-          ].sort((a, b) => Number(chronologicalKey(b) - chronologicalKey(a)))
+          ]
+            // Offset-less timestamps follow the device time zone at the time of this sort.
+            .map(item => ({ item, key: chronologicalKey(item) }))
+            .sort((a, b) => Number(b.key - a.key))
+            .map(({ item }) => item)
         );
         if (result) {
           const boundary = result.items.reduce((earliest, item) => {
