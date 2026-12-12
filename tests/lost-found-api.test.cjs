@@ -34,7 +34,7 @@ function harness(platform = "ios") {
         request: async (path, token, options = {}) => {
           calls.push({ path, token, method: "GET", ...options });
           if (failure) throw failure;
-          return result;
+          return typeof result === "function" ? result(options) : result;
         },
       },
     },
@@ -413,4 +413,31 @@ test("malformed successful lost-item creation receipts are marked uncertain", as
     error => error.code === "INVALID_CREATE_RESPONSE"
   );
   assert.equal(h.calls.length, 1);
+});
+
+test("lost item and photo responses preserve unquoted int64 IDs", async t => {
+  const id = "9223372036854775807";
+  const photoId = "9007199254740993";
+  const requestId = "11111111-1111-4111-8111-111111111111";
+  const photo = `{"id":${photoId},"url":"/lost/items/${id}/photos/${photoId}","requestId":"${requestId}"}`;
+  const post = `{"id":${id},"type":"LOST","categoryId":9,"title":"지갑","status":"COMPLETED","photos":[${photo}]}`;
+  const asset = { uri: "file:///photo.jpg", mimeType: "image/jpeg", fileSize: 100, width: 1, height: 1 };
+  for (const [name, raw, invoke] of [
+    ["list", `[${post}]`, async api => (await api.listLostItems())[0]],
+    ["detail", post, api => api.getLostItem(id)],
+    ["update", post, api => api.updateLostItem(id, payload)],
+    ["completion", post, api => api.completeLostItem(id)],
+    ["upload", photo, api => api.uploadLostPhoto(id, asset, requestId)],
+  ]) {
+    await t.test(name, async () => {
+      const h = harness();
+      h.reply(({ json = JSON }) => json.parse(raw));
+      const result = await invoke(h.api);
+      if (name === "upload") assert.equal(result.id, photoId);
+      else {
+        assert.equal(result.id, id);
+        assert.equal(result.photos[0].id, photoId);
+      }
+    });
+  }
 });

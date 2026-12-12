@@ -94,7 +94,11 @@ export async function listLostItems(token, signal) {
   const size = 100;
   for (let page = 0; ; page += 1) {
     if (signal?.aborted) throw new Error("분실물 목록 조회가 취소되었습니다.");
-    const batch = await request("/lost/items", token, { query: { page, size }, signal });
+    const batch = await request("/lost/items", token, {
+      query: { page, size },
+      signal,
+      json: integerJson,
+    });
     if (!Array.isArray(batch)) throw new Error("분실물 목록 응답이 올바르지 않습니다.");
     const previousSize = items.size;
     for (const raw of batch) {
@@ -108,7 +112,10 @@ export async function listLostItems(token, signal) {
 }
 export async function getLostItem(id, token, signal) {
   const key = itemId(id);
-  return normalizeItem(await request(`/lost/items/${key}`, token, { signal }), key);
+  return normalizeItem(
+    await request(`/lost/items/${key}`, token, { signal, json: integerJson }),
+    key
+  );
 }
 export async function getLostCategories(token, signal) {
   const categories = await request("/lost/items/categories", token, { signal });
@@ -140,7 +147,11 @@ export async function createLostItem(payload, token) {
 export async function updateLostItem(id, payload, token) {
   const key = itemId(id);
   return normalizeItem(
-    await request(`/lost/items/${key}`, token, { method: "PATCH", body: fields(payload) }),
+    await request(`/lost/items/${key}`, token, {
+      method: "PATCH",
+      body: fields(payload),
+      json: integerJson,
+    }),
     key
   );
 }
@@ -158,7 +169,11 @@ function normalizePhoto(photo, parentId) {
 export async function completeLostItem(id, token, signal) {
   const key = itemId(id);
   const item = normalizeItem(
-    await request(`/lost/items/${key}/complete`, token, { method: "PATCH", signal }),
+    await request(`/lost/items/${key}/complete`, token, {
+      method: "PATCH",
+      signal,
+      json: integerJson,
+    }),
     key
   );
   if (item.status !== "COMPLETED")
@@ -197,6 +212,7 @@ export async function uploadLostPhoto(id, asset, requestId, token, signal) {
       body,
       signal,
       timeoutMs: 60000,
+      json: integerJson,
     }),
     key
   );
