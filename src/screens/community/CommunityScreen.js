@@ -441,6 +441,20 @@ function CommunityContent({ profile }) {
               }
             />
           ) : null}
+          {selected && profile?.grade === "ADMIN" && !confirmDelete && (
+            <PostDetailMenuItem
+              label="게시글 운영 조치"
+              title="운영 조치"
+              icon="eye-off-outline"
+              disabled={busy}
+              onPress={() =>
+                router.push({
+                  pathname: ROUTES.ADMIN_SUPPORT,
+                  params: { reviewPostId: selected.id },
+                })
+              }
+            />
+          )}
         </PostDetailHeader>
       ) : screen === "compose" ? (
         <View style={styles.detailHeader}>

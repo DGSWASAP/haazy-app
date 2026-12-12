@@ -112,6 +112,8 @@ async function feed(authorId, check, options = {}) {
   const navigation = { setOptions: jest.fn() };
   const share = jest.fn(async () => ({}));
   const router = {
+    push: jest.fn(),
+
     setParams: jest.fn(next => {
       Object.assign(params, next);
       tree.update(React.createElement(Component));
@@ -162,7 +164,7 @@ async function feed(authorId, check, options = {}) {
       : { "../../components/community/PostDetail": { __esModule: true, default: "PostDetail" } }),
     "../../components/community/PostEditor": { __esModule: true, default: "PostEditor" },
     "../../providers/CurrentUserProvider": {
-      useCurrentUser: () => ({ profile: { id: 1 }, identityRevision }),
+      useCurrentUser: () => ({ profile: { id: 1, grade: options.grade }, identityRevision }),
     },
     "../../services/session": {
       getAccessToken: async () => accessToken,
@@ -224,6 +226,21 @@ test("another_authors_post_has_no_edit_or_delete_actions", () =>
       expect(root.findAllByProps({ accessibilityLabel: label })).toHaveLength(0);
     }
   }));
+test("administrator opens moderation review without author edit or delete controls", () =>
+  feed(
+    2,
+    async (root, { router, deletePost }) => {
+      expect(root.findAllByProps({ label: "게시글 삭제" })).toHaveLength(0);
+      expect(root.findAllByProps({ label: "게시글 수정" })).toHaveLength(0);
+      await act(async () => root.findByProps({ label: "게시글 운영 조치" }).props.onPress());
+      expect(router.push).toHaveBeenCalledWith({
+        pathname: "/features/mypage/admin-support",
+        params: { reviewPostId: "10" },
+      });
+      expect(deletePost).not.toHaveBeenCalled();
+    },
+    { grade: "ADMIN" }
+  ));
 test("own_post_keeps_management_and_passes_verified_id_to_comments", () =>
   feed(1, root => {
     const menuItems = ["게시글 수정", "게시글 삭제"].map(accessibilityLabel =>
