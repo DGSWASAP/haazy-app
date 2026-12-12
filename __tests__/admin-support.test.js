@@ -54,8 +54,8 @@ async function mount(overrides = {}, grade = "ADMIN") {
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
     "expo-router": {
       useRouter: () => ({}),
-      useLocalSearchParams: () => ({}),
       useFocusEffect: fn => React.useEffect(() => (focused ? fn() : undefined), [fn, focused]),
+      useLocalSearchParams: () => ({}),
     },
     "../../../src/providers/CurrentUserProvider": {
       useCurrentUser: () => ({ status: "authenticated", profile }),
@@ -107,6 +107,32 @@ test("non-admin direct access makes no privileged request", async () => {
     await h.close();
   }
 });
+test.each([
+  ["COMMUNITY_POST", "9007199254740993", null, "9007199254740993"],
+  ["COMMUNITY_COMMENT", "9007199254740995", "9007199254740993", "9007199254740993"],
+  ["CHAT_MESSAGE", "9007199254740995", "9007199254740997", null],
+])(
+  "moderation opens the reported post or the comment's parent (%s)",
+  async (targetType, targetId, containerId, reviewId) => {
+    const h = await mount({
+      getAdminReport: async () => ({ ...report, targetType, targetId, containerId }),
+    });
+    try {
+      await h.press("신고 2 상세");
+      if (reviewId == null) {
+        expect(h.tree.root.findAllByProps({ accessibilityLabel: "신고 게시글 검토" })).toHaveLength(
+          0
+        );
+        return;
+      }
+      await h.press("신고 게시글 검토");
+      expect(h.tree.root.findByType("ModerationHistory").props.postId).toBe(reviewId);
+    } finally {
+      await h.close();
+    }
+  }
+);
+
 test("report filter detail and resolved state persist with one request per double click", async () => {
   let finish;
   const processReport = jest.fn(

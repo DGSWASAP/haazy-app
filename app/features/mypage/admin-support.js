@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { ModerationHistory } from "../../../src/components/community/PostModeration";
 import OperationPagination from "../../../src/components/mypage/OperationPagination";
 import { OperationsPage, operationStyles } from "../../../src/components/mypage/OperationsUI";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
+import { ModerationHistory } from "../../../src/components/community/PostModeration";
 import { useCurrentUser } from "../../../src/providers/CurrentUserProvider";
 import { getSession } from "../../../src/services/session";
 import {
@@ -155,6 +155,12 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage, onRevi
     (reports && !reportPending ? data?.resolutionNote : draft.note) ??
     (reports ? data?.resolutionNote : data?.answer) ??
     "";
+  const reviewPostId =
+    data?.targetType === "COMMUNITY_POST"
+      ? data.targetId
+      : data?.targetType === "COMMUNITY_COMMENT"
+        ? data.containerId
+        : null;
   function edit(field, value) {
     setDraft(current => ({ ...current, [field]: value }));
     setSaved(false);
@@ -311,6 +317,13 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage, onRevi
       {data &&
         (detail ? (
           <>
+            {reports && reviewPostId != null && (
+              <Choice
+                label="신고 게시글 검토"
+                disabled={saving}
+                onPress={() => onReviewPost(reviewPostId)}
+              />
+            )}
             <View style={styles.card}>
               <Text accessibilityRole="header" style={styles.title}>
                 {reports ? `${data.targetType} #${data.targetId}` : data.title}
@@ -331,13 +344,6 @@ function SupportContent({ kind, filter, page, selected, onSelect, onPage, onRevi
                       ? [data.target.title, data.target.text].filter(Boolean).join("\n")
                       : "대상을 확인할 수 없습니다."}
                   </Text>
-                  {data.targetType === "COMMUNITY_POST" && (
-                    <Choice
-                      label="신고 게시글 검토"
-                      disabled={saving}
-                      onPress={() => onReviewPost(data.targetId)}
-                    />
-                  )}
                   {data.processedAt && (
                     <Text style={styles.meta}>
                       처리 {data.processedAt} · 관리자 #{data.processedBy ?? "—"}
