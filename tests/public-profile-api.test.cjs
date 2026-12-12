@@ -12,7 +12,14 @@ const profile = {
   pointBalance: 120,
   completedErrandCount: 4,
   communityPostCount: 2,
-  recruitingErrands: { content: [], page: 0, size: 1, totalPages: 0, totalElements: 0, hasNext: false },
+  recruitingErrands: {
+    content: [],
+    page: 0,
+    size: 1,
+    totalPages: 0,
+    totalElements: 0,
+    hasNext: false,
+  },
 };
 
 function harness(response) {
@@ -43,7 +50,9 @@ test("public_profile_uses_documented_path_and_keeps_only_public_fields", async (
 });
 
 test("public_profile_rejects_mismatched_or_invalid_responses", async () => {
-  await assert.rejects(() => harness({ ...profile, id: 4 }).api.getPublicProfile(3, { size: 1 }, "t"));
+  await assert.rejects(() =>
+    harness({ ...profile, id: 4 }).api.getPublicProfile(3, { size: 1 }, "t")
+  );
   await assert.rejects(() =>
     harness({ ...profile, nickname: " " }).api.getPublicProfile(3, { size: 1 }, "t")
   );

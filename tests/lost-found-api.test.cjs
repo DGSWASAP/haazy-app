@@ -421,7 +421,13 @@ test("lost item and photo responses preserve unquoted int64 IDs", async t => {
   const requestId = "11111111-1111-4111-8111-111111111111";
   const photo = `{"id":${photoId},"url":"/lost/items/${id}/photos/${photoId}","requestId":"${requestId}"}`;
   const post = `{"id":${id},"type":"LOST","categoryId":9,"title":"지갑","status":"COMPLETED","photos":[${photo}]}`;
-  const asset = { uri: "file:///photo.jpg", mimeType: "image/jpeg", fileSize: 100, width: 1, height: 1 };
+  const asset = {
+    uri: "file:///photo.jpg",
+    mimeType: "image/jpeg",
+    fileSize: 100,
+    width: 1,
+    height: 1,
+  };
   for (const [name, raw, invoke] of [
     ["list", `[${post}]`, async api => (await api.listLostItems())[0]],
     ["detail", post, api => api.getLostItem(id)],

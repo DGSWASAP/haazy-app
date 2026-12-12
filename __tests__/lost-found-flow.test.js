@@ -1154,14 +1154,13 @@ test.each([
 
 test.each(["position", "address"])(
   "a GPS %s result arriving after backgrounding cannot populate the form",
-  async (stage) => {
+  async stage => {
     const coords = { latitude: 35.67, longitude: 128.44 };
     const address = { city: "대구", district: "달성군", street: "예시로" };
     const result = pending();
     const getCurrentPositionAsync = jest.fn(async () => ({ coords }));
     const reverseGeocodeAsync = jest.fn(async () => address);
-    if (stage === "position")
-      getCurrentPositionAsync.mockReturnValueOnce(result.promise);
+    if (stage === "position") getCurrentPositionAsync.mockReturnValueOnce(result.promise);
     else reverseGeocodeAsync.mockReturnValueOnce(result.promise);
 
     const h = await mount(
@@ -1179,7 +1178,7 @@ test.each(["position", "address"])(
           hasServicesEnabledAsync: async () => true,
           getCurrentPositionAsync,
         },
-      },
+      }
     );
     try {
       await act(async () => field(h, "장소").props.onChangeText("본관 앞"));
@@ -1193,9 +1192,7 @@ test.each(["position", "address"])(
         result.resolve(stage === "position" ? { coords } : address);
         await selecting;
       });
-      expect(reverseGeocodeAsync).toHaveBeenCalledTimes(
-        stage === "position" ? 0 : 1,
-      );
+      expect(reverseGeocodeAsync).toHaveBeenCalledTimes(stage === "position" ? 0 : 1);
       expect(field(h, "장소").props.value).toBe("본관 앞");
       await h.changeAppState("active");
       await act(async () => button(h, "현재 위치 선택").props.onPress());
@@ -1203,7 +1200,7 @@ test.each(["position", "address"])(
     } finally {
       await h.dispose();
     }
-  },
+  }
 );
 
 test.each([
@@ -1232,7 +1229,7 @@ test.each([
             coords: { latitude: 35.67, longitude: 128.44 },
           }),
         },
-      },
+      }
     );
     try {
       let selecting;
@@ -1249,7 +1246,7 @@ test.each([
     } finally {
       await h.dispose();
     }
-  },
+  }
 );
 
 test("unavailable or stalled device location preserves the typed place and re-enables saving", async () => {

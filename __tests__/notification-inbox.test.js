@@ -398,19 +398,27 @@ test("automatic refresh resets shifted offsets without losing notifications or r
     page,
     hasNext: feed.length > (page + 1) * pageSize,
   }));
-  const h = await mount("NotificationInboxScreen", { listNotifications }, {}, {
-    setInterval: callback => {
-      poll = callback;
-      return 1;
-    },
-    clearInterval: () => {},
-  });
+  const h = await mount(
+    "NotificationInboxScreen",
+    { listNotifications },
+    {},
+    {
+      setInterval: callback => {
+        poll = callback;
+        return 1;
+      },
+      clearInterval: () => {},
+    }
+  );
   const button = () =>
-    h.tree.root.findAllByType("Pressable").find(node =>
-      node.findAllByType("Text").some(label => label.props.children === "알림 더 보기")
-    );
+    h.tree.root
+      .findAllByType("Pressable")
+      .find(node =>
+        node.findAllByType("Text").some(label => label.props.children === "알림 더 보기")
+      );
   const visible = () =>
-    h.tree.root.findAllByType("Pressable")
+    h.tree.root
+      .findAllByType("Pressable")
       .map(node => node.props.accessibilityLabel)
       .filter(label => label?.startsWith("알림 "));
   try {
@@ -425,12 +433,15 @@ test("automatic refresh resets shifted offsets without losing notifications or r
     feed = [...notifications(85, 25), ...feed];
     await act(async () => poll());
     await act(async () => button().props.onPress());
-    expect(listNotifications).toHaveBeenLastCalledWith({ page: 1 }, undefined, expect.any(AbortSignal));
-    for (let i = 0; i < 4 && button(); i += 1)
-      await act(async () => button().props.onPress());
+    expect(listNotifications).toHaveBeenLastCalledWith(
+      { page: 1 },
+      undefined,
+      expect.any(AbortSignal)
+    );
+    for (let i = 0; i < 4 && button(); i += 1) await act(async () => button().props.onPress());
     expect(button()).toBeUndefined();
     expect(visible()).toEqual(
-      feed.map(entry => entry.readAt ? entry.title : `${entry.title}, 읽지 않음`)
+      feed.map(entry => (entry.readAt ? entry.title : `${entry.title}, 읽지 않음`))
     );
   } finally {
     await h.close();

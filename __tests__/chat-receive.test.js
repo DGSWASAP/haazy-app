@@ -202,7 +202,11 @@ async function mount(
       "../../components/chat/ChatPhoto": { default: "ChatPhoto", __esModule: true },
       "../../components/chat/SharedPostCard": { default: "SharedPostCard", __esModule: true },
       "../../providers/CurrentUserProvider": {
-        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 }, identityRevision: 1 }),
+        useCurrentUser: () => ({
+          status: "authenticated",
+          profile: { id: 8 },
+          identityRevision: 1,
+        }),
       },
       "expo-status-bar": { StatusBar: "StatusBar" },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
@@ -789,7 +793,7 @@ test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_
 test.each([
   ["ios", true, "padding"],
   ["ios", false, "padding"],
-  ["android", true, undefined],
+  ["android", true, "padding"],
   ["web", true, undefined],
 ])(
   "keyboard avoidance contains the composer and its correct backdrop on %s (glass support: %s)",

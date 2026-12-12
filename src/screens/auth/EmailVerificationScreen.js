@@ -207,7 +207,11 @@ export default function EmailVerification() {
       <View style={styles.logo_container}>
         <WordmarkD style={styles.logo} />
       </View>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         {/* 이메일 입력 + 인증요청 / 인증완료 버튼 */}
         <FormField
           palette={palette}

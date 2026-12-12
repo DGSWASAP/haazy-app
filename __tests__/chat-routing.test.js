@@ -112,7 +112,11 @@ test("chat_room_loads_server_room_title_and_never_treats_route_names_as_identity
         Platform: { OS: "ios" },
       },
       "../../providers/CurrentUserProvider": {
-        useCurrentUser: () => ({ status: "authenticated", profile: { id: 8 }, identityRevision: 1 }),
+        useCurrentUser: () => ({
+          status: "authenticated",
+          profile: { id: 8 },
+          identityRevision: 1,
+        }),
       },
       "../../services/session": {
         getSession: async () => ({ accessToken: "token", identityRevision: 1 }),

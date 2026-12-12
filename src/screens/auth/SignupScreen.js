@@ -167,7 +167,11 @@ export default function Signup() {
       <View style={styles.logo_container}>
         <WordmarkD style={styles.logo} />
       </View>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.form_container}>
           {/* 인증 완료된 이메일 (읽기 전용) */}
           <FormField
