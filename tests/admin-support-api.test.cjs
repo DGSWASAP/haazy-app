@@ -13,28 +13,49 @@ const summary = {
   reporterId: 1,
   resolutionNote: null,
 };
-test("admin report list, detail and processing retain a signed 64-bit chat message target", async () => {
+test("report list, detail, processing and chat use exact signed 64-bit IDs", async () => {
+  const reportId = "9007199254740995";
   const targetId = "9007199254740993";
-  const large = { ...summary, report: { ...summary.report, targetType: "CHAT_MESSAGE", targetId } };
+  const large = {
+    ...summary,
+    report: { ...summary.report, id: reportId, targetType: "CHAT_MESSAGE", targetId },
+  };
+  const calls = [];
   const api = load({
     "../api": {
       request: async (path, token, options) => {
+        calls.push(path);
         const value =
           path === "/api/admin/reports"
             ? { content: [large], page: 0, size: 20, totalPages: 1, totalElements: 1 }
-            : options.method === "PATCH"
-              ? large
-              : { summary: large, target: { available: true, text: "신고 메시지" } };
-        return options.json.parse(JSON.stringify(value).replace(`"${targetId}"`, targetId));
+            : path.endsWith("/messages")
+              ? { content: [], page: 0, size: 20, totalPages: 0, totalElements: 0, hasNext: false }
+              : options.method === "PATCH"
+                ? large
+                : { summary: large, target: { available: true, text: "신고 메시지" } };
+        const wire = JSON.stringify(value)
+          .replace(`"${reportId}"`, reportId)
+          .replace(`"${targetId}"`, targetId);
+        return options.json.parse(wire);
       },
     },
   })("src/services/api/admin/supportApi.js");
-  assert.equal((await api.listAdminReports()).content[0].targetId, targetId);
-  assert.equal((await api.getAdminReport(2)).targetId, targetId);
+  const [reported] = (await api.listAdminReports()).content;
+  assert.equal(reported.id, reportId);
+  assert.equal(reported.targetId, targetId);
+  assert.equal((await api.getAdminReport(reported.id)).targetId, targetId);
   assert.equal(
-    (await api.processReport(2, { status: "RESOLVED", resolutionNote: "확인" })).targetId,
-    targetId
+    (await api.processReport(reported.id, { status: "RESOLVED", resolutionNote: "확인" })).id,
+    reportId
   );
+  assert.deepEqual((await api.listReportMessages(reported.id, 0)).content, []);
+  await assert.rejects(() => api.getAdminReport(Number(reportId)));
+  assert.deepEqual(calls, [
+    "/api/admin/reports",
+    `/api/admin/reports/${reportId}`,
+    `/api/admin/reports/${reportId}`,
+    `/api/admin/reports/${reportId}/messages`,
+  ]);
 });
 function setup(response) {
   const calls = [];
