@@ -72,6 +72,10 @@ function ReportForm({ targetType, targetId }) {
         <>
           <Text>{REPORT_TARGETS[targetType]} 신고</Text>
           <Text>신고 내용을 운영자가 확인합니다. 사용자 차단은 별도로 선택할 수 있습니다.</Text>
+          <Text>
+            아동 성적 학대나 착취가 의심되면 상황을 글로 설명해주세요. 관련 이미지나 동영상을
+            복사하거나 공유하지 마세요.
+          </Text>
           <OperationField
             label="신고 사유"
             value={reason}
