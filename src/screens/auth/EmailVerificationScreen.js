@@ -212,6 +212,13 @@ export default function EmailVerification() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
+        <Text>학교 소속과 이메일 소유를 확인하기 위해 인증번호를 보냅니다.</Text>
+        <Text
+          accessibilityRole="link"
+          onPress={() => router.push({ pathname: ROUTES.GUIDES, params: { kind: "privacy" } })}
+        >
+          개인정보 처리방침 보기
+        </Text>
         {/* 이메일 입력 + 인증요청 / 인증완료 버튼 */}
         <FormField
           palette={palette}

@@ -116,6 +116,10 @@ function screen(file, options = {}) {
           React.useEffect(() => (focused ? callback() : undefined), [callback, focused]),
       };
     if (name.endsWith("/signupVerification")) return verificationStore;
+    if (name.endsWith("/services/api/settings/guidesApi")) return { getPublicGuides: async () => ({
+      terms: { status: "CONFIGURED", url: "https://example.test/terms" },
+      termsVersion: "v1",
+    }) };
     if (name.endsWith("/services/api/auth/auth")) return options.auth || {};
     if (name.endsWith("/services/api/api"))
       return { api: { post: options.post || (async () => ({})) } };
@@ -346,7 +350,10 @@ for (const canDismiss of [false, true]) {
       field(signup, "비밀번호").props.onChangeText("Password1!");
       field(signup, "비밀번호 확인").props.onChangeText("Password1!");
     });
+    assert.equal(button(signup, "회원가입").props.disabled, true);
+    await act(async () => signup.tree.root.findAllByProps({ accessibilityRole: "checkbox" })[0].props.onPress());
     await act(async () => button(signup, "회원가입").props.onPress());
+    assert.equal(calls[0].body.termsVersion, "v1");
     assert.equal(calls[0].body.emailVerificationToken, "verified");
     assert.deepEqual(signup.navigations, [
       ...(canDismiss ? [{ method: "dismissAll", href: undefined }] : []),
@@ -421,6 +428,7 @@ test("signup follows the server name and password constraints", async () => {
     params: { email: "user@dgsw.hs.kr", emailVerificationToken: "verified" },
   });
   await ui.mount();
+  await act(async () => ui.tree.root.findAllByProps({ accessibilityRole: "checkbox" })[0].props.onPress());
   for (const [name, password, valid] of [
     ["Alex Kim", "Password1!", true],
     ["A", " Password1! ", true],
@@ -575,6 +583,7 @@ test("signup rechecks verification at submit time", async () => {
     field(ui, "비밀번호").props.onChangeText("Password1!");
     field(ui, "비밀번호 확인").props.onChangeText("Password1!");
   });
+  await act(async () => ui.tree.root.findAllByProps({ accessibilityRole: "checkbox" })[0].props.onPress());
   verificationStore.clearSignupVerification();
   await act(async () => button(ui, "회원가입").props.onPress());
   assert.equal(calls, 0);
