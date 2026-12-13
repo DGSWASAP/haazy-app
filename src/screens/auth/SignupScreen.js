@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
+  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,6 +20,7 @@ import { styles } from "../../components/auth/styles";
 import { REGEX } from "../../constants/regex";
 import { Colors } from "../../constants/theme/color";
 import { ROUTES } from "../../routes/routes";
+import { getPublicGuides } from "../../services/api/settings/guidesApi";
 import { signup } from "../../services/api/auth/auth";
 import { clearSignupVerification, getSignupVerification } from "../../services/signupVerification";
 
@@ -41,6 +43,7 @@ export default function Signup() {
   const [submitting, setSubmitting] = useState(false);
   const focusedView = useRef(null);
   const pending = useRef(null);
+  const linkAttempt = useRef(0);
   useFocusEffect(
     useCallback(() => {
       const view = {};
@@ -61,6 +64,30 @@ export default function Signup() {
     return () => clearTimeout(timer);
   }, [verification]);
   const { email = "", emailVerificationToken = "" } = verification || {};
+
+  const [policy, setPolicy] = useState(null);
+  const [agreed, setAgreed] = useState(false);
+  const [policyError, setPolicyError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const reload = () => {
+    setAgreed(false);
+    setPolicy(null);
+    setPolicyError(null);
+    setAttempt(value => value + 1);
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    getPublicGuides(controller.signal)
+      .then(({ terms, termsVersion }) => {
+        if (controller.signal.aborted) return;
+        if (terms.status !== "CONFIGURED" || !termsVersion) throw new Error();
+        setPolicy({ url: terms.url, version: termsVersion });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPolicyError("이용약관을 불러오지 못했습니다.");
+      });
+    return () => controller.abort();
+  }, [attempt]);
 
   // Form state
   const [password, setPassword] = useState("");
@@ -84,6 +111,7 @@ export default function Signup() {
 
   // Form is valid when email token exists, all fields are filled, and no errors
   const isValid =
+    Boolean(policy && agreed) &&
     Boolean(email) &&
     Boolean(emailVerificationToken) &&
     password &&
@@ -106,18 +134,27 @@ export default function Signup() {
 
     const request = { view: focusedView.current, verification };
     pending.current = request;
+    linkAttempt.current += 1;
     const current = () =>
       focusedView.current === request.view && getSignupVerification() === request.verification;
     setError(null);
     setSubmitting(true);
 
     try {
+      const latest = await getPublicGuides();
+      if (!current()) return;
+      if (latest.terms.url !== policy.url || latest.termsVersion !== policy.version) {
+        reload();
+        setError("이용약관이 변경되었습니다. 새 약관을 확인해주세요.");
+        return;
+      }
       await signup({
         email,
         emailVerificationToken,
         password,
         name,
         nickname: name,
+        termsVersion: policy.version,
       });
 
       if (!current()) return;
@@ -130,6 +167,15 @@ export default function Signup() {
       router.replace(ROUTES.LOGIN);
     } catch (err) {
       if (!current()) return;
+      if (err.status === 400) {
+        const latest = await getPublicGuides().catch(() => null);
+        if (!current()) return;
+        if (!latest || latest.terms.url !== policy.url || latest.termsVersion !== policy.version) {
+          reload();
+          setError("이용약관을 다시 확인하고 동의해주세요.");
+          return;
+        }
+      }
       if (err.status === 409) {
         setError("이미 존재하는 계정입니다");
       } else {
@@ -226,14 +272,38 @@ export default function Signup() {
                 key={kind}
                 accessibilityRole="link"
                 accessibilityLabel={title}
-                onPress={() => router.push({ pathname: ROUTES.GUIDES, params: { kind } })}
+                onPress={async () => {
+                  if (kind === "privacy") {
+                    router.push({ pathname: ROUTES.GUIDES, params: { kind } });
+                  } else if (policy && !pending.current && focusedView.current) {
+                    const view = focusedView.current;
+                    const attemptId = ++linkAttempt.current;
+                    try {
+                      await Linking.openURL(policy.url);
+                    } catch {
+                      if (focusedView.current !== view || linkAttempt.current !== attemptId) return;
+                      reload();
+                      setError("이용약관 링크를 열지 못했습니다.");
+                    }
+                  }
+                }}
               >
                 <Text style={[styles.footerText, styles.link]}>{title}</Text>
               </TouchableOpacity>
             ))}
           </View>
+          <Text>이용약관에서 아동 안전 관련 조항을 확인할 수 있습니다.</Text>
+          <TouchableOpacity
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: agreed, disabled: !policy || submitting }}
+            disabled={!policy || submitting}
+            onPress={() => setAgreed(value => !value)}
+          >
+            <Text>{agreed ? "☑" : "☐"} 서비스 이용약관에 동의합니다 (필수)</Text>
+          </TouchableOpacity>
+          {policyError && <AuthButton title="이용약관 다시 불러오기" onPress={reload} />}
           <View style={styles.error_container}>
-            <ErrorText message={error} />
+            <ErrorText message={policyError || error} />
           </View>
           <AuthButton
             title="회원가입"

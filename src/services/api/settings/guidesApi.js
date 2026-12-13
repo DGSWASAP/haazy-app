@@ -20,7 +20,11 @@ function guide(value) {
 
 export async function getPublicGuides(signal) {
   const value = await request("/api/info/public", null, { authenticated: false, signal });
-  return { terms: guide(value?.terms), privacy: guide(value?.privacy) };
+  return {
+    terms: guide(value?.terms),
+    privacy: guide(value?.privacy),
+    termsVersion: value?.termsVersion ?? null,
+  };
 }
 
 export async function getMemberGuides(token, signal) {

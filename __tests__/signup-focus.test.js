@@ -40,6 +40,10 @@ async function mount() {
     "../../components/auth/ErrorText": { ErrorText: "ErrorText" },
     "../../components/auth/FormField": { FormField: "FormField" },
     "../../components/auth/styles": { styles: {} },
+    "../../services/api/settings/guidesApi": { getPublicGuides: async () => ({
+      terms: { status: "CONFIGURED", url: "https://example.test/terms" },
+      termsVersion: "v1",
+    }) },
     "../../services/api/auth/auth": { signup },
     "../../services/signupVerification": {
       getSignupVerification: () => verification,
@@ -55,6 +59,7 @@ async function mount() {
     ["비밀번호 확인", "Password1!"],
   ])
     await act(async () => tree.root.findByProps({ label }).props.onChangeText(value));
+  await act(async () => tree.root.findByProps({ accessibilityRole: "checkbox" }).props.onPress());
   return {
     tree,
     signup,
