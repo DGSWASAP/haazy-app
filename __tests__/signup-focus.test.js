@@ -179,6 +179,31 @@ test.each(["success", "failure"])(
   }
 );
 
+test("a new email verification requires fresh consent when the screen regains focus", async () => {
+  const h = await mount();
+  try {
+    await h.focus(false);
+    h.newVerification();
+    await h.focus(true);
+
+    const checkbox = () => h.tree.root.findByProps({ accessibilityRole: "checkbox" }).props;
+    expect(checkbox().accessibilityState.checked).toBe(false);
+    expect(h.button().disabled).toBe(true);
+    await act(async () => h.button().onPress());
+    expect(h.signup).not.toHaveBeenCalled();
+
+    await act(async () => checkbox().onPress());
+    h.signup.mockResolvedValueOnce({});
+    await act(async () => h.button().onPress());
+    expect(h.signup).toHaveBeenCalledWith(expect.objectContaining({
+      emailVerificationToken: "new-flow",
+      termsVersion: "v1",
+    }));
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("returning before signup settles preserves loading and blocks duplicate submission", async () => {
   const h = await mount();
   try {

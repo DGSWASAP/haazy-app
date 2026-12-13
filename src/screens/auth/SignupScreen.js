@@ -66,11 +66,12 @@ export default function Signup() {
   const { email = "", emailVerificationToken = "" } = verification || {};
 
   const [policy, setPolicy] = useState(null);
-  const [agreed, setAgreed] = useState(false);
+  const [agreedVerification, setAgreedVerification] = useState(null);
+  const agreed = Boolean(verification && agreedVerification === verification);
   const [policyError, setPolicyError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const reload = () => {
-    setAgreed(false);
+    setAgreedVerification(null);
     setPolicy(null);
     setPolicyError(null);
     setAttempt(value => value + 1);
@@ -80,7 +81,10 @@ export default function Signup() {
     getPublicGuides(controller.signal)
       .then(({ terms, termsVersion }) => {
         if (controller.signal.aborted) return;
-        if (terms.status !== "CONFIGURED" || !termsVersion) throw new Error();
+        if (terms.status !== "CONFIGURED" || !termsVersion) {
+          setPolicyError("가입에 필요한 이용약관 버전을 확인할 수 없습니다.");
+          return;
+        }
         setPolicy({ url: terms.url, version: termsVersion });
       })
       .catch(() => {
@@ -140,6 +144,7 @@ export default function Signup() {
     setError(null);
     setSubmitting(true);
 
+    let signupStarted = false;
     try {
       const latest = await getPublicGuides();
       if (!current()) return;
@@ -148,6 +153,7 @@ export default function Signup() {
         setError("이용약관이 변경되었습니다. 새 약관을 확인해주세요.");
         return;
       }
+      signupStarted = true;
       await signup({
         email,
         emailVerificationToken,
@@ -167,10 +173,10 @@ export default function Signup() {
       router.replace(ROUTES.LOGIN);
     } catch (err) {
       if (!current()) return;
-      if (err.status === 400) {
+      if (signupStarted && err.data?.code === "VALIDATION_FAILED") {
         const latest = await getPublicGuides().catch(() => null);
         if (!current()) return;
-        if (!latest || latest.terms.url !== policy.url || latest.termsVersion !== policy.version) {
+        if (latest && (latest.terms.url !== policy.url || latest.termsVersion !== policy.version)) {
           reload();
           setError("이용약관을 다시 확인하고 동의해주세요.");
           return;
@@ -272,6 +278,8 @@ export default function Signup() {
                 key={kind}
                 accessibilityRole="link"
                 accessibilityLabel={title}
+                accessibilityState={{ disabled: kind === "terms" && (!policy || submitting) }}
+                disabled={kind === "terms" && (!policy || submitting)}
                 onPress={async () => {
                   if (kind === "privacy") {
                     router.push({ pathname: ROUTES.GUIDES, params: { kind } });
@@ -297,7 +305,7 @@ export default function Signup() {
             accessibilityRole="checkbox"
             accessibilityState={{ checked: agreed, disabled: !policy || submitting }}
             disabled={!policy || submitting}
-            onPress={() => setAgreed(value => !value)}
+            onPress={() => setAgreedVerification(agreed ? null : verification)}
           >
             <Text>{agreed ? "☑" : "☐"} 서비스 이용약관에 동의합니다 (필수)</Text>
           </TouchableOpacity>

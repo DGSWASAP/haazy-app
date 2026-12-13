@@ -20,10 +20,17 @@ function guide(value) {
 
 export async function getPublicGuides(signal) {
   const value = await request("/api/info/public", null, { authenticated: false, signal });
+  const terms = guide(value?.terms);
+  const version = value?.termsVersion;
   return {
-    terms: guide(value?.terms),
+    terms,
     privacy: guide(value?.privacy),
-    termsVersion: value?.termsVersion ?? null,
+    termsVersion:
+      terms.status === "CONFIGURED" &&
+      typeof version === "string" &&
+      /^[A-Za-z0-9._-]{1,64}$/.test(version)
+        ? version
+        : null,
   };
 }
 

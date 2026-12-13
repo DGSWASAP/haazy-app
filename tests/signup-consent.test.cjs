@@ -34,7 +34,11 @@ function harness(initial = policy("v1")) {
   const calls = [];
   const request = async (url, token, options) => {
     calls.push({url, options});
-    return url === "/api/info/public" ? response : url === "/signup" ? post() : {accessToken:"mock-token"};
+    if (url === "/api/info/public") {
+      if (response instanceof Error) throw response;
+      return response;
+    }
+    return url === "/signup" ? post() : { accessToken: "mock-token" };
   };
   const auth = load(path+"auth/auth.js", {
     "../api": {request, retryPreviousSessionLogouts() {}},
@@ -129,6 +133,18 @@ test("missing terms URL blocks signup",async()=>{
   assert.equal(h.checkbox().disabled,true);
 });
 
+test("the deployed unversioned guide keeps signup disabled and explains the missing version", async () => {
+  const { terms, privacy } = policy("v1");
+  const h = harness({ terms, privacy });
+  await h.mount();
+  h.fill();
+  assert.equal(h.button().disabled, true);
+  assert.equal(h.checkbox().disabled, true);
+  assert.ok(h.nodes().some(node => node.props.message === "가입에 필요한 이용약관 버전을 확인할 수 없습니다."));
+  await h.button().onPress();
+  assert.equal(h.calls.some(call => call.url === "/signup"), false);
+});
+
 test("email verification shows the privacy notice before sending",async()=>{
   const h=harness();
   await h.mount("EmailVerificationScreen");
@@ -148,11 +164,52 @@ test("email and Google login keep their existing request fields",async()=>{
 test("POST policy rejection requires fresh consent", async()=>{
   const h=harness();
   await h.mount(); h.fill(); h.checkbox().onPress(); h.render();
-  h.onPost(()=>{h.reply(policy("v2")); throw Object.assign(new Error("policy"),{status:400});});
+  h.onPost(() => {
+    h.reply(policy("v2"));
+    throw Object.assign(new Error("policy"), { status: 400, data: { code: "VALIDATION_FAILED" } });
+  });
   await h.button().onPress(); h.render();
   assert.equal(h.checkbox().accessibilityState.checked,false);
   assert.equal(h.button().disabled,true);
   assert.equal(h.calls.filter(x=>x.url==="/api/info/public").length,3);
+});
+
+test("a verification error preserves consent and does not trigger a policy lookup", async () => {
+  const h = harness();
+  await h.mount();
+  h.fill();
+  h.checkbox().onPress();
+  h.render();
+  h.onPost(() => {
+    throw Object.assign(new Error("이메일을 다시 인증해주세요."), {
+      status: 400,
+      data: { code: "EMAIL_VERIFICATION_REQUIRED" },
+    });
+  });
+  await h.button().onPress();
+  h.render();
+  assert.equal(h.checkbox().accessibilityState.checked, true);
+  assert.equal(h.calls.filter(call => call.url === "/api/info/public").length, 2);
+  assert.ok(h.nodes().some(node => node.props.message === "이메일을 다시 인증해주세요."));
+});
+
+test("an unavailable policy recheck preserves consent and the original validation error", async () => {
+  const h = harness();
+  await h.mount();
+  h.fill();
+  h.checkbox().onPress();
+  h.render();
+  h.onPost(() => {
+    h.reply(new Error("네트워크 오류"));
+    throw Object.assign(new Error("입력값을 확인해주세요."), {
+      status: 400,
+      data: { code: "VALIDATION_FAILED" },
+    });
+  });
+  await h.button().onPress();
+  h.render();
+  assert.equal(h.checkbox().accessibilityState.checked, true);
+  assert.ok(h.nodes().some(node => node.props.message === "입력값을 확인해주세요."));
 });
 
 test("a late link failure cannot reset a submission in progress", async()=>{
