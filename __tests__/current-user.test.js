@@ -95,6 +95,56 @@ async function mount({
   };
 }
 
+test.each([
+  [0, 1],
+  [499, 1],
+  [500, 2],
+  [-1, 2],
+])(
+  "only one immediate profile focus reuses the restore response (age %i)",
+  async (age, expected) => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(5000);
+    const getProfile = jest.fn(async () => profile(1));
+    const h = await mount({ getProfile });
+    try {
+      now.mockReturnValue(5000 + age);
+      const focus = () => h.value.refreshProfile(false, { onFocus: true });
+      await act(focus);
+      expect(getProfile).toHaveBeenCalledTimes(expected);
+      await act(focus);
+      expect(getProfile).toHaveBeenCalledTimes(expected + 1);
+    } finally {
+      now.mockRestore();
+      await h.dispose();
+    }
+  }
+);
+
+test("manual reads, retries and a different account never reuse the previous restore", async () => {
+  const now = jest.spyOn(Date, "now").mockReturnValue(5000);
+  const getProfile = jest.fn(async token => profile(token === "a" ? 1 : 2));
+  const h = await mount({ getProfile });
+  try {
+    await act(async () => h.value.refreshProfile());
+    await act(async () => h.value.refreshProfile(false, { onFocus: true }));
+    expect(getProfile).toHaveBeenCalledTimes(3);
+    getProfile.mockRejectedValueOnce(new Error("오프라인"));
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    expect(h.value.status).toBe("restoring");
+    expect(h.value.profile).toBeNull();
+    await act(async () => h.value.refreshProfile(true));
+    await act(async () => h.value.refreshProfile(false, { onFocus: true }));
+    expect(h.value.profile.id).toBe(2);
+    expect(getProfile.mock.calls.map(([token]) => token)).toEqual(["a", "a", "a", "b", "b"]);
+    await act(async () => h.value.updatePreviewPoints(50));
+    await act(async () => h.value.refreshProfile(false, { onFocus: true }));
+    expect(getProfile).toHaveBeenCalledTimes(6);
+  } finally {
+    now.mockRestore();
+    await h.dispose();
+  }
+});
+
 test("cache_clear_uses_verified_owner_and_rejects_after_logout", async () => {
   const clearDisplayCache = jest.fn().mockResolvedValue(undefined);
   const h = await mount({ clearDisplayCache });

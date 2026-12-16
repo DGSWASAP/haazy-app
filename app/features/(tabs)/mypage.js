@@ -27,7 +27,7 @@ export default function MyPage({
 
   useFocusEffect(
     useCallback(() => {
-      refreshProfile();
+      refreshProfile(false, { onFocus: true });
     }, [refreshProfile])
   );
 

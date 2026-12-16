@@ -10,6 +10,7 @@ import {
 
 const CurrentUserContext = createContext(null);
 const IdentityRevisionContext = createContext(null);
+const RESTORE_FOCUS_MS = 500;
 const unavailableStats = { points: null, heldPoints: null, errandsCount: null, postsCount: null };
 const statsFromProfile = profile => ({
   ...unavailableStats,
@@ -24,8 +25,16 @@ export function CurrentUserProvider({ children }) {
   const generation = useRef(0);
   const active = useRef(false);
   const verified = useRef(null);
+  const restoredAt = useRef(null);
 
-  const refreshProfile = useCallback(async (reset = false) => {
+  const refreshProfile = useCallback(async (reset = false, { onFocus = false } = {}) => {
+    // 복원 직후 마이페이지의 첫 포커스만 같은 응답을 쓴다. 재방문과 수동 갱신은 항상 조회한다.
+    const restored = restoredAt.current;
+    restoredAt.current = null;
+    if (onFocus && !reset && restored !== null && verified.current) {
+      const age = Date.now() - restored;
+      if (age >= 0 && age < RESTORE_FOCUS_MS) return;
+    }
     const requestId = ++generation.current;
     if (reset) {
       verified.current = null;
@@ -41,13 +50,15 @@ export function CurrentUserProvider({ children }) {
         return;
       }
       const profile = await getMyProfile(snapshot.accessToken);
+      const receivedAt = Date.now();
       if (!Number.isSafeInteger(profile?.id) || profile.id <= 0)
         throw new Error("사용자 정보를 확인하지 못했습니다. 다시 시도해주세요.");
       const latest = await getSession();
       if (!current() || latest?.identityRevision !== snapshot.identityRevision) return;
       verified.current = { id: profile.id, identityRevision: latest.identityRevision };
       const cached = await getCachedUserStats(profile.id, latest.identityRevision);
-      if (current())
+      if (current()) {
+        if (reset) restoredAt.current = receivedAt;
         setState(previous => ({
           ...previous,
           status: "authenticated",
@@ -56,6 +67,7 @@ export function CurrentUserProvider({ children }) {
           error: null,
           previewPointsDelta: cached?.previewPointsDelta ?? previous.previewPointsDelta,
         }));
+      }
       return profile;
     } catch (error) {
       if (current()) setState(previous => ({ ...previous, error }));
@@ -79,6 +91,7 @@ export function CurrentUserProvider({ children }) {
   }, [refreshProfile]);
 
   const saveProfile = useCallback(async changes => {
+    restoredAt.current = null;
     const owner = verified.current;
     const snapshot = await getSession();
     if (!owner || snapshot?.identityRevision !== owner.identityRevision)
@@ -97,6 +110,7 @@ export function CurrentUserProvider({ children }) {
   }, []);
 
   const updatePreviewPoints = useCallback(async delta => {
+    restoredAt.current = null;
     const owner = verified.current;
     const snapshot = await getSession();
     if (!owner || snapshot?.identityRevision !== owner.identityRevision)
@@ -130,6 +144,7 @@ export function CurrentUserProvider({ children }) {
     [refreshProfile]
   );
   const clearLocalCache = useCallback(async () => {
+    restoredAt.current = null;
     const owner = verified.current;
     const snapshot = await getSession();
     if (!active.current || !owner || snapshot?.identityRevision !== owner.identityRevision)
