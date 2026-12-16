@@ -541,6 +541,118 @@ test("room events refresh the authoritative list and the socket closes offscreen
   }
 });
 
+async function withRoomUpdates(api, check) {
+  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
+  let h;
+  try {
+    h = await mount("src/screens/chat/ConversationListScreen.js", api);
+    await check({
+      ...h,
+      list: () => h.tree.root.findByType("FlatList").props,
+      update: () => act(async () => h.sockets[0].onUpdate("15")),
+      advance: ms => act(async () => jest.advanceTimersByTimeAsync(ms)),
+    });
+  } finally {
+    await h?.dispose();
+    jest.useRealTimers();
+  }
+}
+
+test("the first room change is immediate and a burst keeps the latest server preview", async () => {
+  let version = 0;
+  const fetchConversations = jest.fn(async () => [
+    { ...room(15), lastMessage: `새 소식 ${version}` },
+  ]);
+  await withRoomUpdates({ fetchConversations }, async ({ list, update, advance }) => {
+    version++;
+    await update();
+    expect(list().data[0].lastMessage).toBe("새 소식 1");
+    for (let i = 0; i < 14; i++) {
+      await advance(10);
+      version++;
+      await update();
+    }
+    expect(fetchConversations).toHaveBeenCalledTimes(2);
+    await advance(10);
+    expect(list().data[0].lastMessage).toBe("새 소식 15");
+    await advance(500);
+    expect(fetchConversations).toHaveBeenCalledTimes(3);
+  });
+});
+
+test.each(["manual", "poll", "reconnect"])(
+  "a full %s refresh covers the pending room updates without an extra request",
+  async mode => {
+    const fetchConversations = jest.fn(async () => [room(15)]);
+    await withRoomUpdates({ fetchConversations }, async h => {
+      await h.update();
+      await h.update();
+      if (mode === "manual") await act(async () => h.list().onRefresh());
+      else if (mode === "poll") await h.tick();
+      else await act(async () => h.sockets[0].onReady());
+      expect(fetchConversations).toHaveBeenCalledTimes(3);
+      await h.advance(500);
+      expect(fetchConversations).toHaveBeenCalledTimes(3);
+    });
+  }
+);
+
+test("a slow room read finishes before exactly one queued update", async () => {
+  const slow = pending();
+  const fetchConversations = jest
+    .fn()
+    .mockResolvedValueOnce([room(15)])
+    .mockReturnValueOnce(slow.promise)
+    .mockResolvedValue([{ ...room(15), unread: true }]);
+  await withRoomUpdates({ fetchConversations }, async h => {
+    await act(async () => {
+      void h.sockets[0].onUpdate("15");
+    });
+    await h.update();
+    await h.advance(500);
+    await h.update();
+    expect(fetchConversations).toHaveBeenCalledTimes(2);
+    await act(async () => slow.resolve([room(15)]));
+    expect(h.list().data[0].unread).toBe(true);
+    await h.advance(500);
+    expect(fetchConversations).toHaveBeenCalledTimes(3);
+  });
+});
+
+test("appending a page keeps the queued update for the already visible rooms", async () => {
+  const pages = jest.fn(async ({ page }) => ({
+    content: [room(15 + page)],
+    page,
+    hasNext: page === 0,
+  }));
+  await withRoomUpdates({ fetchConversationPage: pages }, async h => {
+    await h.update();
+    await h.update();
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "대화 더 불러오기" }).props.onPress()
+    );
+    await h.advance(300);
+    expect(pages.mock.calls.map(([args]) => args.page)).toEqual([0, 0, 1, 0, 1]);
+    expect(h.list().data.map(item => item.id)).toEqual(["15", "16"]);
+  });
+});
+
+test("a scheduled room read never follows the user to a new foreground session", async () => {
+  const fetchConversations = jest.fn(async () => [room(15)]);
+  await withRoomUpdates({ fetchConversations }, async h => {
+    await h.update();
+    await h.update();
+    await h.state("background");
+    await h.state("active");
+    await h.update();
+    await h.advance(300);
+    expect(fetchConversations).toHaveBeenCalledTimes(3);
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+    await act(async () => h.sockets[1].onUpdate("15"));
+    expect(fetchConversations).toHaveBeenCalledTimes(4);
+  });
+});
+
 test("a_rooms_late_messages_cannot_replace_another_rooms_history", async () => {
   const first = pending();
   const syncChatMessages = jest.fn(({ conversationId }) =>
