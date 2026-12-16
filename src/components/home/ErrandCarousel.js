@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { getErrandPhotos } from "@services/api/errand/errandApi";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {

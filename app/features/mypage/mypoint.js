@@ -1,6 +1,7 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE, SEMANTIC } from "@constants/theme/color";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { withAdminPointChargeRecord } from "@services/adminPointChargeRecord";
 import { chargeUserPoints, MAX_POINT_CHARGE, searchUsers } from "@services/api/admin/adminApi";
 import { getMyPointSummary, listMyPointTransactions } from "@services/api/mypageApi";

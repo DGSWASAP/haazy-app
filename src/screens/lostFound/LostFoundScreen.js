@@ -3,7 +3,7 @@ import BackIcon from "../../components/BackIcon";
 import { LinearGradient } from "expo-linear-gradient";
 import { boardLayout } from "../../constants/theme/boardLayout";
 import { SEMANTIC } from "../../constants/theme/color";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {

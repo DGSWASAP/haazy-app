@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { PALETTE } from "../../../constants/theme/color";
 import { FONT_SIZE } from "../../../constants/theme/typography";

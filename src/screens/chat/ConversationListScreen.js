@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { CHAT_REFRESH_INTERVAL_MS, fetchConversationPage } from "../../services/api/chat/chatApi";
 import { getAccessToken } from "../../services/session";

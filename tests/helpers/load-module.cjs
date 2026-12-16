@@ -76,6 +76,9 @@ module.exports = function createLoader(mocks = {}, globals = {}) {
 
     const requireFile = name => {
       if (Object.hasOwn(mocks, name)) return mocks[name];
+      // Package-level icon fixtures also cover individual icon entry points.
+      if (name.startsWith("@expo/vector-icons/") && mocks["@expo/vector-icons"])
+        return mocks["@expo/vector-icons"][name.split("/").at(-1)];
       if (name === "expo-location") return {};
       if (name === "expo-file-system") {
         return {

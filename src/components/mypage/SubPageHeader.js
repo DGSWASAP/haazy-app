@@ -1,6 +1,6 @@
 import BackIcon from "../BackIcon";
 import Wordmark from "../../../assets/images/wordmark-deco.svg";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SEMANTIC } from "../../constants/theme/color";

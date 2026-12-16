@@ -1,5 +1,5 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 // 읽지 않은 대화는 서버에서 확인된 상태에만 파란 점을 표시합니다.
 export default function ConversationRow({ conversation, onPress, onOpenSettings }) {

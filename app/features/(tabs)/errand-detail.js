@@ -1,5 +1,5 @@
 import { SEMANTIC } from "../../../src/constants/theme/color";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import PostDetailHeader, { PostDetailMenuItem } from "@components/PostDetailHeader";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
