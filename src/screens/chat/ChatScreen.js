@@ -22,6 +22,8 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
+import ChatSearchBar from "./ChatSearchBar";
+import useChatSearch from "./useChatSearch";
 import { ROUTES } from "../../routes/routes";
 import { readSharedPost } from "../../routes/sharedPost";
 import { chatLabels, chatSenders } from "../../services/chatLabels";
@@ -199,6 +201,7 @@ function FadingTopBlur({ blurTarget, style }) {
 
 function ChatComposer({
   bottomInset,
+  readingEarlier,
   onLayout,
   conversationId,
   photoOwnerId,
@@ -256,7 +259,11 @@ function ChatComposer({
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.composerWrap, { bottom: bottomInset }]}
+      style={[
+        styles.composerWrap,
+        readingEarlier && !hasNativeLiquidGlass && styles.composerBackdrop,
+        { bottom: bottomInset },
+      ]}
       onLayout={onLayout}
     >
       {!onSendMessage ? (
@@ -361,6 +368,16 @@ function ChatComposer({
   );
 }
 
+// 검색 결과를 읽는 동안에는 목록의 앞쪽 행을 보류하되, 검색 자체와
+// 메시지 메뉴는 최신 데이터를 계속 참조한다. React 19는 ref도 전달한다.
+function MessageList({ data, deferredCount, ...props }) {
+  const visible = useMemo(
+    () => (deferredCount ? data.slice(deferredCount) : data),
+    [data, deferredCount]
+  );
+  return <FlatList {...props} data={visible} />;
+}
+
 export default function ChatScreen({
   conversationName = "채팅방",
   conversationId,
@@ -402,6 +419,15 @@ export default function ChatScreen({
     reportViewableItems.current = onViewableItemsChanged;
   }, [onViewableItemsChanged]);
   const flatListRef = useRef(null);
+  const isOnScreen = useCallback(id => {
+    const row = rowLayouts.current.get(id);
+    if (!row) return false;
+    const { offset, height, covered } = visibility.current;
+    const center = row.y + row.height / 2 - offset;
+    return center > covered && center < height - CHAT_HEADER_HEIGHT;
+  }, []);
+  const search = useChatSearch(messages, flatListRef, isOnScreen);
+  const { acceptVisible } = search;
   const frame = useRef(null);
   const openingMenu = useRef(null);
   const [menu, setMenu] = useState(null);
@@ -442,8 +468,9 @@ export default function ChatScreen({
       const row = rowLayouts.current.get(item.id);
       return row && row.y + row.height / 2 > offset + covered;
     });
-    if (viewableItems.length) reportViewableItems.current?.({ viewableItems });
-  }, []);
+    if (acceptVisible(viewableItems) && viewableItems.length)
+      reportViewableItems.current?.({ viewableItems });
+  }, [acceptVisible]);
   const handleViewableItemsChanged = useCallback(
     ({ viewableItems }) => {
       visibility.current.items = viewableItems;
@@ -701,13 +728,22 @@ export default function ChatScreen({
         }
       >
         <MessageListSurface ref={blurTarget} style={styles.blurTarget}>
-          <FlatList
+          <MessageList
+            deferredCount={search.deferredCount}
             ref={flatListRef}
             data={newestFirst}
             // 사진 셀을 너무 일찍 내리면 위아래로 이동할 때 같은 원본을 다시 요청한다.
             windowSize={hasPhotos ? undefined : 7}
             CellRendererComponent={onViewableItemsChanged ? MessageCell : undefined}
             onViewableItemsChanged={handleViewableItemsChanged}
+            onScrollToIndexFailed={search.onScrollToIndexFailed}
+            onScrollBeginDrag={search.cancel}
+            onLayout={({ nativeEvent }) => {
+              visibility.current.height = nativeEvent.layout.height;
+            }}
+            onTouchStart={search.cancel}
+            maxToRenderPerBatch={search.moving ? 20 : undefined}
+            updateCellsBatchingPeriod={search.moving ? 25 : undefined}
             onScroll={({ nativeEvent }) => {
               if (
                 visibility.current.offset !== nativeEvent.contentOffset.y &&
@@ -715,12 +751,27 @@ export default function ChatScreen({
               )
                 closeMenu();
               visibility.current.offset = nativeEvent.contentOffset.y;
+              search.onOffset(nativeEvent.contentOffset.y);
               reportVisibleMessages();
             }}
             scrollEventThrottle={32}
             viewabilityConfig={MESSAGE_VIEWABILITY}
             keyExtractor={item => item.id.toString()}
-            renderItem={renderMessage}
+            renderItem={row => (
+              <>
+                {search.match === row.item.id && (
+                  <View
+                    ref={search.marker}
+                    testID={`search-match-${row.item.id}`}
+                    style={styles.searchMatch}
+                    pointerEvents="none"
+                  />
+                )}
+                {renderMessage(
+                  search.deferredCount ? { ...row, index: row.index + search.deferredCount } : row
+                )}
+              </>
+            )}
             inverted
             maintainVisibleContentPosition={
               Platform.OS === "web"
@@ -760,10 +811,12 @@ export default function ChatScreen({
           />
         </MessageListSurface>
 
-        {/* The list deliberately sits below this blur layer: messages fade as they scroll under the profile bar. */}
-        <FadingTopBlur blurTarget={blurTarget} style={styles.topBlur} />
+        {/* 검색창과 웹 헤더는 자체 배경을 사용한다. */}
+        {!search.searching && Platform.OS !== "web" && (
+          <FadingTopBlur blurTarget={blurTarget} style={styles.topBlur} />
+        )}
 
-        <View style={styles.header}>
+        <View style={search.searching ? styles.hiddenHeader : styles.header}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="뒤로 가기"
@@ -798,6 +851,15 @@ export default function ChatScreen({
           </View>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="대화 내용 검색 열기"
+            disabled={!messages.length}
+            onPress={search.open}
+            style={styles.searchButton}
+          >
+            <Ionicons name="search-outline" size={24} color="#535F70" />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="채팅 정보"
             disabled={!conversationId}
             hitSlop={12}
@@ -813,6 +875,16 @@ export default function ChatScreen({
           </Pressable>
         </View>
 
+        {search.searching && (
+          <ChatSearchBar
+            messages={newestFirst}
+            match={search.match}
+            failed={search.failed}
+            moving={search.moving}
+            onSelect={search.select}
+            onClose={search.close}
+          />
+        )}
         {!!errorMessage && (
           <Pressable
             accessibilityRole={onRetry ? "button" : undefined}
@@ -827,8 +899,22 @@ export default function ChatScreen({
           </Pressable>
         )}
 
+        {search.away && !menu && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={search.incoming ? "새 메시지 보기" : "최근 대화로 돌아가기"}
+            style={[styles.latest, { bottom: composerHeight + 6 }]}
+            onPress={search.latest}
+          >
+            <Ionicons name="arrow-down" size={17} color="#FFFFFF" />
+            <Text accessibilityLiveRegion="polite" style={styles.latestText}>
+              {search.incoming ? `새 메시지 ${search.incoming}개` : "최근 대화"}
+            </Text>
+          </Pressable>
+        )}
         <ChatComposer
           bottomInset={bottomInset}
+          readingEarlier={search.away}
           onLayout={event => {
             const height = event.nativeEvent.layout.height;
             visibility.current.covered = height;
@@ -906,6 +992,7 @@ const styles = StyleSheet.create({
     height: CHAT_HEADER_HEIGHT,
     paddingTop: 13,
     paddingHorizontal: 11,
+    backgroundColor: Platform.OS === "web" ? "#FFFFFF" : undefined,
     flexDirection: "row",
     alignItems: "flex-start",
     zIndex: 20,
@@ -940,6 +1027,37 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF0F0",
   },
   errorText: { color: "#B42318", fontSize: 13 },
+  hiddenHeader: { display: "none" },
+  searchButton: {
+    width: 44,
+    height: 40,
+    marginRight: 5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  searchMatch: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: "#E2F1FF",
+    borderLeftWidth: 3,
+    borderLeftColor: "#1862B1",
+  },
+  latest: {
+    position: "absolute",
+    zIndex: 17,
+    alignSelf: "center",
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 6,
+    backgroundColor: "#225FAD",
+    borderRadius: 22,
+    minHeight: 44,
+    paddingHorizontal: 15,
+  },
+  latestText: { fontSize: 14, color: "#FFFFFF", fontWeight: "600" },
   sendFeedback: { flexDirection: "row", alignItems: "center", gap: 12 },
   sendError: { flex: 1 },
   retrySend: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
@@ -993,6 +1111,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     ...COMPOSER_PADDING,
   },
+  composerBackdrop: { backgroundColor: SEMANTIC.background },
   composer: {
     minHeight: COMPOSER_MIN_HEIGHT,
     maxHeight: 120,

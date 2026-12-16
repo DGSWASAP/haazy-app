@@ -159,6 +159,49 @@ async function mount(props = {}, platform = "web", metrics, globals = {}) {
   };
 }
 
+test.each(["web", "android"])(
+  "검색 중 대화와 입력 글이 겹치지 않고 초안을 유지한다 (%s)",
+  async platform => {
+    const h = await mount(
+      {
+        initialMessages: [{ id: "41", from: "other", text: "이전 메시지", kind: "TEXT" }],
+        onSendMessage: jest.fn(),
+      },
+      platform
+    );
+    try {
+      const composer = () => h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
+      const button = accessibilityLabel => h.tree.root.findByProps({ accessibilityLabel }).props;
+      const scroll = y =>
+        act(async () =>
+          h.tree.root.findByType("FlatList").props.onScroll({
+            nativeEvent: { contentOffset: { y } },
+          })
+        );
+      const backdrop = () =>
+        Object.assign({}, ...composer().parent.parent.props.style).backgroundColor;
+      await act(async () => composer().props.onChangeText("초안"));
+      await act(async () => button("대화 내용 검색 열기").onPress());
+      await act(async () => button("대화 내용 검색").onChangeText("이전"));
+      await scroll(320);
+      expect(backdrop()).toBeTruthy();
+      expect(composer().props.value).toBe("초안");
+      await h.messages([
+        { id: "41", from: "other", text: "이전 메시지", kind: "TEXT" },
+        { id: "42", from: "other", text: "새 메시지", kind: "TEXT" },
+      ]);
+      await act(async () => button("대화 검색 닫기").onPress());
+      expect(button("새 메시지 보기")).toBeTruthy();
+      await scroll(0);
+      expect(backdrop()).toBeUndefined();
+      expect(composer().props.value).toBe("초안");
+      expect(h.tree.root.findAllByProps({ accessibilityLabel: "대화 내용 검색" })).toHaveLength(0);
+    } finally {
+      await h.close();
+    }
+  }
+);
+
 test("photos send alone, failed sends keep the asset and UUID, and the text stays for a separate send", async () => {
   const send = jest.fn().mockRejectedValueOnce(new Error("전송 실패")).mockResolvedValue(true);
   const h = await mount({ onSendMessage: send });
