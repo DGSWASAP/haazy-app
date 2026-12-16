@@ -485,6 +485,21 @@ test("holding a message keeps its smaller scale until release and a photo tap op
   }
 });
 
+test("the smaller text window returns to the default once a photo can be scrolled back to", async () => {
+  const first = { id: "1", from: "user", text: "안녕" };
+  const h = await mount({ initialMessages: [first] });
+  const windowSize = () => h.tree.root.findByType("FlatList").props.windowSize;
+  try {
+    expect(windowSize()).toBe(7);
+    await h.messages([first, { id: "2", from: "other", kind: "PHOTO", photo: {} }]);
+    expect(windowSize()).toBeUndefined();
+    await h.messages([first, { id: "3", from: "user", attachment: { uri: "file:///photo.jpg" } }]);
+    expect(windowSize()).toBeUndefined();
+  } finally {
+    await h.close();
+  }
+});
+
 test("typing does not repeat message calculations or render visible bubbles", async () => {
   const counts = { copies: 0, readScans: 0, rows: 0 };
   const messages = Array.from({ length: 12 }, (_, index) => ({

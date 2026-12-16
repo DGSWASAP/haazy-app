@@ -23,6 +23,7 @@ import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ConversationRow from "../../components/chat/ConversationRow";
 import ChatManagementForm from "./ChatManagementForm";
 import NotificationInboxButton from "./NotificationInboxButton";
+import { retainRoomList } from "./chatDisplay";
 
 export default function ConversationListScreen({ onSelectConversation }) {
   const router = useRouter();
@@ -86,7 +87,9 @@ export default function ConversationListScreen({ onSelectConversation }) {
         if (!lastPage.hasNext) break;
       }
       if (controller.signal.aborted) return false;
-      const data = [...new Map(collected.map(room => [room.id, room])).values()];
+      const data = retainRoomList(cachedRooms.current, [
+        ...new Map(collected.map(room => [room.id, room])).values(),
+      ]);
       loadedPages.current = lastPage.page + 1;
       cachedRooms.current = data;
       setConversations(data);
@@ -113,8 +116,20 @@ export default function ConversationListScreen({ onSelectConversation }) {
       return true;
     } catch (error) {
       if (!controller.signal.aborted) {
+        const denied =
+          error.status === 401 || error.status === 403 || error.code === "SESSION_CHANGED";
+        if (denied) {
+          scope.socket?.close();
+          scope.socket = null;
+          scope.needsRefresh = false;
+          cachedRooms.current = [];
+          loadedPages.current = 1;
+          setConversations(cachedRooms.current);
+          setHasMore(false);
+          setLiveError(null);
+        }
         setError(error.message);
-        setRetryAppend(append);
+        setRetryAppend(append && !denied);
       }
       return false;
     } finally {

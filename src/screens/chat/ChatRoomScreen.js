@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import ChatScreen from "./ChatScreen";
+import { readByEveryone, roomForDisplay, sameChatMessage, withReadReceipts } from "./chatDisplay";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import {
@@ -72,14 +73,23 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
           : previous;
         const byId = new Map(visible.map(message => [message.id, message]));
         for (const message of incoming) {
-          if ((byId.get(message.id)?.revision ?? -1) > message.revision) continue;
-          byId.set(message.id, {
+          const existing = byId.get(message.id);
+          if ((existing?.revision ?? -1) > message.revision) continue;
+          const next = {
             ...message,
+            isRead: false,
             from:
               message.senderId == null ? "unknown" : message.senderId === userId ? "user" : "other",
-          });
+          };
+          if (!sameChatMessage(existing, next)) byId.set(message.id, next);
         }
-        return [...byId.values()].sort((left, right) => compareChatIds(left.id, right.id));
+        if (byId.size === previous.length && previous.every(item => item === byId.get(item.id)))
+          return previous;
+        const next = [...byId.values()];
+        // Map은 기존 순서를 유지하므로 가장 최근의 새 메시지 한 건에는 재정렬이 필요 없다.
+        if (incoming.length === 1 && compareChatIds(incoming[0].id, previous.at(-1)?.id ?? "0") > 0)
+          return next;
+        return next.sort((left, right) => compareChatIds(left.id, right.id));
       });
     },
     [userId]
@@ -180,7 +190,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
         if (signal.aborted) return;
         roomVerified = true;
         scope.permission ??= { accessToken };
-        setRoom(currentRoom);
+        setRoom(previous => roomForDisplay(previous, currentRoom));
         if (!scope.socket) {
           scope.socket = watchChatRooms({
             accessToken,
@@ -438,15 +448,11 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
   const otherMembers =
     room?.members.filter(member => String(member.id) !== userId && member.available !== false) ||
     [];
-  const displayedMessages = messages.map(message => ({
-    ...message,
-    isRead:
-      message.from === "user" &&
-      otherMembers.length > 0 &&
-      otherMembers.every(
-        member => compareChatIds(String(member.lastReadMessageId ?? 0), message.id) >= 0
-      ),
-  }));
+  const readThrough = readByEveryone(otherMembers);
+  const displayedMessages = useMemo(
+    () => withReadReceipts(messages, readThrough),
+    [messages, readThrough]
+  );
 
   return (
     <ChatScreen
