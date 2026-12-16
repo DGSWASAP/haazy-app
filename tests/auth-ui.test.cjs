@@ -162,7 +162,11 @@ function screen(file, options = {}) {
           React.createElement(
             React.Fragment,
             null,
-            React.createElement("FlatList", { data: props.posts }),
+            React.createElement("action", {
+              label: "커뮤니티 피드",
+              onPress: () => props.onCommunityChange("feed"),
+            }),
+            React.createElement("FlatList", { data: props.community === "feed" ? props.posts : [] }),
             React.createElement("action", {
               label: "새 게시글 쓰기",
               disabled: !props.canCompose,
@@ -396,7 +400,13 @@ test("community login opens, session refreshes on focus, and Android back handle
   currentUser.status = "authenticated";
   currentUser.profile = { id: 1 };
   await ui.focus(true);
+  assert.deepEqual(loaded, []);
+  await act(async () => ui.tree.root.findByProps({ label: "커뮤니티 피드" }).props.onPress());
   assert.deepEqual(loaded, ["new-session"]);
+  await ui.focus(false);
+  token = "updated-session";
+  await ui.focus(true);
+  assert.deepEqual(loaded, ["new-session", "updated-session"]);
   assert.equal(ui.backHandlers.size, 1);
   await ui.unmount();
   assert.equal(ui.backHandlers.size, 0);
@@ -471,6 +481,7 @@ test("verified_account_invalidation_clears_the_mounted_community_screen", async 
     community: { listPosts: async () => [{ id: "1", title: "private" }] },
   });
   await ui.mount();
+  await act(async () => ui.tree.root.findByProps({ label: "커뮤니티 피드" }).props.onPress());
   assert.equal(ui.tree.root.findByType("FlatList").props.data.length, 1);
   currentUser.status = "anonymous";
   currentUser.profile = null;
@@ -489,6 +500,7 @@ test("same_login_token_rotation_preserves_the_community_editor_and_draft", async
     community: { listPosts: async () => [] },
   });
   await ui.mount();
+  await act(async () => ui.tree.root.findByProps({ label: "커뮤니티 피드" }).props.onPress());
   await act(async () => ui.tree.root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
   await act(async () =>
     ui.tree.root.findByType("PostEditor").props.onTitleChange("작성 중인 제목")

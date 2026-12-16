@@ -190,6 +190,8 @@ async function feed(authorId, check, options = {}) {
     await act(async () => {
       tree = create(React.createElement(Component));
     });
+    if (!options.postId && !options.highlights)
+      await act(async () => tree.root.findByType("HomeFeed").props.onCommunityChange("feed"));
     if (options.open !== false)
       await act(async () =>
         tree.root.findByType("FlatList").props.renderItem({ item: post }).props.onOpen(post.id)
@@ -220,6 +222,73 @@ async function feed(authorId, check, options = {}) {
     if (tree) await act(async () => tree.unmount());
   }
 }
+test("home posters do not fetch hidden posts and opening the feed loads once", () =>
+  feed(
+    1,
+    async (root, { listPosts, setFocused }) => {
+      const home = () => root.findByType("HomeFeed").props;
+      expect(home().authenticated).toBe(true);
+      expect(home().community).toBe("highlights");
+      await act(async () => home().onRefresh());
+      await setFocused(false);
+      await setFocused(true);
+      expect(listPosts).not.toHaveBeenCalled();
+      await act(async () => home().onCommunityChange("feed"));
+      expect(home().posts).toHaveLength(1);
+      expect(home().canCompose).toBe(true);
+      expect(listPosts).toHaveBeenCalledTimes(1);
+      await act(async () => home().onRefresh());
+      expect(listPosts).toHaveBeenCalledTimes(2);
+    },
+    { open: false, highlights: true }
+  ));
+
+test("approaching the community section warms the same in-flight feed without blocking posters", async () => {
+  let finish;
+  const listPosts = jest.fn(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      })
+  );
+  await feed(
+    1,
+    async root => {
+      const home = () => root.findByType("HomeFeed").props;
+      await act(async () => home().onCommunityApproach());
+      expect(home().community).toBe("highlights");
+      expect(home().loading).toBe(false);
+      expect(listPosts).toHaveBeenCalledTimes(1);
+      await act(async () => home().onCommunityChange("feed"));
+      expect(home().loading).toBe(true);
+      expect(listPosts.mock.calls[0][1].aborted).toBe(false);
+      await act(async () => finish([{ id: "41", title: "새 글" }]));
+      expect(home().posts[0].id).toBe("41");
+      expect(listPosts).toHaveBeenCalledTimes(1);
+    },
+    { open: false, highlights: true, listPosts }
+  );
+});
+
+test("a denied background refresh cannot reveal the old community list on the next toggle", () =>
+  feed(
+    1,
+    async (root, { listPosts }) => {
+      const home = () => root.findByType("HomeFeed").props;
+      expect(home().posts).toHaveLength(1);
+      await act(async () => home().onCommunityChange("highlights"));
+      listPosts.mockRejectedValueOnce(Object.assign(new Error("권한 없음"), { status: 403 }));
+      await act(async () => home().onCommunityApproach());
+      await act(async () => home().onCommunityChange("feed"));
+      expect(home().posts).toEqual([]);
+      expect(home().hasMore).toBe(false);
+      expect(home().error).toBe("권한 없음");
+      await act(async () => home().onRefresh());
+      expect(home().posts).toHaveLength(1);
+    },
+    { open: false }
+  ));
+
 test("another_authors_post_has_no_edit_or_delete_actions", () =>
   feed(2, root => {
     for (const label of ["게시글 수정", "게시글 삭제"]) {

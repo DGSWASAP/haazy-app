@@ -22,6 +22,7 @@ const COMMUNITY_MODES = [
   { value: "highlights", label: "공지·홍보 포스터", icon: "globe-outline" },
   { value: "feed", label: "커뮤니티 피드", icon: "location-outline" },
 ];
+const COMMUNITY_LEAD = 240;
 
 export default function HomeFeed({
   posts,
@@ -31,6 +32,7 @@ export default function HomeFeed({
   onCountsChange,
   community,
   onCommunityChange,
+  onCommunityApproach,
   searchQuery,
   onSearchQueryChange,
   loading,
@@ -49,9 +51,11 @@ export default function HomeFeed({
 }) {
   const router = useRouter();
   const list = useRef(null);
-  const previews = useHomePreviews();
+  const communityTop = useRef(null);
+  const viewportHeight = useRef(0);
   const [headerHeight, setHeaderHeight] = useState(HOME_HEADER_HEIGHT);
   const searching = searchQuery !== null;
+  const previews = useHomePreviews(searching);
   const keyword = searchQuery?.trim().toLowerCase() ?? "";
   const matches = (...values) => values.join(" ").toLowerCase().includes(keyword);
   const canLoadMore = community === "feed" && hasMore && !loading && !loadingMore && !error;
@@ -79,6 +83,19 @@ export default function HomeFeed({
     : posts;
   const openErrand = id => router.push({ pathname: ROUTES.ERRAND_DETAIL, params: { id } });
   const refresh = () => Promise.all([onRefresh(), previews.refresh()]);
+
+  function approachCommunity(offset) {
+    if (
+      !onCommunityApproach ||
+      communityTop.current === null ||
+      previews.errands.loading ||
+      previews.lost.loading
+    )
+      return;
+    const bottom = offset + viewportHeight.current;
+    const lead = offset > 0 ? COMMUNITY_LEAD : 0;
+    if (bottom + lead >= headerHeight + communityTop.current) onCommunityApproach();
+  }
 
   const header = (
     <>
@@ -166,6 +183,16 @@ export default function HomeFeed({
           );
         })}
       </View>
+      {/* Mount the measurement point after the preview placeholders have settled. */}
+      {!previews.errands.loading && !previews.lost.loading && (
+        <View
+          collapsable={false}
+          onLayout={({ nativeEvent }) => {
+            communityTop.current = nativeEvent.layout.y;
+            approachCommunity(0);
+          }}
+        />
+      )}
       <View style={styles.community}>
         <View style={styles.communityHeading}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>
@@ -309,7 +336,15 @@ export default function HomeFeed({
         refreshing={Boolean(loading || previews.errands.loading || previews.lost.loading)}
         progressViewOffset={headerHeight}
         onRefresh={refresh}
-        onScroll={statusHint.reset}
+        onLayout={({ nativeEvent }) => {
+          viewportHeight.current = nativeEvent.layout.height;
+          approachCommunity(0);
+        }}
+        onScroll={({ nativeEvent }) => {
+          statusHint.reset();
+          viewportHeight.current = nativeEvent.layoutMeasurement.height;
+          approachCommunity(nativeEvent.contentOffset.y);
+        }}
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
