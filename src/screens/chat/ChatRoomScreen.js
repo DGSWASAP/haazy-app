@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import ChatScreen from "./ChatScreen";
 import { readByEveryone, roomForDisplay, sameChatMessage, withReadReceipts } from "./chatDisplay";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
+import { ReadScope } from "../../hooks/useScopedRead";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import {
   CHAT_HISTORY_PAGE_SIZE,
@@ -32,12 +33,13 @@ export default function ChatRoomScreen() {
       : null;
 
   return (
-    <ChatRoom
-      key={JSON.stringify([identityRevision, userId, conversationId])}
-      identityRevision={identityRevision}
-      conversationId={conversationId}
-      userId={userId}
-    />
+    <ReadScope key={JSON.stringify([identityRevision, userId, conversationId])}>
+      <ChatRoom
+        identityRevision={identityRevision}
+        conversationId={conversationId}
+        userId={userId}
+      />
+    </ReadScope>
   );
 }
 
