@@ -371,6 +371,8 @@ export default function ChatScreen({
   onDeletePhoto,
   canSendPhoto = true,
   isLoading = false,
+  historyStatus,
+  onLoadOlder,
   isSending = false,
   errorMessage = "",
   onRetry,
@@ -683,6 +685,30 @@ export default function ChatScreen({
             ListEmptyComponent={
               isLoading ? <Text style={styles.loadingText}>메시지를 불러오는 중...</Text> : null
             }
+            onEndReached={historyStatus === "ready" ? onLoadOlder : undefined}
+            onEndReachedThreshold={0.35}
+            ListFooterComponent={
+              historyStatus ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ busy: historyStatus === "loading" }}
+                  accessibilityLabel={
+                    historyStatus === "error" ? "이전 메시지 다시 불러오기" : "이전 메시지 불러오기"
+                  }
+                  disabled={historyStatus === "loading"}
+                  onPress={onLoadOlder}
+                  style={styles.historyButton}
+                >
+                  <Text style={historyStatus === "error" ? styles.errorText : styles.historyText}>
+                    {historyStatus === "loading"
+                      ? "이전 메시지를 불러오는 중..."
+                      : historyStatus === "error"
+                        ? "이전 메시지 다시 불러오기"
+                        : "이전 메시지 불러오기"}
+                  </Text>
+                </Pressable>
+              ) : null
+            }
           />
         </MessageListSurface>
 
@@ -864,6 +890,8 @@ const styles = StyleSheet.create({
   blurTarget: { flex: 1 },
   messageList: { flexGrow: 1, paddingHorizontal: 11, paddingBottom: CHAT_HEADER_HEIGHT },
   loadingText: { marginTop: 24, textAlign: "center", color: "#999999", fontSize: 14 },
+  historyButton: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  historyText: { color: SEMANTIC.textPrimary, fontSize: 14 },
   messageRow: { flexDirection: "row", alignItems: "flex-end", marginVertical: 5 },
   groupedMessageRow: { marginVertical: 1 },
   mineRow: { justifyContent: "flex-end" },
