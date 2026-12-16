@@ -55,10 +55,11 @@ export function CurrentUserProvider({ children }) {
         throw new Error("사용자 정보를 확인하지 못했습니다. 다시 시도해주세요.");
       const latest = await getSession();
       if (!current() || latest?.identityRevision !== snapshot.identityRevision) return;
+      // 첫 포커스에서 재사용할 수 있는 시간은 프로필이 도착한 시점부터 센다.
+      if (reset) restoredAt.current = receivedAt;
       verified.current = { id: profile.id, identityRevision: latest.identityRevision };
       const cached = await getCachedUserStats(profile.id, latest.identityRevision);
-      if (current()) {
-        if (reset) restoredAt.current = receivedAt;
+      if (current())
         setState(previous => ({
           ...previous,
           status: "authenticated",
@@ -67,7 +68,6 @@ export function CurrentUserProvider({ children }) {
           error: null,
           previewPointsDelta: cached?.previewPointsDelta ?? previous.previewPointsDelta,
         }));
-      }
       return profile;
     } catch (error) {
       if (current()) setState(previous => ({ ...previous, error }));
