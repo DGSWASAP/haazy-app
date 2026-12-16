@@ -102,51 +102,37 @@ test.each([{ status: 401 }, { status: 403 }, { code: "SESSION_CHANGED" }])(
   }
 );
 
-test("photo acknowledgement and deletion are merged once and an older live event cannot restore the image", async () => {
-  const photo = {
-    id: "42",
-    chatRoomId: "15",
-    kind: "PHOTO",
-    senderId: "8",
-    revision: 1,
-    photo: { deletedAt: null },
-    text: "사진",
-  };
-  const send = jest.fn(async () => photo),
-    remove = jest.fn(async () => ({
-      ...photo,
-      revision: 2,
-      photo: { deletedAt: "2026-12-02T00:00:00Z" },
-      text: "삭제된 사진",
-    }));
-  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
-    getChatRoom: async () => room(15),
-    syncChatMessages: async () => ({ messages: [], nextCursor: "0", hasMore: false }),
-    sendChatPhoto: send,
-    deleteChatPhoto: remove,
-  });
+test("denied room access drops a queued socket refresh and waits for a new request", async () => {
+  const waiting = pending();
+  const fetchConversations = jest
+    .fn(async () => [room(16)])
+    .mockResolvedValueOnce([room(15)])
+    .mockImplementationOnce(async () => {
+      await waiting.promise;
+      throw Object.assign(new Error("권한 없음"), { status: 403 });
+    });
+  const h = await mount("src/screens/chat/ConversationListScreen.js", { fetchConversations });
+  const rows = () => h.tree.root.findByType("FlatList").props.data;
   try {
-    const screen = () => h.tree.root.findByProps({ photoOwnerId: "8" });
+    let request;
+    await act(async () => {
+      request = h.sockets[0].onUpdate("15");
+      await h.sockets[0].onUpdate("15");
+    });
+    expect(fetchConversations).toHaveBeenCalledTimes(2);
+    expect(rows()[0].id).toBe("15");
+    await act(async () => {
+      waiting.resolve();
+      await request;
+    });
+    expect(rows()).toEqual([]);
+    expect(fetchConversations).toHaveBeenCalledTimes(2);
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
     await act(async () =>
-      expect(
-        screen().props.onSendMessage({
-          attachment: { uri: "file:///photo.jpg" },
-          text: "",
-          requestId: "request",
-        })
-      ).resolves.toBe(true)
+      h.tree.root.findByProps({ accessibilityLabel: "채팅방 다시 불러오기" }).props.onPress()
     );
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ accessToken: "token" }));
-    expect(h.tree.root.findByType("FlatList").props.data[0].from).toBe("user");
-    await expect(
-      screen().props.onSendMessage({ attachment: {}, text: "내용", requestId: "request" })
-    ).rejects.toThrow(/별도/);
-    await act(async () => screen().props.onDeletePhoto("42"));
-    expect(remove).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal), "token");
-    await act(async () => h.sockets[0].onUpdate("15", photo));
-    const latest = h.tree.root.findByType("FlatList").props.data[0];
-    expect(latest.revision).toBe(2);
-    expect(latest.photo.deletedAt).toBeTruthy();
+    expect(rows().map(row => row.id)).toEqual(["16"]);
+    expect(h.sockets[1].setRooms).toHaveBeenCalledWith(["16"]);
   } finally {
     await h.dispose();
   }
@@ -206,6 +192,56 @@ test("group read receipts follow the last active recipient and disappear without
     members = [self];
     await h.tick();
     expect(isRead()).toBe(false);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("photo acknowledgement and deletion are merged once and an older live event cannot restore the image", async () => {
+  const photo = {
+    id: "42",
+    chatRoomId: "15",
+    kind: "PHOTO",
+    senderId: "8",
+    revision: 1,
+    photo: { deletedAt: null },
+    text: "사진",
+  };
+  const send = jest.fn(async () => photo),
+    remove = jest.fn(async () => ({
+      ...photo,
+      revision: 2,
+      photo: { deletedAt: "2026-12-02T00:00:00Z" },
+      text: "삭제된 사진",
+    }));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages: async () => ({ messages: [], nextCursor: "0", hasMore: false }),
+    sendChatPhoto: send,
+    deleteChatPhoto: remove,
+  });
+  try {
+    const screen = () => h.tree.root.findByProps({ photoOwnerId: "8" });
+    await act(async () =>
+      expect(
+        screen().props.onSendMessage({
+          attachment: { uri: "file:///photo.jpg" },
+          text: "",
+          requestId: "request",
+        })
+      ).resolves.toBe(true)
+    );
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ accessToken: "token" }));
+    expect(h.tree.root.findByType("FlatList").props.data[0].from).toBe("user");
+    await expect(
+      screen().props.onSendMessage({ attachment: {}, text: "내용", requestId: "request" })
+    ).rejects.toThrow(/별도/);
+    await act(async () => screen().props.onDeletePhoto("42"));
+    expect(remove).toHaveBeenCalledWith("15", "42", expect.any(AbortSignal), "token");
+    await act(async () => h.sockets[0].onUpdate("15", photo));
+    const latest = h.tree.root.findByType("FlatList").props.data[0];
+    expect(latest.revision).toBe(2);
+    expect(latest.photo.deletedAt).toBeTruthy();
   } finally {
     await h.dispose();
   }
