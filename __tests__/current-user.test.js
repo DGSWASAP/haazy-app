@@ -204,6 +204,31 @@ test("invalid_profile_cannot_open_cache_and_error_can_be_retried", async () => {
   }
 });
 
+test("a refresh keeps the verified member and stats until the login changes", async () => {
+  let next = { ...profile(1), pointBalance: 80 };
+  const h = await mount({ getProfile: async () => next });
+  try {
+    next = { ...profile(2), pointBalance: 120 };
+    await act(async () => h.value.refreshProfile());
+    expect(h.value.profile.id).toBe(1);
+    expect(h.value.stats.points).toBe(80);
+    expect(h.value.error).toBeTruthy();
+    expect(h.readCache).not.toHaveBeenCalledWith(2, 1);
+
+    next = { ...profile(1), pointBalance: 0 };
+    await act(async () => h.value.refreshProfile());
+    expect(h.value.stats.points).toBe(0);
+    expect(h.value.error).toBeNull();
+
+    next = { ...profile(2), pointBalance: 120 };
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    expect(h.value.profile.id).toBe(2);
+    expect(h.value.stats.points).toBe(120);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("late_account_a_profile_cannot_replace_account_b_and_logout_clears_visible_identity", async () => {
   const first = pending();
   const h = await mount({

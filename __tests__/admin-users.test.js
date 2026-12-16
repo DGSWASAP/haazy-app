@@ -162,6 +162,7 @@ test.each(["BRONZE", "ADMIN"])("mypage shows admin entry only for ADMIN (%s)", a
       View: "View",
       Image: "Image",
       ScrollView: "ScrollView",
+      RefreshControl: "RefreshControl",
       Pressable: "Pressable",
       StyleSheet: { create: x => x },
     },
