@@ -52,6 +52,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     getErrandRole,
   };
   const mocks = {
+    "../../providers/CurrentUserProvider": { useIdentityRevision: () => 1 },
     "@components/chat/OpenChatButton": { default: "OpenChatButton", __esModule: true },
     "../services/session": {
       subscribeSession: () => () => {},

@@ -16,6 +16,7 @@ import {
   uploadLostPhoto,
 } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
+import { takeBoardDetail } from "../../services/boardNavigation";
 import { useLostTheme } from "./styles";
 import LostItemPhotos from "./LostItemPhotos";
 
@@ -35,28 +36,35 @@ export default function LostItemDetailScreen() {
     generation = useRef(0),
     token = useRef(null),
     mutation = useRef(false);
-  const load = useCallback(async () => {
-    pending.current?.abort();
-    const controller = new AbortController();
-    pending.current = controller;
-    setItem(null);
-    setLoading(true);
-    setError("");
-    try {
-      if (typeof id !== "string" || !/^[1-9]\d*$/.test(id))
-        throw new Error("게시글 정보를 확인해주세요.");
-      const accessToken = await getAccessToken();
-      const data = await getLostItem(id, accessToken, controller.signal);
-      if (!controller.signal.aborted) {
-        token.current = accessToken;
-        setItem(data);
+  const load = useCallback(
+    async opening => {
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
+      setItem(null);
+      setLoading(true);
+      setError("");
+      try {
+        if (typeof id !== "string" || !/^[1-9]\d*$/.test(id))
+          throw new Error("게시글 정보를 확인해주세요.");
+        const prepared =
+          opening === true
+            ? await takeBoardDetail(ROUTES.LOST_FOUND_DETAIL, id, controller.signal)
+            : null;
+        const accessToken = prepared?.accessToken ?? (await getAccessToken());
+        const data = prepared?.value ?? (await getLostItem(id, accessToken, controller.signal));
+        if (!controller.signal.aborted) {
+          token.current = accessToken;
+          setItem(data);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setError(error.message || "게시글을 불러오지 못했습니다.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-    } catch (error) {
-      if (!controller.signal.aborted) setError(error.message || "게시글을 불러오지 못했습니다.");
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, [id]);
+    },
+    [id]
+  );
   useFocusEffect(
     useCallback(() => {
       generation.current += 1;
@@ -65,7 +73,7 @@ export default function LostItemDetailScreen() {
       setChanging(false);
       setConfirmComplete(false);
       setMenuOpen(false);
-      load();
+      load(true);
       return () => {
         generation.current += 1;
         pending.current?.abort();

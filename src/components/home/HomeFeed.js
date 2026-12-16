@@ -9,7 +9,9 @@ import useHomePreviews from "../../hooks/useHomePreviews";
 import { POST_VISIBILITY, usePostWindow } from "../../hooks/usePostWindow";
 import { ROUTES } from "../../routes/routes";
 import { IMAGES } from "../../constants/images";
+import { useIdentityRevision } from "../../providers/CurrentUserProvider";
 import { getErrandPhotos } from "../../services/api/errand/errandApi";
+import { openBoardDetail } from "../../services/boardNavigation";
 import { ErrandPhoto } from "../errand/ErrandPhoto";
 import LostPhoto from "../lostFound/LostPhoto";
 import PostCard from "../community/PostCard";
@@ -51,6 +53,7 @@ export default function HomeFeed({
   onLogin,
 }) {
   const router = useRouter();
+  const identityRevision = useIdentityRevision();
   const list = useRef(null);
   const communityTop = useRef(null);
   const viewportHeight = useRef(0);
@@ -83,7 +86,7 @@ export default function HomeFeed({
   const filteredPosts = keyword
     ? posts.filter(post => matches(post.title, post.body, post.name))
     : posts;
-  const openErrand = id => router.push({ pathname: ROUTES.ERRAND_DETAIL, params: { id } });
+  const openErrand = id => openBoardDetail(router, "errand", id, identityRevision);
   const refresh = () => Promise.all([onRefresh(), previews.refresh()]);
 
   function approachCommunity(offset) {
@@ -178,9 +181,7 @@ export default function HomeFeed({
                   />
                 )
               }
-              onPress={() =>
-                router.push({ pathname: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id } })
-              }
+              onPress={() => openBoardDetail(router, "lost", item.id, identityRevision)}
             />
           );
         })}
