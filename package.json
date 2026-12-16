@@ -21,7 +21,6 @@
     "@babel/core": "^7.26.0",
     "@callstack/liquid-glass": "^0.8.2",
     "@expo-google-fonts/archivo-black": "^0.4.1",
-    "@expo-google-fonts/oxygen": "^0.4.1",
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/datetimepicker": "9.2.1",
