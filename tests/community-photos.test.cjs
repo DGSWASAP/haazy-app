@@ -32,7 +32,12 @@ function harness(handler, { mobile = false, ...globals } = {}) {
           }
         : {
             "../session": {
-              getSession: async () => ({ accessToken: "session", identityRevision: 1 }),
+              subscribeSession: () => () => {},
+              getSession: async () => ({
+                accessToken: "session",
+                revision: 1,
+                identityRevision: 1,
+              }),
             },
           }),
     },
