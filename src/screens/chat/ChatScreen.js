@@ -1,4 +1,6 @@
 import { SEMANTIC } from "../../constants/theme/color";
+import ProfileAvatar from "../../components/mypage/ProfileAvatar";
+import { chatLabels, chatSenders } from "../../services/chatLabels";
 import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../components/BackIcon";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../../components/LiquidGlassBackdrop";
@@ -140,7 +142,7 @@ function GlassBlur({ style, pointerEvents, ...props }) {
 
 function FadingTopBlur({ blurTarget, style }) {
   // MaskedView + BlurView: 블러 위에 그라데이션 마스크 적용 (최상급)
-  if (NativeBlurView && NativeLinearGradient && NativeMaskedView) {
+  if (Platform.OS !== "web" && NativeBlurView && NativeLinearGradient && NativeMaskedView) {
     return (
       <NativeMaskedView
         pointerEvents="none"
@@ -364,6 +366,7 @@ export default function ChatScreen({
   sendUnavailableReason = "메시지 전송은 준비 중입니다.",
   partnerAvatar = null,
   partnerId = null,
+  members,
   initialMessages: messages = EMPTY_MESSAGES,
   onViewableItemsChanged,
   onSendMessage,
@@ -421,6 +424,7 @@ export default function ChatScreen({
       latestReadMessage: newestFirst.find(message => message.from === "user" && message.isRead),
     };
   }, [messages]);
+  const senderFor = useMemo(() => chatSenders(members), [members]);
 
   const reportVisibleMessages = useCallback(() => {
     const { offset, covered, items } = visibility.current;
@@ -488,8 +492,8 @@ export default function ChatScreen({
     });
   }
 
-  function renderAvatar(size) {
-    if (partnerAvatar) {
+  function renderAvatar(size, sender) {
+    if (!sender && partnerAvatar) {
       return (
         <Image
           source={{ uri: partnerAvatar }}
@@ -497,10 +501,16 @@ export default function ChatScreen({
         />
       );
     }
+    const avatarId = sender
+      ? sender.avatarId
+      : members?.find(member => member.id === partnerId)?.avatarId;
+    if (avatarId && avatarId !== "default")
+      return <ProfileAvatar size={size} avatarId={avatarId} />;
+    const name = sender ? (sender.id ? sender.label : "?") : conversationName;
     return (
       <View style={[styles.avatarFallback, { width: size, height: size, borderRadius: size / 2 }]}>
         <Text style={[styles.avatarInitial, { fontSize: size * 0.42 }]}>
-          {conversationName?.[0]?.toUpperCase() || "U"}
+          {name ? String.fromCodePoint(name.codePointAt(0)).toUpperCase() : "?"}
         </Text>
       </View>
     );
@@ -517,15 +527,22 @@ export default function ChatScreen({
     // inverted list에서는 앞 항목이 시간상 더 최신(화면상 아래) 메시지입니다.
     const newerMessage = newestFirst[index - 1];
     const olderMessage = newestFirst[index + 1];
+    const labels = chatLabels(item.createdAt);
+    const olderDate = chatLabels(olderMessage?.createdAt)?.date;
+    const startsDay = labels && labels.date !== olderDate;
+    const sender = !isMine && senderFor(item);
     const sameSender = message => {
       if (isMine) return message?.from === "user";
-      if (item.senderId) return message?.senderId === item.senderId;
-      return Boolean(item.senderUsername) && message?.senderUsername === item.senderUsername;
+      return (
+        Boolean(item.senderId) &&
+        message?.senderId === item.senderId &&
+        message.senderAvailable === item.senderAvailable
+      );
     };
-    const connectsToNewer = sameSender(newerMessage);
-    const connectsToOlder = sameSender(olderMessage);
+    const connectsToNewer =
+      sameSender(newerMessage) && labels?.date === chatLabels(newerMessage.createdAt)?.date;
+    const connectsToOlder = sameSender(olderMessage) && labels?.date === olderDate;
     const showAvatar = !isMine && !connectsToNewer;
-    const profileAvailable = Boolean(item.senderId) && item.senderAvailable !== false;
     const imageUrl = item.imageUrl || item.attachment?.uri;
     const hasPhoto = !item.photo?.deletedAt && (item.kind === "PHOTO" || Boolean(imageUrl));
     const sharedPost = !hasPhoto && item.kind !== "PHOTO" ? readSharedPost(item.text) : null;
@@ -546,91 +563,108 @@ export default function ChatScreen({
           borderBottomLeftRadius: connectsToNewer ? 6 : 22,
         };
 
+    // Keep the date and bubble in normal order inside the inverted list cell.
     return (
-      <View
-        style={[
-          styles.messageRow,
-          isMine ? styles.mineRow : styles.otherRow,
-          (connectsToNewer || connectsToOlder) && styles.groupedMessageRow,
-        ]}
-      >
-        {!isMine && (
-          <View style={styles.avatarSlot}>
-            {showAvatar ? (
+      <View>
+        {startsDay && (
+          <Text accessibilityRole="header" style={styles.dateDivider}>
+            {labels.date}
+          </Text>
+        )}
+        <View
+          style={[
+            styles.messageRow,
+            isMine ? styles.mineRow : styles.otherRow,
+            (connectsToNewer || connectsToOlder) && styles.groupedMessageRow,
+          ]}
+        >
+          {!isMine && (
+            <View style={[styles.avatarSlot, labels && styles.timedAvatar]}>
+              {showAvatar ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${sender.label} 프로필 사진`}
+                  disabled={!sender.id}
+                  onPress={() => openProfile(sender.id)}
+                  hitSlop={7}
+                >
+                  {renderAvatar(30, sender)}
+                </Pressable>
+              ) : null}
+            </View>
+          )}
+          <View style={styles.messageBody}>
+            {!isMine && !connectsToOlder ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`${item.senderNickname || "상대방"} 프로필 사진`}
-                disabled={!profileAvailable}
-                onPress={() => openProfile(item.senderId)}
+                accessibilityLabel={`${sender.label} 프로필`}
+                disabled={!sender.id}
+                onPress={() => openProfile(sender.id)}
                 hitSlop={7}
               >
-                {renderAvatar(30)}
+                <Text numberOfLines={1} style={styles.senderName}>
+                  {sender.label}
+                </Text>
               </Pressable>
             ) : null}
-          </View>
-        )}
-        <View style={styles.messageBody}>
-          {!isMine && !connectsToOlder ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${item.senderNickname || "상대방"} 프로필`}
-              disabled={!profileAvailable}
-              onPress={() => openProfile(item.senderId)}
-              hitSlop={7}
+            <MessageBubble
+              id={item.id}
+              label={
+                sharedPost
+                  ? undefined
+                  : `${isMine ? "나" : sender.label === "발신자 정보 없음" ? "상대방" : sender.label}: ${description}`
+              }
+              onOpen={hasActions ? bubble => showMessageMenu(item.id, bubble) : undefined}
+              onPress={
+                sharedPost
+                  ? () => router.push(sharedPost.href)
+                  : hasPhoto
+                    ? () => setPhotoId(item.id)
+                    : undefined
+              }
+              accessibilityHint={
+                sharedPost ? "게시글 보기" : hasPhoto ? "사진 전체 보기" : undefined
+              }
+              reduceMotion={reduceMotion}
+              style={
+                sharedPost
+                  ? undefined
+                  : [
+                      styles.bubble,
+                      isMine ? styles.mineBubble : styles.otherBubble,
+                      connectedCornerStyle,
+                    ]
+              }
             >
-              <Text style={styles.readReceipt}>{item.senderNickname || "발신자 정보 없음"}</Text>
-            </Pressable>
-          ) : null}
-          <MessageBubble
-            id={item.id}
-            label={
-              sharedPost
-                ? undefined
-                : `${isMine ? "나" : item.senderNickname || "상대방"}: ${description}`
-            }
-            onOpen={hasActions ? bubble => showMessageMenu(item.id, bubble) : undefined}
-            onPress={
-              sharedPost
-                ? () => router.push(sharedPost.href)
-                : hasPhoto
-                  ? () => setPhotoId(item.id)
-                  : undefined
-            }
-            accessibilityHint={sharedPost ? "게시글 보기" : hasPhoto ? "사진 전체 보기" : undefined}
-            reduceMotion={reduceMotion}
-            style={
-              sharedPost
-                ? undefined
-                : [
-                    styles.bubble,
-                    isMine ? styles.mineBubble : styles.otherBubble,
-                    connectedCornerStyle,
-                  ]
-            }
-          >
-            {hasPhoto ? (
-              <ChatPhoto
-                key={item.id}
-                message={item}
-                imageUrl={item.kind === "PHOTO" ? undefined : imageUrl}
-                style={styles.messageImage}
-                preview={photoId === item.id}
-                reduceMotion={reduceMotion}
-                onClose={closePhoto}
-              />
-            ) : null}
-            {sharedPost ? (
-              <SharedPostCard shared={sharedPost} />
-            ) : (
-              !!item.text &&
-              (item.kind !== "PHOTO" || !!item.photo?.deletedAt) && (
-                <Text style={[styles.messageText, { color: isMine ? "#FFFFFF" : "#000000" }]}>
-                  {item.text}
-                </Text>
-              )
+              {hasPhoto ? (
+                <ChatPhoto
+                  key={item.id}
+                  message={item}
+                  imageUrl={item.kind === "PHOTO" ? undefined : imageUrl}
+                  style={styles.messageImage}
+                  preview={photoId === item.id}
+                  reduceMotion={reduceMotion}
+                  onClose={closePhoto}
+                />
+              ) : null}
+              {sharedPost ? (
+                <SharedPostCard shared={sharedPost} />
+              ) : (
+                !!item.text &&
+                (item.kind !== "PHOTO" || !!item.photo?.deletedAt) && (
+                  <Text style={[styles.messageText, { color: isMine ? "#FFFFFF" : "#000000" }]}>
+                    {item.text}
+                  </Text>
+                )
+              )}
+            </MessageBubble>
+            {(labels || showReadReceipt) && (
+              <View style={[styles.messageMeta, isMine && styles.mineRow]}>
+                {showReadReceipt && <Text style={styles.messageTime}>읽음</Text>}
+                {labels && <Text style={styles.messageTime}>{labels.time}</Text>}
+              </View>
             )}
-          </MessageBubble>
-          {showReadReceipt && <Text style={styles.readReceipt}>읽음</Text>}
+          </View>
         </View>
       </View>
     );
@@ -677,6 +711,11 @@ export default function ChatScreen({
             keyExtractor={item => item.id.toString()}
             renderItem={renderMessage}
             inverted
+            maintainVisibleContentPosition={
+              Platform.OS === "web"
+                ? undefined
+                : { minIndexForVisible: 0, autoscrollToTopThreshold: 36 }
+            }
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[styles.messageList, { paddingTop: composerHeight }]}
@@ -815,7 +854,14 @@ const styles = StyleSheet.create({
   },
   root: { flex: 1, backgroundColor: SEMANTIC.background },
   safeArea: { flex: 1 },
-  topBlur: { position: "absolute", top: 0, left: 0, right: 0, height: 196, zIndex: 10 },
+  topBlur: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: CHAT_HEADER_HEIGHT + 16,
+    zIndex: 10,
+  },
   header: {
     position: "absolute",
     top: 0,
@@ -869,6 +915,7 @@ const styles = StyleSheet.create({
   mineRow: { justifyContent: "flex-end" },
   otherRow: { justifyContent: "flex-start" },
   avatarSlot: { width: 35, minHeight: 30, alignItems: "flex-start", justifyContent: "flex-end" },
+  timedAvatar: { marginBottom: 16 },
   messageBody: { maxWidth: "74%" },
   bubble: {
     minHeight: 42,
@@ -880,13 +927,26 @@ const styles = StyleSheet.create({
   mineBubble: { backgroundColor: BLUE, borderRadius: 22 },
   otherBubble: { backgroundColor: OTHER_BUBBLE, borderRadius: 22 },
   messageText: { fontSize: 17, lineHeight: 22, letterSpacing: -0.43 },
-  readReceipt: {
-    alignSelf: "flex-end",
-    marginTop: 3,
-    marginRight: 2,
-    color: "#8A8A8A",
-    fontSize: 11,
+  dateDivider: {
+    alignSelf: "center",
+    marginVertical: 12,
+    paddingVertical: 5,
+    paddingHorizontal: 12,
+    borderRadius: 15,
+    overflow: "hidden",
+    color: "#505963",
+    backgroundColor: "#F1F3F5",
+    fontSize: 12,
   },
+  senderName: { color: "#46515C", fontWeight: "600", fontSize: 13, marginLeft: 5, marginBottom: 4 },
+  messageMeta: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 5,
+    marginTop: 3,
+    marginHorizontal: 4,
+  },
+  messageTime: { color: "#636B75", fontSize: 11 },
   messageImage: { width: 190, height: 190, marginBottom: 7 },
   composerWrap: {
     position: "absolute",

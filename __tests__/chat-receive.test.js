@@ -308,6 +308,103 @@ async function showMessages(harness, ...ids) {
   });
 }
 
+test("the chat uses Seoul dates, per-message times and the actual member in a group", async () => {
+  const sender = { senderId: "9", senderAvailable: true };
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => ({
+      ...room(15),
+      kind: "GROUP",
+      members: [
+        { id: "8", nickname: "나", available: true },
+        { id: "9", nickname: "별", avatarId: "heart", available: true },
+        { id: "10", nickname: "별", avatarId: "star", available: true },
+        { id: "11", nickname: "이전 이름", avatarId: "clover", available: false },
+      ],
+    }),
+    syncChatMessages: async () => ({
+      messages: [
+        { id: "1", ...sender, text: "어제", createdAt: "2026-12-16T14:59:59.999999Z" },
+        { id: "2", ...sender, kind: "PHOTO", text: "사진", createdAt: "2026-12-17T00:00:00" },
+        { id: "3", ...sender, text: "자정 후", createdAt: "2026-12-16T07:01:00-08:00" },
+        { id: "4", senderId: "8", text: "정오", createdAt: "2026-12-17T12:15:00+09:00" },
+        {
+          id: "5",
+          senderId: "11",
+          senderNickname: "이전 이름",
+          senderAvatarId: "clover",
+          text: "안녕",
+          createdAt: "2026-12-17T13:41:00",
+        },
+        { id: "6", text: "기록", senderUsername: "private@example.invalid" },
+      ],
+      nextCursor: "6",
+      hasMore: false,
+    }),
+  });
+  try {
+    const texts = () => h.tree.root.findAllByType("Text").map(node => node.props.children);
+    const count = text => texts().filter(value => value === text).length;
+    expect(count("2026년 12월 16일 수요일")).toBe(1);
+    expect(count("2026년 12월 17일 목요일")).toBe(1);
+    for (const label of ["오후 11:59", "오전 12:00", "오전 12:01", "오후 12:15", "오후 01:41"])
+      expect(count(label)).toBe(1);
+    expect(count("별 · 회원 번호 9")).toBe(2);
+    expect(count("♥")).toBe(2);
+    expect(count("탈퇴한 사용자")).toBe(1);
+    const labels = h.tree.root
+      .findAllByType("Pressable")
+      .map(node => node.props.accessibilityLabel);
+    expect([...texts(), ...labels].join(" ")).not.toMatch(/이전 이름|private@|opaque-|♣/);
+    const avatars = h.tree.root.findAllByProps({
+      accessibilityLabel: "별 · 회원 번호 9 프로필 사진",
+    });
+    await act(async () => avatars[0].props.onPress());
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/features/public-profile",
+      params: { userId: "9" },
+    });
+    const list = () => h.tree.root.findByType("FlatList");
+    const input = () => h.tree.root.findByType("TextInput");
+    await act(async () => input().props.onChangeText("작성 중"));
+    await act(async () =>
+      h.sockets[0].onUpdate("15", {
+        id: "7",
+        senderId: "10",
+        senderAvatarId: "clover",
+        text: "내일",
+        createdAt: "2026-12-17T15:00:00Z",
+      })
+    );
+    expect(count("2026년 12월 18일 금요일")).toBe(1);
+    expect(count("♣")).toBe(1);
+    expect(input().props.value).toBe("작성 중");
+    expect(list().props.data.map(list().props.keyExtractor)).toEqual([
+      "7",
+      "6",
+      "5",
+      "4",
+      "3",
+      "2",
+      "1",
+    ]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("chat dates ignore invalid and absent times and respect the Seoul year boundary", () => {
+  const { chatLabels } = createLoader()("src/services/chatLabels.js");
+  for (const invalid of [null, "", "invalid", "2026-02-29T00:00:00", "2026-04-30T24:01:00"])
+    expect(chatLabels(invalid)).toBeNull();
+  const local = chatLabels("2027-01-01 00:00");
+  expect(local).toEqual({
+    date: "2027년 1월 1일 금요일",
+    shortDate: "1월 1일",
+    time: "오전 12:00",
+  });
+  expect(chatLabels("2026-12-31T15:00:00.000000001Z")).toEqual(local);
+});
+
 test.each(["DIRECT", "ERRAND", "LOST_ITEM"])(
   "%s chat header and received message identity navigate to the matching public profile",
   async kind => {

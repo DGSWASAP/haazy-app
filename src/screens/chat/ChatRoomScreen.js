@@ -315,6 +315,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
     <ChatScreen
       conversationId={conversationId}
       conversationName={room?.name || "채팅방"}
+      members={room?.members}
       partnerId={
         room?.kind !== "GROUP" && otherMembers.length === 1 && otherMembers[0].available === true
           ? otherMembers[0].id
