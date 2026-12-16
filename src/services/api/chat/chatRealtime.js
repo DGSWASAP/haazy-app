@@ -4,13 +4,50 @@ import { apiUrl, getValidAccessToken } from "../api";
 import { subscribeSession } from "../../session";
 import { parseChatJson, toMessage } from "./chatApi";
 
-export function watchChatRooms({ onUpdate, onReady, onUnavailable, accessToken }) {
+const READ_RECEIPT_INTERVAL_MS = 150;
+const READ_RECEIPT_QUIET_MS = 75;
+
+export function watchChatRooms({
+  onUpdate,
+  onReady,
+  onUnavailable,
+  accessToken,
+  batchReadReceipts = false,
+}) {
   const subscriptions = new Map();
   let roomIds = [];
   let subscriptionTimer;
   let authenticationTimer;
   let needsCatchUp = false;
   let closed = false;
+  let readWindow;
+  let quietTimer;
+
+  function clearReceipts() {
+    if (readWindow === undefined) return;
+    clearTimeout(readWindow);
+    clearTimeout(quietTimer);
+    readWindow = undefined;
+    quietTimer = undefined;
+  }
+
+  // A room sync checks every member on the server. Check the first receipt at once,
+  // then refresh when the burst ends or the window closes, whichever happens first.
+  function notifyRead(id) {
+    if (!batchReadReceipts || roomIds.length !== 1) return onUpdate(id);
+    function flush() {
+      const pending = quietTimer !== undefined;
+      clearReceipts();
+      if (pending && !closed && client.connected && roomIds.includes(id)) notifyRead(id);
+    }
+    if (readWindow !== undefined) {
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(flush, READ_RECEIPT_QUIET_MS);
+      return;
+    }
+    readWindow = setTimeout(flush, READ_RECEIPT_INTERVAL_MS);
+    onUpdate(id);
+  }
 
   const client = new Client({
     brokerURL: apiUrl("/ws").replace(/^http(s?):/, "ws$1:"),
@@ -39,9 +76,11 @@ export function watchChatRooms({ onUpdate, onReady, onUnavailable, accessToken }
       subscribeRooms();
     },
     onStompError() {
+      clearReceipts();
       if (!closed) onUnavailable();
     },
     onWebSocketClose() {
+      clearReceipts();
       clearTimeout(subscriptionTimer);
       subscriptionTimer = undefined;
       subscriptions.clear();
@@ -61,6 +100,7 @@ export function watchChatRooms({ onUpdate, onReady, onUnavailable, accessToken }
     if (!id) {
       if (needsCatchUp) {
         needsCatchUp = false;
+        clearReceipts();
         onReady();
       }
       return;
@@ -76,6 +116,8 @@ export function watchChatRooms({ onUpdate, onReady, onUnavailable, accessToken }
         } catch {
           return;
         }
+        // A real message (including a photo revision) always syncs immediately.
+        clearReceipts();
         onUpdate(id, message);
       }),
       client.subscribe(`${topic}.reads`, frame => {
@@ -86,7 +128,7 @@ export function watchChatRooms({ onUpdate, onReady, onUnavailable, accessToken }
         } catch {
           return;
         }
-        if (String(receipt?.chatRoomId) === id) onUpdate(id);
+        if (String(receipt?.chatRoomId) === id) notifyRead(id);
       }),
     ]);
     needsCatchUp = true;
@@ -100,6 +142,7 @@ export function watchChatRooms({ onUpdate, onReady, onUnavailable, accessToken }
   function close() {
     if (closed) return;
     closed = true;
+    clearReceipts();
     clearTimeout(authenticationTimer);
     clearTimeout(subscriptionTimer);
     unsubscribeSession();
@@ -112,6 +155,7 @@ export function watchChatRooms({ onUpdate, onReady, onUnavailable, accessToken }
   client.activate();
   return {
     setRooms(ids) {
+      if (ids.length !== 1 || ids[0] !== roomIds[0]) clearReceipts();
       roomIds = ids;
       subscribeRooms();
     },

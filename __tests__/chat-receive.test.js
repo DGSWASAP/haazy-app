@@ -1177,6 +1177,7 @@ test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_
       ["42", "other"],
     ]);
     members = [{ id: 9, lastReadMessageId: 43 }];
+    expect(h.sockets[0].batchReadReceipts).toBe(true);
     expect(h.sockets[0].setRooms).toHaveBeenLastCalledWith(["15"]);
     expect(h.intervals.size).toBe(1);
     await act(async () => h.sockets[0].onReady());
