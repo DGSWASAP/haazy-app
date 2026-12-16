@@ -3,7 +3,11 @@ import { integerJson } from "../integerJson";
 import { positiveId } from "../id";
 import { BASE_URL } from "../../../constants/api";
 import { request } from "../api";
-import { cancelChatNavigation, prepareRead, takeRead } from "./navigationRead";
+import {
+  cancelNavigationRead as cancelChatNavigation,
+  prepareRead,
+  takeRead,
+} from "../navigationRead";
 import { stripServerWhitespace } from "../wireText";
 import { isPageRequest, matchesPage } from "../pagination";
 

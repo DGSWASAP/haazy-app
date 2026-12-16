@@ -1,11 +1,11 @@
 import { AppState } from "react-native";
-import { getSession, subscribeSession } from "../../session";
+import { getSession, subscribeSession } from "../session";
 
-// Only the next foreground screen can claim a tap's GET. Never keep a history of rooms.
+// Only the next foreground screen can claim a tap's GET. Never keep a history of routes.
 const HANDOFF_MS = 1500;
 let pending;
 
-export function cancelChatNavigation() {
+export function cancelNavigationRead() {
   pending?.cancel();
 }
 
@@ -14,7 +14,7 @@ function changedSession() {
 }
 
 export function prepareRead(path, expectedIdentity, send) {
-  cancelChatNavigation();
+  cancelNavigationRead();
   if (AppState?.currentState !== "active") return;
 
   const controller = new AbortController();
@@ -62,8 +62,14 @@ export function prepareRead(path, expectedIdentity, send) {
 }
 
 export function takeRead(path, accessToken, signal) {
+  if (!accessToken) return;
+  return takeSessionRead(path, signal, accessToken)?.then(result => result.value);
+}
+
+// A screen without a token can use the session verified at delivery, including after refresh.
+export function takeSessionRead(path, signal, expectedToken) {
   const entry = pending;
-  if (!entry || entry.path !== path || !accessToken || !signal) return;
+  if (!entry || entry.path !== path || !signal) return;
   if (signal.aborted || Date.now() >= entry.expiresAt || AppState.currentState !== "active") {
     entry.cancel();
     return;
@@ -73,13 +79,17 @@ export function takeRead(path, accessToken, signal) {
   signal.addEventListener("abort", entry.cancel, { once: true });
   return entry.promise
     .then(async result => {
-      const session = await getSession(accessToken);
+      const session = await getSession(expectedToken);
       if (signal.aborted)
         throw Object.assign(new Error("조회가 취소되었습니다."), { name: "AbortError" });
-      if (entry.controller.signal.aborted || session?.identityRevision !== entry.identityRevision)
+      if (
+        entry.controller.signal.aborted ||
+        !session ||
+        session.identityRevision !== entry.identityRevision
+      )
         throw changedSession();
       if ("error" in result) throw result.error;
-      return result.value;
+      return { value: result.value, accessToken: session.accessToken };
     })
     .finally(() => {
       signal.removeEventListener("abort", entry.cancel);
