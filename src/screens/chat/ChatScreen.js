@@ -414,10 +414,13 @@ export default function ChatScreen({
     });
     return () => back.remove();
   }, [closeMenu, menu]);
-  const { newestFirst, latestReadMessage } = useMemo(() => {
+  const { newestFirst, latestReadMessage, hasPhotos } = useMemo(() => {
     const newestFirst = [...messages].reverse();
     return {
       newestFirst,
+      hasPhotos: newestFirst.some(
+        message => message.kind === "PHOTO" || message.imageUrl || message.attachment?.uri
+      ),
       latestReadMessage: newestFirst.find(message => message.from === "user" && message.isRead),
     };
   }, [messages]);
@@ -661,6 +664,8 @@ export default function ChatScreen({
           <FlatList
             ref={flatListRef}
             data={newestFirst}
+            // 사진 셀을 너무 일찍 내리면 위아래로 이동할 때 같은 원본을 다시 요청한다.
+            windowSize={hasPhotos ? undefined : 7}
             CellRendererComponent={onViewableItemsChanged ? MessageCell : undefined}
             onViewableItemsChanged={handleViewableItemsChanged}
             onScroll={({ nativeEvent }) => {
