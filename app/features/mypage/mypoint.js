@@ -1,7 +1,7 @@
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE, SEMANTIC } from "@constants/theme/color";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
+import AccountIcon from "@components/mypage/AccountIcon";
 import { withAdminPointChargeRecord } from "@services/adminPointChargeRecord";
 import { chargeUserPoints, MAX_POINT_CHARGE, searchUsers } from "@services/api/admin/adminApi";
 import { getMyPointSummary, listMyPointTransactions } from "@services/api/mypageApi";
@@ -300,11 +300,7 @@ export default function MyPoint() {
             <View style={styles.balanceCard}>
               <View style={styles.balanceHeader}>
                 <View style={styles.coinIconWrap}>
-                  <MaterialCommunityIcons
-                    name="star-four-points-circle"
-                    size={26}
-                    color={PALETTE.green}
-                  />
+                  <AccountIcon name="star-four-points-circle" size={26} color={PALETTE.green} />
                 </View>
                 <Text style={styles.balanceLabel}>보유 포인트</Text>
               </View>
