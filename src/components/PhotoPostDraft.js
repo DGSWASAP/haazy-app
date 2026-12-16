@@ -23,11 +23,11 @@ import { getSession, subscribeSession, withCurrentSession } from "../services/se
 
 const MAX_PHOTOS = 10;
 
-function releasePhotos(photos) {
+function releasePhotos(photos, retained = []) {
   if (Platform.OS !== "web") return;
-  for (const { uri } of photos) {
-    if (uri?.startsWith("blob:")) URL.revokeObjectURL(uri);
-  }
+  const unused = new Set(photos.map(photo => photo.uri));
+  for (const { uri } of retained) unused.delete(uri);
+  for (const uri of unused) if (uri?.startsWith("blob:")) URL.revokeObjectURL(uri);
 }
 
 export default function PhotoPostDraft({
@@ -42,6 +42,7 @@ export default function PhotoPostDraft({
   disabled = false,
 }) {
   const [photos, setPhotos] = useState([]);
+  const previews = useRef([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [confirming, setConfirming] = useState(false);
   const [draft, setDraft] = useState(null);
@@ -74,7 +75,12 @@ export default function PhotoPostDraft({
   }, []);
   useFocusEffect(useCallback(() => () => cancel(), [cancel]));
   useLayoutEffect(() => cancel, [title, content, postType, disabled, cancel]);
-  useEffect(() => () => releasePhotos(photos), [photos]);
+  // Removing a single attachment must leave the other previews and uploads usable.
+  useLayoutEffect(() => {
+    releasePhotos(previews.current, photos);
+    previews.current = photos;
+  }, [photos]);
+  useEffect(() => () => releasePhotos(previews.current), []);
   useEffect(
     () =>
       subscribeSession((token, event) => {
@@ -115,8 +121,30 @@ export default function PhotoPostDraft({
     } catch (error) {
       if (current === revision.current) setError(draftErrorMessage(error));
     } finally {
-      releasePhotos(picked);
+      releasePhotos(picked, previews.current);
       if (current === revision.current) selecting.current = false;
+    }
+  }
+
+  function removeSelection(all) {
+    if (
+      latest.current.disabled ||
+      busy ||
+      pending.current ||
+      selecting.current ||
+      !image ||
+      photos !== previews.current
+    )
+      return;
+    const next = all ? [] : photos.filter((_, index) => index !== selectedIndex);
+    try {
+      onPhotosChange?.(next);
+      cancel();
+      setPhotos(next);
+      setSelectedIndex(Math.max(0, Math.min(selectedIndex, next.length - 1)));
+      setError("");
+    } catch (error) {
+      setError(draftErrorMessage(error));
     }
   }
 
@@ -187,11 +215,7 @@ export default function PhotoPostDraft({
 
   return (
     <View style={styles.container}>
-      <ScrollView
-        horizontal
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.photos}
-      >
+      <View style={styles.photos}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
@@ -242,21 +266,35 @@ export default function PhotoPostDraft({
             ) : null}
           </Pressable>
         ))}
-      </ScrollView>
-      {attachmentMode && photos.length > 0 && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={inactive}
-          onPress={() => {
-            onPhotosChange?.([]);
-            setPhotos([]);
-            setSelectedIndex(0);
-            setError("");
-            cancel();
-          }}
-        >
-          <Text style={styles.note}>사진 첨부 모두 지우기</Text>
-        </Pressable>
+      </View>
+      {(attachmentMode || onPhotosChange) && photos.length > 0 && (
+        <View>
+          <Text accessibilityLiveRegion="polite" style={styles.note}>
+            {`글에 사진 ${photos.length}장을 첨부해요. 초안을 요청하면 체크한 ${selectedIndex + 1}번 사진만 AI에 보내요.`}
+          </Text>
+          <View style={styles.selectionActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${selectedIndex + 1}번 사진 빼기`}
+              disabled={inactive}
+              onPress={() => removeSelection(false)}
+              style={[styles.selectionAction, inactive && styles.disabled]}
+            >
+              <Text style={styles.selectionText}>{`${selectedIndex + 1}번 사진 빼기`}</Text>
+            </Pressable>
+            {photos.length > 1 && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="사진 첨부 모두 지우기"
+                disabled={inactive}
+                onPress={() => removeSelection(true)}
+                style={[styles.selectionAction, inactive && styles.disabled]}
+              >
+                <Text style={styles.selectionText}>모두 빼기</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
       )}
       <PrimaryButton
         title={busy ? "초안 생성 취소" : "초안 생성"}
@@ -326,7 +364,10 @@ export default function PhotoPostDraft({
 
 const styles = StyleSheet.create({
   container: { gap: 12, marginBottom: 20 },
-  photos: { gap: 8 },
+  photos: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  selectionActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  selectionAction: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
+  selectionText: { color: SEMANTIC.textPrimary, fontWeight: "600" },
   tile: { width: 80, height: 80, borderRadius: 12, overflow: "hidden" },
   photoButton: {
     alignItems: "center",

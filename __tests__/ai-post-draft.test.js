@@ -278,6 +278,107 @@ test("cancelled selection and failed generation preserve existing editor text", 
   }
 });
 
+const pickedPhotos = (...names) => ({
+  canceled: false,
+  assets: names.map(name => ({ uri: "blob:" + name, mimeType: "image/png", fileSize: 100 })),
+});
+
+test.each(["ERRAND", "LOST", "FOUND", "COMMUNITY"])(
+  "%s attachments keep their order and AI uses only the remaining checked photo",
+  async type => {
+    const attachmentMode = type === "COMMUNITY";
+    const onPhotosChange = jest.fn();
+    const h = await mount(type, { attachmentMode, onPhotosChange }, "web");
+    const picked = pickedPhotos("first", "second", "last");
+    try {
+      h.pick.mockResolvedValueOnce(picked);
+      await h.press(attachmentMode ? "첨부 사진 선택" : select);
+      const note = () =>
+        h.tree.root.findByProps({ accessibilityLiveRegion: "polite" }).props.children;
+      expect(note()).toMatch(/사진 3장/);
+      await h.press("AI에 보낼 사진 2");
+      expect(note()).toMatch(/2번 사진만 AI/);
+      await h.press("2번 사진 빼기");
+      expect(onPhotosChange).toHaveBeenLastCalledWith([picked.assets[0], picked.assets[2]]);
+      expect(h.revokeObjectURL.mock.calls).toEqual([["blob:second"]]);
+      expect(h.button("AI에 보낼 사진 2").props.accessibilityState.selected).toBe(true);
+      expect(h.tree.root.findAllByType("Image").map(node => node.props.source.uri)).toEqual([
+        "blob:first",
+        "blob:last",
+      ]);
+      expect(h.generate).not.toHaveBeenCalled();
+      await h.confirm();
+      expect(h.generate.mock.calls[0][0]).toEqual(picked.assets[2]);
+      await act(async () => h.tree.root.findByType("Modal").props.onRequestClose());
+      await h.press("2번 사진 빼기");
+      expect(h.button("AI에 보낼 사진 1").props.accessibilityState.selected).toBe(true);
+      await h.press("1번 사진 빼기");
+      expect(h.button(createDraft).props.disabled).toBe(true);
+      expect(onPhotosChange).toHaveBeenLastCalledWith([]);
+      expect(h.apply).not.toHaveBeenCalled();
+    } finally {
+      await h.dispose();
+    }
+    expect(h.revokeObjectURL.mock.calls).toEqual([["blob:second"], ["blob:last"], ["blob:first"]]);
+  }
+);
+
+test("clearing a selection preserves the editor and discards only unreferenced previews", async () => {
+  const onPhotosChange = jest.fn();
+  const h = await mount("FOUND", { onPhotosChange }, "web");
+  try {
+    h.pick.mockResolvedValueOnce(pickedPhotos("a", "a", "b"));
+    await h.press(select);
+    await h.press("1번 사진 빼기");
+    expect(h.revokeObjectURL).not.toHaveBeenCalled();
+    await h.press("사진 첨부 모두 지우기");
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
+    expect(onPhotosChange).toHaveBeenLastCalledWith([]);
+    expect(h.button("사진 첨부 모두 지우기")).toBeUndefined();
+    expect(h.button(createDraft).props.disabled).toBe(true);
+    expect(h.apply).not.toHaveBeenCalled();
+    expect(h.generate).not.toHaveBeenCalled();
+    h.pick.mockResolvedValueOnce(pickedPhotos("c"));
+    await h.press(select);
+    expect(h.button("AI에 보낼 사진 1").props.accessibilityState.selected).toBe(true);
+  } finally {
+    await h.dispose();
+  }
+  expect(h.revokeObjectURL.mock.calls).toEqual([["blob:a"], ["blob:b"], ["blob:c"]]);
+});
+
+test("a locked or rejected change keeps the current selection until the owner leaves", async () => {
+  const onPhotosChange = jest.fn();
+  const h = await mount("ERRAND", { onPhotosChange }, "web");
+  try {
+    h.pick.mockResolvedValueOnce(pickedPhotos("a", "b"));
+    await h.press(select);
+    const clear = h.button("사진 첨부 모두 지우기").props.onPress;
+    await h.render({ disabled: true });
+    expect(h.button("1번 사진 빼기").props.disabled).toBe(true);
+    expect(h.button("사진 첨부 모두 지우기").props.disabled).toBe(true);
+    await act(async () => clear());
+    expect(onPhotosChange).toHaveBeenCalledTimes(1);
+    await h.render({ disabled: false });
+    onPhotosChange.mockImplementationOnce(() => {
+      throw new Error("사진 변경 실패");
+    });
+    await h.press("1번 사진 빼기");
+    expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+      "사진 변경 실패"
+    );
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(2);
+    expect(h.revokeObjectURL).not.toHaveBeenCalled();
+    await h.session(2);
+    await act(async () => clear());
+    expect(onPhotosChange).toHaveBeenCalledTimes(3);
+    expect(onPhotosChange).toHaveBeenLastCalledWith([]);
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("applying a community draft keeps the selected web photo until the editor closes", async () => {
   const h = await mount("COMMUNITY", {}, "web");
   h.pick.mockResolvedValueOnce({
