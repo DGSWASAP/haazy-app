@@ -234,9 +234,11 @@ async function myErrandItems(path, requestedOnly, { page = 0, size = 20 }, token
 export async function getMyPosts(token, signal) {
   const accessToken = token ?? (await getValidAccessToken());
   const profile = await getMyProfile(accessToken, signal);
+  // Both endpoints exclude hidden posts. Only use the count from this request.
+  let expected = profile.communityPostCount;
+  if (expected === 0) return [];
   const mine = new Map();
   const seen = new Set();
-  // shortcut: 작성자 필터 API가 없어 전체 페이지를 조회한다, 게시글 증가 시 서버의 본인 글 조회로 전환한다.
   for (let page = 0; ; page += 1) {
     const posts = await listPosts(accessToken, signal, { page, size: 100 });
     let added = 0;
@@ -247,6 +249,13 @@ export async function getMyPosts(token, signal) {
     }
     if (posts.length < 100) break;
     if (!added) throw new Error("게시글 페이지가 진행되지 않습니다. 다시 조회해주세요.");
+    if (mine.size === expected) {
+      const current = await getMyProfile(accessToken, signal);
+      if (current.id !== profile.id) throw new Error("로그인 정보를 다시 확인해주세요.");
+      if (current.communityPostCount === expected) break;
+      // The list changed during pagination. Finish the scan without another shortcut.
+      expected = null;
+    }
   }
   return [...mine.values()];
 }

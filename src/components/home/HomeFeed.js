@@ -6,6 +6,7 @@ import { getErrandStatusLabel } from "../../constants/errands";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { SEMANTIC } from "../../constants/theme/color";
 import useHomePreviews from "../../hooks/useHomePreviews";
+import { POST_VISIBILITY, usePostWindow } from "../../hooks/usePostWindow";
 import { ROUTES } from "../../routes/routes";
 import { IMAGES } from "../../constants/images";
 import { getErrandPhotos } from "../../services/api/errand/errandApi";
@@ -59,6 +60,7 @@ export default function HomeFeed({
   const keyword = searchQuery?.trim().toLowerCase() ?? "";
   const matches = (...values) => values.join(" ").toLowerCase().includes(keyword);
   const canLoadMore = community === "feed" && hasMore && !loading && !loadingMore && !error;
+  const { onViewableItemsChanged, isNear } = usePostWindow();
   const activeErrands = previews.errands.items.filter(
     item =>
       [
@@ -292,10 +294,13 @@ export default function HomeFeed({
       <FlatList
         ref={list}
         data={community === "feed" ? filteredPosts : []}
+        viewabilityConfig={POST_VISIBILITY}
+        onViewableItemsChanged={onViewableItemsChanged}
         keyExtractor={item => item.id}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <PostCard
             post={item}
+            near={isNear(index)}
             token={token}
             liked={likedPosts?.get(item.id)}
             onOpen={onOpen}

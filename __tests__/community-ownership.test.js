@@ -1,3 +1,4 @@
+/* global test, expect, jest */
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -1400,4 +1401,107 @@ test("an uncertain photo create shows the refreshed list without an old search",
     },
     { open: false, listPosts, createPost, createPostWithPhotos: submit }
   );
+});
+
+test("a feed card reserves its image and activates requests once even while a like is in flight", async () => {
+  const getMyLike = jest.fn(async () => false);
+  const getLikeCount = jest.fn(async () => ({ count: 1 }));
+  const listComments = jest.fn(async () => []);
+  let finish;
+  const likePost = jest.fn(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      })
+  );
+  const load = createLoader({
+    "react-native": { ...hosts, StyleSheet: { create: styles => styles } },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "./CommunityPhoto": { __esModule: true, default: "CommunityPhoto" },
+    "./CommunityUI": { Action: "Action", Icon: "Icon" },
+    "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
+    "../../services/api/community/communityApi": {
+      getLikeCount,
+      listComments,
+      getMyLike,
+      likePost,
+    },
+  });
+  const Card = load("src/components/community/PostCard.js").default;
+  const post = { id: "9", title: "제목", body: "내용", imageUrls: ["/community/posts/9/photos/8"] };
+  const card = (near, data = post) =>
+    React.createElement(Card, { post: data, token: "user", near });
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(card(false));
+    });
+    expect(tree.root.findAllByType("CommunityPhoto")).toHaveLength(0);
+    expect(getMyLike).not.toHaveBeenCalled();
+    expect(getLikeCount).not.toHaveBeenCalled();
+    expect(listComments).not.toHaveBeenCalled();
+    const slot = tree.root
+      .findByType("Pressable")
+      .findAllByType("View")
+      .find(node => node.props.style?.aspectRatio === 1);
+    expect(slot).toBeDefined();
+    await act(async () => tree.update(card(true)));
+    expect(tree.root.findByType("CommunityPhoto").props.postId).toBe("9");
+    expect(getMyLike).toHaveBeenCalledTimes(1);
+    expect(getLikeCount).toHaveBeenCalledTimes(1);
+    expect(listComments).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      reaction(tree.root, "좋아요 추가").props.onPress();
+    });
+    const signal = likePost.mock.calls[0][2];
+    await act(async () => tree.update(card(false)));
+    expect(signal.aborted).toBe(false);
+    await act(async () => finish());
+    await act(async () => tree.update(card(true, { ...post, likesCount: 1 })));
+    expect(reaction(tree.root, "좋아요 취소")).toBeDefined();
+    expect(getMyLike).toHaveBeenCalledTimes(1);
+    expect(listComments).toHaveBeenCalledTimes(1);
+    await act(async () => tree.update(card(true, { ...post, likesCount: 4 })));
+    expect(reaction(tree.root, "좋아요 취소").props.label).toBe("좋아요 취소, 4개");
+    await act(async () => tree.update(card(true)));
+    expect(getLikeCount).toHaveBeenCalledTimes(3);
+    expect(reaction(tree.root, "좋아요 취소").props.label).toBe("좋아요 취소, 1개");
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test("an older card count cannot replace a mutation result or another account's count", async () => {
+  const counts = [];
+  const load = createLoader({
+    "react-native": { ...hosts, StyleSheet: { create: styles => styles } },
+    "./CommunityUI": { Action: "Action", Icon: "Icon" },
+    "../../services/api/community/communityApi": {
+      getMyLike: async () => false,
+      likePost: async () => {},
+      getLikeCount: (id, token, signal) => new Promise(resolve => counts.push({ signal, resolve })),
+    },
+  });
+  const Card = load("src/components/community/PostReactions.js").default;
+  const card = token => React.createElement(Card, { post: { id: "8", commentsCount: 0 }, token });
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(card("member"));
+    });
+    await act(async () => {
+      reaction(tree.root, "좋아요 추가").props.onPress();
+    });
+    await act(async () => counts[1].resolve({ count: 12 }));
+    await act(async () => counts[0].resolve({ count: 11 }));
+    expect(reaction(tree.root, "좋아요 취소").props.label).toBe("좋아요 취소, 12개");
+    await act(async () => tree.update(card("next")));
+    await act(async () => tree.update(card("current")));
+    expect(counts[2].signal.aborted).toBe(true);
+    await act(async () => counts[3].resolve({ count: 16 }));
+    await act(async () => counts[2].resolve({ count: 14 }));
+    expect(reaction(tree.root, "좋아요 추가").props.label).toBe("좋아요 추가, 16개");
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
 });

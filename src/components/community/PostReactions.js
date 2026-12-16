@@ -61,7 +61,7 @@ export default function PostReactions({ post, token, liked, onLikeChange, onCoun
 
   useEffect(() => {
     const controller = new AbortController();
-    const scope = { controller, writing: false, wroteLike: false };
+    const scope = { controller, writing: false, likeRevision: 0 };
     const { signal } = controller;
     request.current = scope;
     setReaction({ checking: Boolean(token) });
@@ -77,13 +77,6 @@ export default function PostReactions({ post, token, liked, onLikeChange, onCoun
         })
         .catch(() => {})
         .finally(() => update({ checking: false }));
-      if (likesCount == null) {
-        getLikeCount(id, token, signal)
-          .then(({ count }) => {
-            if (!scope.wroteLike) update({ likesCount: count });
-          })
-          .catch(() => {});
-      }
       if (commentsCount == null) {
         listComments(id, token, signal)
           .then(comments => update({ commentsCount: comments.length }))
@@ -91,6 +84,30 @@ export default function PostReactions({ post, token, liked, onLikeChange, onCoun
       }
     }
     return () => controller.abort();
+  }, [id, token, commentsCount, onLikeChange]);
+
+  // Updating the feed with a confirmed count should not restart the other reads.
+  useEffect(() => {
+    if (!token) return;
+    if (likesCount != null) {
+      setReaction(current =>
+        current.likesCount == null ? current : { ...current, likesCount: undefined }
+      );
+      return;
+    }
+    const scope = request.current;
+    const { signal } = scope.controller;
+    const revision = scope.likeRevision;
+    let current = true;
+    getLikeCount(id, token, signal)
+      .then(({ count }) => {
+        if (current && !signal.aborted && revision === scope.likeRevision)
+          setReaction(previous => ({ ...previous, likesCount: count }));
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
   }, [id, token, likesCount, commentsCount, onLikeChange]);
 
   async function toggle(nextLiked) {
@@ -102,7 +119,7 @@ export default function PostReactions({ post, token, liked, onLikeChange, onCoun
     try {
       await changePostLike(nextLiked, id, token, signal);
       if (signal.aborted) return;
-      scope.wroteLike = true;
+      scope.likeRevision += 1;
       setReaction(current => ({ ...current, liked: nextLiked }));
       onLikeChange?.(id, nextLiked);
       const { count } = await getLikeCount(id, token, signal);

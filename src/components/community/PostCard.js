@@ -4,8 +4,18 @@ import CommunityPhoto from "./CommunityPhoto";
 import PostReactions from "./PostReactions";
 import ProfileAvatar from "../mypage/ProfileAvatar";
 import { SEMANTIC } from "../../constants/theme/color";
+import { useStartedPost } from "../../hooks/usePostWindow";
 
-export default function PostCard({ post, token, liked, onOpen, onLikeChange, onCountsChange }) {
+export default function PostCard({
+  post,
+  token,
+  liked,
+  onOpen,
+  onLikeChange,
+  onCountsChange,
+  near = true,
+}) {
+  const started = useStartedPost(near);
   return (
     <View style={styles.post}>
       <Pressable
@@ -21,13 +31,17 @@ export default function PostCard({ post, token, liked, onOpen, onLikeChange, onC
           <Ionicons name="chevron-forward" size={15} color={SEMANTIC.textSecondary} />
         </View>
         {post.imageUrls?.length > 0 && (
-          <CommunityPhoto
-            key={post.imageUrls[0]}
-            path={post.imageUrls[0]}
-            postId={post.id}
-            label={`${post.title} 사진`}
-            style={styles.postImage}
-          />
+          <View style={styles.imageSlot}>
+            {started && (
+              <CommunityPhoto
+                key={post.imageUrls[0]}
+                path={post.imageUrls[0]}
+                postId={post.id}
+                label={`${post.title} 사진`}
+                style={styles.postImage}
+              />
+            )}
+          </View>
         )}
         <Text style={styles.postTitle}>{post.title}</Text>
         <Text numberOfLines={6} style={styles.body}>
@@ -36,7 +50,7 @@ export default function PostCard({ post, token, liked, onOpen, onLikeChange, onC
       </Pressable>
       <PostReactions
         post={post}
-        token={token}
+        token={started ? token : null}
         liked={liked}
         onLikeChange={onLikeChange}
         onCountsChange={onCountsChange}
@@ -63,7 +77,8 @@ const styles = StyleSheet.create({
     color: SEMANTIC.secondary,
     marginBottom: 6,
   },
-  postImage: { width: "100%", aspectRatio: 1, borderRadius: 24, marginBottom: 16 },
+  imageSlot: { width: "100%", aspectRatio: 1, marginBottom: 16, justifyContent: "center" },
+  postImage: { width: "100%", height: "100%", borderRadius: 24 },
   body: { fontSize: 13, lineHeight: 20, color: SEMANTIC.secondary },
   muted: { fontSize: 12, lineHeight: 18, color: SEMANTIC.textSecondary },
   pressed: { opacity: 0.7 },
