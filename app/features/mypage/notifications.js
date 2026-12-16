@@ -15,7 +15,7 @@ import {
   registerThisDevice,
 } from "@services/pushRegistration";
 import { getSession } from "@services/session";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
