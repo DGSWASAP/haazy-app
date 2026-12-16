@@ -12,7 +12,7 @@ export { ApiError, apiUrl } from "./http";
 
 let refreshFlight;
 let logoutRetry;
-const endingSessions = new Set();
+const endingSessions = new Map();
 function sessionChanged() {
   return Object.assign(new ApiError("로그인 세션이 변경되었습니다. 다시 시도해주세요.", 401), {
     code: "SESSION_CHANGED",
@@ -150,32 +150,48 @@ export async function retryPreviousSessionLogouts() {
   return logoutRetry;
 }
 
-export async function logoutCurrentSession() {
-  const initial = await getSession();
-  if (!initial) return { remoteConfirmed: false, localCleared: true };
-  endingSessions.add(initial.identityRevision);
+async function endSession(initial) {
   let snapshot = initial;
-  let remoteConfirmed = false;
-  try {
-    if (refreshFlight?.revision === initial.revision) {
-      try {
-        snapshot = await refreshFlight.promise;
-      } catch {
-        /* 원래 토큰으로 원격 종료 시도 */
-      }
-    }
-    if (snapshot.refreshToken) {
-      await revokeSession(snapshot.refreshToken);
-      remoteConfirmed = true;
-    }
-  } catch {
-    // 원격 종료 실패와 관계없이 해당 로컬 세션만 정리한다.
+  if (refreshFlight?.revision === initial.revision) {
+    snapshot = await refreshFlight.promise.catch(() => initial);
   }
+  if (!snapshot.refreshToken) {
+    // 복원한 세션의 토큰만 사용한다. 늦은 401이 다음 계정을 갱신하거나 종료하면 안 된다.
+    const confirmation = sendRequest("/auth/user/logout/current", snapshot.accessToken, {
+      method: "POST",
+      redirect: "error",
+    }).then(
+      () => true,
+      () => false
+    );
+    const localCleared = await clearSessionIfCurrent(snapshot.revision);
+    return { localCleared, remoteConfirmed: await confirmation };
+  }
+  // 모바일은 실패한 리프레시 토큰을 다음 시도까지 보관하므로 원격 결과를 먼저 확인한다.
+  const remoteConfirmed = await revokeSession(snapshot.refreshToken).then(
+    () => true,
+    () => false
+  );
+  const localCleared = await clearSessionIfCurrent(snapshot.revision, {
+    retryLogout: !remoteConfirmed,
+  });
+  return { remoteConfirmed, localCleared };
+}
+
+export async function logoutCurrentSession(expectedIdentityRevision) {
+  const initial = await getSession();
+  if (
+    expectedIdentityRevision !== undefined &&
+    initial?.identityRevision !== expectedIdentityRevision
+  )
+    return { remoteConfirmed: false, localCleared: false };
+  if (!initial) return { remoteConfirmed: false, localCleared: true };
+  const pending = endingSessions.get(initial.identityRevision);
+  if (pending) return pending;
+  const ending = endSession(initial);
+  endingSessions.set(initial.identityRevision, ending);
   try {
-    const localCleared = await clearSessionIfCurrent(snapshot.revision, {
-      retryLogout: !remoteConfirmed,
-    });
-    return { remoteConfirmed, localCleared };
+    return await ending;
   } finally {
     endingSessions.delete(initial.identityRevision);
   }
