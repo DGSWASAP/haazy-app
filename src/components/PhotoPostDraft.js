@@ -35,7 +35,6 @@ export default function PhotoPostDraft({
   title,
   content,
   onApply,
-  onFillBody,
   onPhotosChange,
   maxPhotos = MAX_PHOTOS,
   attachmentMode = false,
@@ -56,13 +55,12 @@ export default function PhotoPostDraft({
     postType,
     disabled,
     onApply,
-    onFillBody,
     onPhotosChange,
   });
   const image = photos[selectedIndex];
   useLayoutEffect(() => {
-    latest.current = { title, content, postType, disabled, onApply, onFillBody, onPhotosChange };
-  }, [title, content, postType, disabled, onApply, onFillBody, onPhotosChange]);
+    latest.current = { title, content, postType, disabled, onApply, onPhotosChange };
+  }, [title, content, postType, disabled, onApply, onPhotosChange]);
   const cancel = useCallback(() => {
     revision.current += 1;
     selecting.current = false;
@@ -144,11 +142,7 @@ export default function PhotoPostDraft({
       if (current !== revision.current || controller.signal.aborted) return;
       await withCurrentSession(session.identityRevision, () => {
         if (current !== revision.current) return;
-        if (latest.current.onFillBody) {
-          latest.current.onFillBody(result.content);
-        } else {
-          setDraft({ ...result, source, identityRevision: session.identityRevision });
-        }
+        setDraft({ ...result, source, identityRevision: session.identityRevision });
       });
     } catch (error) {
       if (current === revision.current && !controller.signal.aborted)
@@ -288,8 +282,8 @@ export default function PhotoPostDraft({
                 {confirming ? (
                   <Text style={styles.note}>
                     체크한 사진 한 장을 서버로 보냅니다. 서버는 원본을 저장하지 않고 크기
-                    축소·메타데이터 제거 후 외부 AI에 전송합니다. 개인정보가 있는 사진은 피해주세요.
-                    {onFillBody ? " 생성한 초안은 현재 본문에 입력됩니다." : ""}
+                    축소·메타데이터 제거 후 외부 AI에 전송합니다. 개인정보가 있는 사진은 피해주세요.{" "}
+                    제목과 본문을 검토한 뒤 적용할 수 있습니다.
                   </Text>
                 ) : (
                   <>

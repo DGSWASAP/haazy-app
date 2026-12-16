@@ -148,72 +148,42 @@ test.each(["ERRAND", "LOST", "FOUND", "COMMUNITY"])(
     }
   }
 );
-test("selection needs explicit external-transfer consent, review and explicit apply", async () => {
-  const h = await mount();
-  try {
-    await h.press(select);
-    await h.press(createDraft);
-    expect(h.generate).not.toHaveBeenCalled();
-    expect(h.apply).not.toHaveBeenCalled();
-    expect(h.tree.root.findByType("Modal").props.accessibilityLabel).toBe("외부 AI 전송");
-    await h.press(consent);
-    expect(h.generate).toHaveBeenCalledWith(
-      expect.objectContaining({ mimeType: "image/png" }),
-      "COMMUNITY",
-      "",
-      "fixture-token",
-      expect.any(AbortSignal)
-    );
-    expect(h.apply).not.toHaveBeenCalled();
-    expect(h.tree.root.findByType("Modal").props.accessibilityLabel).toBe("AI 초안 검토");
-    await h.press(apply);
-    expect(h.apply).toHaveBeenCalledWith({ title: "AI 제목", content: "AI 내용" });
-  } finally {
-    await h.dispose();
+test.each(["ERRAND", "LOST", "FOUND", "COMMUNITY"])(
+  "%s requires consent and explicit review before replacing title and content",
+  async postType => {
+    const h = await mount(postType);
+    try {
+      await h.press(select);
+      await h.press(createDraft);
+      expect(h.generate).not.toHaveBeenCalled();
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(h.tree.root.findByType("Modal").props.accessibilityLabel).toBe("외부 AI 전송");
+      await h.press(consent);
+      expect(h.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ mimeType: "image/png" }),
+        postType,
+        "",
+        "fixture-token",
+        expect.any(AbortSignal)
+      );
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(h.tree.root.findByType("Modal").props.accessibilityLabel).toBe("AI 초안 검토");
+      const texts = h.tree.root.findAllByType("Text").map(node => node.props.children);
+      expect(texts).toEqual(expect.arrayContaining(["AI 제목", "AI 내용"]));
+      await act(async () => h.tree.root.findByType("Modal").props.onRequestClose());
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(h.button(apply)).toBeUndefined();
+      await h.confirm();
+      expect(h.generate.mock.calls[1][0]).toBe(h.generate.mock.calls[0][0]);
+      await h.press(apply);
+      expect(h.apply).toHaveBeenCalledTimes(1);
+      expect(h.apply).toHaveBeenCalledWith({ title: "AI 제목", content: "AI 내용" });
+      expect(h.tree.root.findAllByType("Image")).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
   }
-});
-test("after consent an AI response fills the body without opening a review", async () => {
-  const onFillBody = jest.fn();
-  const h = await mount("ERRAND", { onFillBody });
-  try {
-    await h.press(select);
-    expect(h.generate).not.toHaveBeenCalled();
-    await h.confirm();
-    expect(h.generate).toHaveBeenCalledTimes(1);
-    expect(onFillBody).toHaveBeenCalledTimes(1);
-    expect(onFillBody).toHaveBeenCalledWith("AI 내용");
-    expect(h.apply).not.toHaveBeenCalled();
-    expect(h.button(apply)).toBeUndefined();
-    expect(h.tree.root.findAllByType("Image")).toHaveLength(1);
-    await h.confirm();
-    expect(h.generate.mock.calls[1][0]).toBe(h.generate.mock.calls[0][0]);
-  } finally {
-    await h.dispose();
-  }
-});
-
-test("a late AI response cannot replace a body edited while generating", async () => {
-  const onFillBody = jest.fn();
-  const h = await mount("LOST", { onFillBody });
-  const flight = deferred();
-  try {
-    await h.press(select);
-    h.generate.mockReturnValueOnce(flight.promise);
-    await h.press(createDraft);
-    let running;
-    await act(async () => {
-      running = h.button(consent).props.onPress();
-    });
-    await h.render({ content: "요청 중 입력한 본문" });
-    await act(async () => {
-      flight.resolve({ title: "AI 제목", content: "AI 내용" });
-      await running;
-    });
-    expect(onFillBody).not.toHaveBeenCalled();
-  } finally {
-    await h.dispose();
-  }
-});
+);
 test("the picker previews multiple images and consent sends only the marked one", async () => {
   const h = await mount();
   try {
@@ -328,10 +298,10 @@ test("web previews release replaced, rejected and abandoned object URLs", async 
   }
   expect(h.revokeObjectURL).toHaveBeenLastCalledWith("blob:second");
 });
-test.each(["edit", "type", "blur", "account", "cancel", "unmount"])(
+test.each(["title", "content", "type", "blur", "account", "cancel", "unmount"])(
   "late AI response cannot apply after %s",
   async action => {
-    const h = await mount(),
+    const h = await mount("LOST"),
       flight = deferred();
     try {
       await h.press(select);
@@ -345,7 +315,8 @@ test.each(["edit", "type", "blur", "account", "cancel", "unmount"])(
       });
       const signal = h.generate.mock.calls[0][4];
       expect(h.generate).toHaveBeenCalledTimes(1);
-      if (action === "edit") await h.render({ title: "나중에 쓴 제목" });
+      if (action === "title") await h.render({ title: "나중에 쓴 제목" });
+      if (action === "content") await h.render({ content: "나중에 쓴 설명" });
       if (action === "type") await h.render({ postType: "FOUND" });
       if (action === "blur") await h.focus(false);
       if (action === "account") await h.session(2);

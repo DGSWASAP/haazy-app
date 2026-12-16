@@ -239,7 +239,9 @@ function LostItemForm({ id, profile }) {
               disabled={disabled}
               maxPhotos={5}
               onPhotosChange={selectPhotos}
-              onFillBody={content => change("content", content)}
+              onApply={({ title, content }) =>
+                setDraft(previous => ({ ...previous, title, content }))
+              }
             />
           </View>
         ) : null}
