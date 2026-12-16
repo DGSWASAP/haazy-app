@@ -47,6 +47,7 @@ test.each(["confirmed", "offline", "new-login", "storage-error"])(
       "@/providers/CurrentUserProvider": {
         useCurrentUser: () => ({
           profile: { id: 1, nickname: "공유별명", email: "student@school.example" },
+          identityRevision: 4,
         }),
       },
       "@services/api/mypageApi": {
@@ -72,14 +73,29 @@ test.each(["confirmed", "offline", "new-login", "storage-error"])(
       expect(
         tree.root.findAll(node => node.props.accessibilityLabel?.includes("회원 관리 (Admin)"))
       ).toHaveLength(0);
+      const press = () => tree.root.findByProps({ accessibilityLabel: "로그아웃" }).props.onPress();
       await act(async () => {
-        tree.root.findByProps({ accessibilityLabel: "로그아웃" }).props.onPress();
-        await alerts.mock.calls
-          .at(-1)[2]
-          .find(button => button.text === "로그아웃")
-          .onPress();
+        press();
+        press();
+      });
+      expect(alerts).toHaveBeenCalledTimes(1);
+      const cancelled = alerts.mock.calls[0][2];
+      cancelled.find(button => button.text === "취소").onPress();
+      await act(async () => {
+        press();
+        await cancelled.find(button => button.text === "로그아웃").onPress();
+      });
+      expect(alerts).toHaveBeenCalledTimes(2);
+      expect(logout).not.toHaveBeenCalled();
+      const confirm = alerts.mock.calls[1][2].find(button => button.text === "로그아웃");
+      await act(async () => {
+        const pending = confirm.onPress();
+        alerts.mock.calls[1][3].onDismiss();
+        await confirm.onPress();
+        await pending;
       });
       expect(logout).toHaveBeenCalledTimes(1);
+      expect(logout).toHaveBeenCalledWith(4);
       expect(replace).not.toHaveBeenCalled();
       expect(clearCache).not.toHaveBeenCalled();
       if (outcome === "offline")
