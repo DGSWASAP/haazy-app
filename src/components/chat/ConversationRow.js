@@ -1,5 +1,6 @@
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+
 import { chatLabels } from "../../services/chatLabels";
 
 // 읽지 않은 대화는 서버에서 확인된 상태에만 파란 점을 표시합니다.

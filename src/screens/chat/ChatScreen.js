@@ -1,8 +1,7 @@
 import { SEMANTIC } from "../../constants/theme/color";
-import ProfileAvatar from "../../components/mypage/ProfileAvatar";
-import { chatLabels, chatSenders } from "../../services/chatLabels";
 import { Ionicons } from "@expo/vector-icons";
 import BackIcon from "../../components/BackIcon";
+import ProfileAvatar from "../../components/mypage/ProfileAvatar";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../../components/LiquidGlassBackdrop";
 import { uuid } from "expo-modules-core";
 import { StatusBar } from "expo-status-bar";
@@ -25,6 +24,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useFocusEffect, useRouter } from "expo-router";
 import { ROUTES } from "../../routes/routes";
 import { readSharedPost } from "../../routes/sharedPost";
+import { chatLabels, chatSenders } from "../../services/chatLabels";
 import { CHAT_MESSAGE_LIMIT } from "../../services/api/chat/chatApi";
 import useChatPhoto from "../../hooks/useChatPhoto";
 import ChatMessageMenu from "../../components/chat/ChatMessageMenu";
