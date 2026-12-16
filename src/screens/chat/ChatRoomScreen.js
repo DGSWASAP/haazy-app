@@ -89,10 +89,32 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
     setHistoryStatus(beforeId ? "ready" : null);
   }, []);
 
+  const confirmVisible = useCallback(
+    async (scope, accessToken) => {
+      scope.needsRead = false;
+      const viewed = viewedCursor.current;
+      // A live message can appear before REST has filled any gap before it.
+      if (
+        compareChatIds(viewed, readCursor.current) <= 0 ||
+        compareChatIds(viewed, cursor.current) > 0
+      )
+        return;
+      const { signal } = scope.controller;
+      await markChatRead(conversationId, viewed, signal, accessToken);
+      if (!signal.aborted) readCursor.current = viewed;
+    },
+    [conversationId]
+  );
+
   const loadMessages = useCallback(
-    async function loadMessages({ showLoading = true, queue = false, older = false } = {}) {
+    async function loadMessages({
+      showLoading = true,
+      queue = false,
+      older = false,
+      readOnly = false,
+    } = {}) {
       const scope = foreground.current;
-      if (!scope) return;
+      if (!scope || (readOnly && !scope.permission)) return;
       const { signal } = scope.controller;
       if (older) {
         if (!scope.permission || !history.current || scope.loadOlder) return;
@@ -101,6 +123,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
       }
       if (scope.loading) {
         if (queue) scope.needsSync = true;
+        if (readOnly) scope.needsRead = true;
         return;
       }
       if (configError || !conversationId || !userId) {
@@ -122,6 +145,11 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
             code: "SESSION_CHANGED",
           });
         const { accessToken } = session;
+        if (readOnly) {
+          // Visibility alone does not invalidate room details or the message history.
+          await confirmVisible(scope, accessToken);
+          return;
+        }
         if (loadingOlder) {
           // Serialize with room checks and /sync. Older rows never advance either read cursor.
           const updates = new Map();
@@ -223,16 +251,8 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
           cursor.current = page.nextCursor;
         } while (page.hasMore);
 
-        const viewed = viewedCursor.current;
-        // A live message can appear before REST has filled any gap before it.
-        if (
-          compareChatIds(viewed, readCursor.current) > 0 &&
-          compareChatIds(viewed, cursor.current) <= 0
-        ) {
-          await markChatRead(conversationId, viewed, signal, accessToken);
-          if (signal.aborted) return;
-          readCursor.current = viewed;
-        }
+        await confirmVisible(scope, accessToken);
+        if (signal.aborted) return;
         if (scope.refreshPhotos) {
           scope.refreshPhotos = false;
           const ids = [...photoIds.current];
@@ -264,6 +284,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
           scope.socket = null;
           scope.socketReady = false;
           scope.needsSync = false;
+          scope.needsRead = false;
           scope.loadOlder = false;
           setOlderBoundary(null);
           cursor.current = "0";
@@ -291,11 +312,22 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
           } else if (scope.needsSync) {
             scope.needsSync = false;
             void loadMessages({ showLoading: false });
+          } else if (scope.needsRead) {
+            scope.needsRead = false;
+            void loadMessages({ showLoading: false, readOnly: true });
           }
         }
       }
     },
-    [conversationId, configError, identityRevision, mergeMessages, setOlderBoundary, userId]
+    [
+      conversationId,
+      configError,
+      identityRevision,
+      mergeMessages,
+      setOlderBoundary,
+      userId,
+      confirmVisible,
+    ]
   );
 
   const onViewableItemsChanged = useCallback(
@@ -312,7 +344,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
         compareChatIds(nextViewed, readCursor.current) > 0 &&
         compareChatIds(nextViewed, cursor.current) <= 0
       ) {
-        void loadMessages({ showLoading: false, queue: true });
+        void loadMessages({ showLoading: false, readOnly: true });
       }
     },
     [loadMessages]
@@ -325,6 +357,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
         controller,
         socket: null,
         socketReady: false,
+        needsRead: false,
         loadOlder: false,
         loading: false,
         needsSync: false,

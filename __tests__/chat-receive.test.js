@@ -966,8 +966,10 @@ test("long rooms open at the latest page, walk back once per page and keep the f
     expect(input.props.value).toBe("작성 중");
     expect(h.markChatRead).not.toHaveBeenCalled();
     await showMessages(h, "8");
-    expect(h.syncChatMessages.mock.lastCall[0].afterId).toBe("8");
+    expect(h.syncChatMessages).toHaveBeenCalledTimes(1);
     expect(h.markChatRead).toHaveBeenCalledWith("15", "8", expect.any(AbortSignal), "token");
+    await h.tick();
+    expect(h.syncChatMessages.mock.lastCall[0].afterId).toBe("8");
   } finally {
     await h.dispose();
   }
@@ -1122,6 +1124,47 @@ test("a history page completed after blur is discarded and may be retried on foc
     await h.focus(true);
     await act(async () => h.list().onEndReached());
     expect(h.ids()).toBe("8,7,6,5,4,3");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("visible receipts coalesce behind an in-flight read without refetching the room or skipping a newer row", async () => {
+  const first = pending();
+  const getChatRoom = jest.fn(async () => room(15));
+  const markChatRead = jest.fn(async () => {}).mockReturnValueOnce(first.promise);
+  const h = await openHistory({ getChatRoom, markChatRead });
+  try {
+    await showMessages(h, "6");
+    await showMessages(h, "7");
+    await showMessages(h, "8");
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["6"]);
+    await act(async () => first.resolve());
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["6", "8"]);
+    expect(getChatRoom).toHaveBeenCalledTimes(1);
+    expect(h.syncChatMessages).toHaveBeenCalledTimes(1);
+    await act(async () => h.sockets[0].onReady());
+    expect(h.syncChatMessages.mock.lastCall[0].afterId).toBe("8");
+    expect(getChatRoom).toHaveBeenCalledTimes(2);
+    expect(markChatRead).toHaveBeenCalledTimes(2);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a receipt rejected by the server clears the visible room and any queued read", async () => {
+  const markChatRead = jest.fn(async () => {
+    throw Object.assign(new Error("권한 없음"), { status: 403 });
+  });
+  const h = await openHistory({ markChatRead });
+  try {
+    await showMessages(h, "8");
+    expect(h.ids()).toBe("");
+    expect(markChatRead).toHaveBeenCalledTimes(1);
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" }).props.editable).toBe(
+      false
+    );
   } finally {
     await h.dispose();
   }
