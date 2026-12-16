@@ -790,6 +790,9 @@ test.each(["ios", "web"])(
       expect(
         h.tree.root.findByProps({ accessibilityLabel: "AI 초안 사진 변경" }).props.disabled
       ).toBe(true);
+      expect(
+        h.tree.root.findByProps({ accessibilityLabel: "사진 첨부 모두 지우기" }).props.disabled
+      ).toBe(true);
       let retry;
       await act(async () => {
         retry = card(h.tree, "작성 완료").props.onPress();
@@ -827,6 +830,42 @@ const workflowOf = (extra = {}) => ({
 });
 const pressLabel = (h, label) =>
   act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
+
+test.each([false, true])("only uploads the remaining errand photos (clear all: %s)", async all => {
+  const createErrand = jest.fn(async () => 15);
+  const uploadErrandPhoto = jest.fn(async () => ({ id: "5" }));
+  const h = await mount("app/features/(tabs)/errands-write.js", {
+    createErrand,
+    uploadErrandPhoto,
+  });
+  const assets = [1, 2, 3].map(index => ({
+    uri: `file:///${index}.png`,
+    mimeType: "image/png",
+    fileSize: 100,
+    width: 100,
+    height: 100,
+  }));
+  try {
+    h.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets });
+    await pressLabel(h, "AI 초안 사진 선택");
+    await act(async () => {
+      const fields = h.tree.root.findAllByType("TextInput");
+      fields[0].props.onChangeText("제목");
+      fields[1].props.onChangeText("직접 쓴 본문");
+      fields[3].props.onChangeText("20");
+    });
+    await pressLabel(h, "AI에 보낼 사진 2");
+    await pressLabel(h, all ? "사진 첨부 모두 지우기" : "2번 사진 빼기");
+    expect(h.tree.root.findAllByType("TextInput")[1].props.value).toBe("직접 쓴 본문");
+    await act(async () => card(h.tree, "작성 완료").props.onPress());
+    expect(createErrand).toHaveBeenCalledTimes(1);
+    expect(uploadErrandPhoto.mock.calls.map(call => call[1])).toEqual(
+      all ? [] : [assets[0], assets[2]]
+    );
+  } finally {
+    await h.dispose();
+  }
+});
 
 test("applicant_retry_reuses_request_id_and_success_offers_withdrawal", async () => {
   let applied = false;

@@ -429,6 +429,7 @@ test.each(["LOST", "FOUND"])(
         ["20", assets[0], "photo-1", "token-a"],
         ["20", assets[1], "photo-2", "token-a"],
       ]);
+      expect(button(h, "사진 첨부 모두 지우기").props.disabled).toBe(true);
       expect(
         texts(h).some(value => typeof value === "string" && value.includes("게시글은 등록"))
       ).toBe(true);
