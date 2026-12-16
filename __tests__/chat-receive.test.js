@@ -61,6 +61,7 @@ test("photo acknowledgement and deletion are merged once and an older live event
     chatRoomId: "15",
     kind: "PHOTO",
     senderId: "8",
+    createdAt: new Date().toISOString(),
     revision: 1,
     photo: { deletedAt: null },
     text: "사진",
@@ -100,6 +101,53 @@ test("photo acknowledgement and deletion are merged once and an older live event
     const latest = h.tree.root.findByType("FlatList").props.data[0];
     expect(latest.revision).toBe(2);
     expect(latest.photo.deletedAt).toBeTruthy();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("the room refuses stale, foreign, edited and duplicate photo deletion requests", async () => {
+  const fresh = {
+    id: "50",
+    chatRoomId: "15",
+    kind: "PHOTO",
+    senderId: "8",
+    revision: 1,
+    createdAt: new Date().toISOString(),
+    photo: { deletedAt: null },
+  };
+  const deletion = pending();
+  const remove = jest.fn((_, id) => (id === "50" ? deletion.promise : Promise.resolve(fresh)));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages: async ({ afterId }) => ({
+      messages:
+        afterId === "0"
+          ? [
+              { ...fresh, id: "46", senderId: "9" },
+              { ...fresh, id: "47", createdAt: new Date(Date.now() - 300000).toISOString() },
+              { ...fresh, id: "48", kind: "TEXT", text: "텍스트" },
+              { ...fresh, id: "49", photo: { deletedAt: "2026-12-02T00:00:00Z" } },
+              fresh,
+            ]
+          : [],
+      nextCursor: "50",
+      hasMore: false,
+    }),
+    deleteChatPhoto: remove,
+  });
+  try {
+    const destroy = id => h.tree.root.findByProps({ photoOwnerId: "8" }).props.onDeletePhoto(id);
+    for (const id of ["45", "46", "47", "48", "49"]) expect(await destroy(id)).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    const first = destroy("50");
+    expect(await destroy("50")).toBe(false);
+    expect(remove).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      deletion.resolve({ ...fresh, revision: 2, photo: { deletedAt: new Date().toISOString() } });
+      expect(await first).toBe(true);
+    });
+    expect(await destroy("50")).toBe(false);
   } finally {
     await h.dispose();
   }

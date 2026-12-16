@@ -3,7 +3,7 @@ const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-async function mount(props = {}, platform = "web", metrics) {
+async function mount(props = {}, platform = "web", metrics, globals = {}) {
   let photo = null,
     sequence = 0,
     messages = props.initialMessages || [];
@@ -16,9 +16,11 @@ async function mount(props = {}, platform = "web", metrics) {
     photo = null;
   });
   const timing = jest.fn(() => ({ start: jest.fn() }));
+  const appState = { addEventListener: jest.fn(() => ({ remove: jest.fn() })) };
   const load = createLoader(
     {
       "react-native": {
+        AppState: appState,
         AccessibilityInfo: {
           isReduceMotionEnabled: async () => false,
           addEventListener: () => ({ remove() {} }),
@@ -112,7 +114,7 @@ async function mount(props = {}, platform = "web", metrics) {
         }),
       },
     },
-    { navigator: { clipboard: { writeText } } }
+    { navigator: { clipboard: { writeText } }, ...globals }
   );
   const Component = load("src/screens/chat/ChatScreen.js").default;
   let tree;
@@ -135,6 +137,7 @@ async function mount(props = {}, platform = "web", metrics) {
   });
   return {
     tree,
+    appState,
     router,
     saveChatPhoto,
     timing,
@@ -335,12 +338,103 @@ test.each(["android", "ios"])(
   }
 );
 
+const ownPhoto = {
+  id: "42",
+  chatRoomId: "15",
+  senderId: "8",
+  from: "user",
+  kind: "PHOTO",
+  photo: { deletedAt: null },
+};
+
+test("only current, confirmed own photos in this room can show delete", async () => {
+  const createdAt = new Date().toISOString();
+  const messages = [
+    { ...ownPhoto, createdAt, senderId: "9" },
+    { ...ownPhoto, createdAt, chatRoomId: "16" },
+    { ...ownPhoto, createdAt, senderId: null },
+    { ...ownPhoto, createdAt: new Date(Date.now() - 300000).toISOString() },
+    { ...ownPhoto, createdAt: new Date(Date.now() + 60000).toISOString() },
+    { ...ownPhoto, createdAt: "2026-02-30T00:00" },
+    { ...ownPhoto },
+    { ...ownPhoto, createdAt, senderId: "9", from: "other" },
+    { ...ownPhoto, createdAt, kind: "TEXT", text: "내 글" },
+  ].map((message, index) => ({ ...message, id: String(index + 1) }));
+  const remove = jest.fn();
+  const h = await mount({ initialMessages: messages, onDeletePhoto: remove });
+  try {
+    const action = label =>
+      h.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel === label);
+    for (const message of messages) {
+      await act(async () =>
+        h.tree.root.findByProps({ testID: "message-" + message.id }).props.onLongPress()
+      );
+      expect(action("사진 삭제")).toBeUndefined();
+      expect(action(message.kind === "PHOTO" ? "사진 저장하기" : "복사")).toBeDefined();
+      if (message.from === "other") expect(action("메시지 신고")).toBeDefined();
+      await act(async () => action("메시지 메뉴 닫기").props.onPress());
+    }
+    expect(remove).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+});
+
+test.each(["timer", "resume", "confirm"])(
+  "a photo confirmation expires at five minutes on %s",
+  async trigger => {
+    let now = Date.parse("2026-12-16T15:04:59.999Z");
+    const clock = {
+      Date: class extends Date {
+        static now() {
+          return now;
+        }
+      },
+      setTimeout: jest.fn(),
+      clearTimeout: jest.fn(),
+    };
+    const remove = jest.fn();
+    const h = await mount(
+      {
+        initialMessages: [{ ...ownPhoto, createdAt: "2026-12-17T00:00:00.000000" }],
+        onDeletePhoto: remove,
+      },
+      "android",
+      null,
+      clock
+    );
+    try {
+      const action = label =>
+        h.tree.root
+          .findAllByType("Pressable")
+          .find(node => node.props.accessibilityLabel === label);
+      await act(async () => h.tree.root.findByProps({ testID: "message-42" }).props.onLongPress());
+      await act(async () => action("사진 삭제").props.onPress());
+      const confirm = action("사진 삭제 확인").props.onPress;
+      expect(clock.setTimeout).toHaveBeenCalledWith(expect.any(Function), 1);
+      now += 1;
+      await act(async () => {
+        if (trigger === "timer") clock.setTimeout.mock.calls.at(-1)[0]();
+        if (trigger === "resume") h.appState.addEventListener.mock.calls.at(-1)[1]("active");
+        if (trigger === "confirm") await confirm();
+      });
+      expect(action("사진 삭제 확인")).toBeUndefined();
+      expect(action("사진 삭제")).toBeUndefined();
+      expect(action("사진 저장하기")).toBeDefined();
+      await act(async () => confirm());
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  }
+);
+
 test("the photo dropdown requires confirmation and server success to delete a live photo", async () => {
   const remove = jest.fn().mockRejectedValueOnce(new Error("삭제 실패")).mockResolvedValue(true);
   const h = await mount({
     onDeletePhoto: remove,
     initialMessages: [
-      { id: "42", from: "user", kind: "PHOTO", photo: { deletedAt: null } },
+      { ...ownPhoto, createdAt: new Date().toISOString() },
       { id: "43", from: "user", kind: "PHOTO", photo: { deletedAt: "2026-12-03" } },
     ],
   });
