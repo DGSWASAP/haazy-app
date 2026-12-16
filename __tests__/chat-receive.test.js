@@ -55,6 +55,53 @@ test("room pages retain older rooms on refresh and retry a failed next page with
   }
 });
 
+test.each([{ status: 401 }, { status: 403 }, { code: "SESSION_CHANGED" }])(
+  "refresh keeps unchanged rooms and clears them on access loss %j",
+  async denied => {
+    let unread = false;
+    let error;
+    const pages = jest.fn(async ({ page }) => {
+      if (error) throw Object.assign(new Error("다시 시도"), error);
+      return { content: [{ ...room(15 + page), unread }], page, hasNext: page === 0 };
+    });
+    const h = await mount("src/screens/chat/ConversationListScreen.js", {
+      fetchConversationPage: pages,
+    });
+    const rows = () => h.tree.root.findByType("FlatList").props.data;
+    try {
+      const initial = rows();
+      await h.tick();
+      expect(pages).toHaveBeenCalledTimes(2);
+      expect(rows()).toBe(initial);
+      unread = true;
+      await act(async () => h.sockets[0].onUpdate("15"));
+      const updated = rows();
+      expect(updated[0].unread).toBe(true);
+      expect(updated).not.toBe(initial);
+      error = { status: 503 };
+      await h.tick();
+      expect(rows()).toBe(updated);
+      expect(h.sockets[0].close).not.toHaveBeenCalled();
+      error = denied;
+      await act(async () =>
+        h.tree.root.findByProps({ accessibilityLabel: "대화 더 불러오기" }).props.onPress()
+      );
+      expect(rows()).toEqual([]);
+      expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+      error = null;
+      await act(async () =>
+        h.tree.root.findByProps({ accessibilityLabel: "채팅방 다시 불러오기" }).props.onPress()
+      );
+      expect(pages.mock.calls.at(-1)[0].page).toBe(0);
+      expect(h.sockets[1].setRooms).toHaveBeenCalledWith(["15"]);
+      expect(rows()).toEqual(updated);
+      expect(rows()).not.toBe(updated);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
 test("photo acknowledgement and deletion are merged once and an older live event cannot restore the image", async () => {
   const photo = {
     id: "42",
@@ -100,6 +147,65 @@ test("photo acknowledgement and deletion are merged once and an older live event
     const latest = h.tree.root.findByType("FlatList").props.data[0];
     expect(latest.revision).toBe(2);
     expect(latest.photo.deletedAt).toBeTruthy();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("room sync keeps an unchanged list and still applies a sender change at the same revision", async () => {
+  const message = { id: "51", senderId: "9", text: "인사", revision: 1, senderAvailable: true };
+  const getChatRoom = jest.fn(async () => ({
+    ...room(15),
+    kind: "DIRECT",
+    members: [{ id: "9", nickname: "이웃", available: true, lastReadMessageId: "50" }],
+  }));
+  const syncChatMessages = jest.fn(async ({ afterId }) => ({
+    messages: afterId === "0" ? [message] : [],
+    nextCursor: "51",
+    hasMore: false,
+  }));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", { getChatRoom, syncChatMessages });
+  try {
+    const list = () => h.tree.root.findByType("FlatList").props.data;
+    const first = list();
+    await h.tick();
+    await act(async () => h.sockets[0].onUpdate("15", { ...message }));
+    expect(getChatRoom).toHaveBeenCalledTimes(3);
+    expect(syncChatMessages).toHaveBeenCalledTimes(3);
+    expect(list()).toBe(first);
+    await act(async () => h.sockets[0].onUpdate("15", { ...message, senderAvailable: false }));
+    expect(list()).not.toBe(first);
+    expect(list()[0].senderAvailable).toBe(false);
+    await act(async () => h.sockets[0].onUpdate("15", { ...message, id: "53" }));
+    await act(async () => h.sockets[0].onUpdate("15", { ...message, id: "52" }));
+    expect(list().map(row => row.id)).toEqual(["53", "52", "51"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("group read receipts follow the last active recipient and disappear without recipients", async () => {
+  const self = { id: "8", lastReadMessageId: "0" };
+  const first = { id: "9", available: true, lastReadMessageId: "51" };
+  const second = { id: "10", available: null, lastReadMessageId: "50" };
+  let members = [self, first, second];
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => ({ ...room(15), kind: "GROUP", members }),
+    syncChatMessages: async ({ afterId }) => ({
+      messages: afterId === "0" ? [{ id: "51", text: "안녕", senderId: "8", revision: 0 }] : [],
+      nextCursor: "51",
+      hasMore: false,
+    }),
+  });
+  try {
+    const isRead = () => h.tree.root.findByType("FlatList").props.data[0].isRead;
+    expect(isRead()).toBe(false);
+    members = [self, first, { ...second, available: false }];
+    await h.tick();
+    expect(isRead()).toBe(true);
+    members = [self];
+    await h.tick();
+    expect(isRead()).toBe(false);
   } finally {
     await h.dispose();
   }
