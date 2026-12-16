@@ -32,6 +32,7 @@ test("profile preserves avatars introduction and authoritative activity counts",
 });
 test("patch supports explicit introduction deletion and omits protected fields and nulls", async () => {
   const { api, request } = setup();
+  request.mockResolvedValueOnce({ ...profile, avatarId: "clover", introduction: "" });
   await api.updateProfile(
     { avatarId: "clover", introduction: "", nickname: null, email: "attack", grade: "ADMIN" },
     "token"
@@ -40,6 +41,7 @@ test("patch supports explicit introduction deletion and omits protected fields a
     method: "PATCH",
     body: { avatarId: "clover", introduction: "" },
   });
+  request.mockResolvedValueOnce({ ...profile, introduction: "x".repeat(500) });
   await api.updateProfile({ introduction: "x".repeat(500) });
 });
 test.each([

@@ -6,6 +6,7 @@ import { AVATAR_PRESETS } from "../../constants/profile";
 import { isPageRequest, matchesPage } from "./pagination";
 import { positiveId } from "./id";
 import { integerJson } from "./integerJson";
+import { confirmPatch } from "./patchResult";
 
 /**
  * 1. 마이페이지 내 정보 조회 (GET /api/users/me)
@@ -77,7 +78,8 @@ export async function updateProfile({ name, nickname, avatarId, introduction } =
     body.avatarId = avatarId;
   }
   if (!Object.keys(body).length) throw new Error("수정할 값을 입력해주세요.");
-  return normalizeProfile(await request("/api/users/me", token, { method: "PATCH", body }));
+  const saved = await request("/api/users/me", token, { method: "PATCH", body });
+  return normalizeProfile(confirmPatch(body, saved));
 }
 
 export async function getPublicProfile(userId, { page = 0, size = 20 } = {}, token, signal) {

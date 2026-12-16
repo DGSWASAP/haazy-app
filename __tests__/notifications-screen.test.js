@@ -142,6 +142,10 @@ test("Notifications screen loads preferences and devices, updates switches, regi
       "token",
       expect.any(AbortSignal)
     );
+    expect(errandSwitch.props.value).toBe(true);
+    expect(deviceChatSwitch.props.value).toBe(false);
+    expect(ctx.getNotificationPreferences).toHaveBeenCalledTimes(1);
+    expect(ctx.listPushDevices).toHaveBeenCalledTimes(1);
 
     // Register / refresh current device FCM token
     const registerBtn = tree.root.findByProps({
@@ -151,6 +155,8 @@ test("Notifications screen loads preferences and devices, updates switches, regi
       registerBtn.props.onPress();
     });
     expect(ctx.registerThisDevice).toHaveBeenCalledWith(7, "token", expect.any(AbortSignal));
+    expect(ctx.getNotificationPreferences).toHaveBeenCalledTimes(2);
+    expect(ctx.listPushDevices).toHaveBeenCalledTimes(2);
 
     // Open confirmation and remove device registration
     const removeBtn = tree.root.findByProps({ accessibilityLabel: "기기 등록 제거" });
@@ -162,6 +168,67 @@ test("Notifications screen loads preferences and devices, updates switches, regi
       confirmBtn.props.onPress();
     });
     expect(ctx.deregisterThisDevice).toHaveBeenCalledWith(7, "token", expect.any(AbortSignal));
+    expect(ctx.getNotificationPreferences).toHaveBeenCalledTimes(3);
+    expect(ctx.listPushDevices).toHaveBeenCalledTimes(3);
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test("a failed update leaves the last confirmed value and allows a fresh read", async () => {
+  const ctx = setupScreen();
+  ctx.updateNotificationPreferences.mockRejectedValueOnce(new Error("저장 결과를 확인해주세요."));
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(React.createElement(ctx.Screen));
+    });
+    const find = accessibilityLabel => tree.root.findByProps({ accessibilityLabel });
+    await act(async () => find("채팅 알림").props.onValueChange(false));
+    expect(find("채팅 알림").props.value).toBe(true);
+    expect(tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+      "저장 결과를 확인해주세요."
+    );
+    expect(ctx.getNotificationPreferences).toHaveBeenCalledTimes(1);
+    ctx.getNotificationPreferences.mockResolvedValueOnce({
+      pushEnabled: true,
+      chatEnabled: false,
+      errandEnabled: true,
+    });
+    await act(async () => find("알림 설정 새로고침").props.onPress());
+    expect(ctx.listPushDevices).toHaveBeenCalledTimes(2);
+    expect(find("채팅 알림").props.value).toBe(false);
+    expect(tree.root.findAllByProps({ accessibilityRole: "alert" })).toHaveLength(0);
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test("only an explicit missing device response removes its row", async () => {
+  const ctx = setupScreen();
+  ctx.updatePushDevice
+    .mockRejectedValueOnce({ status: 404, data: { code: "NOT_FOUND" } })
+    .mockRejectedValueOnce({ status: 404, data: { code: "PUSH_DEVICE_NOT_FOUND" } });
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(React.createElement(ctx.Screen));
+    });
+    const target = () => tree.root.findAllByProps({ accessibilityLabel: "inst-1 기기 채팅" });
+    await act(async () => target()[0].props.onValueChange(false));
+    expect(target()).toHaveLength(1);
+    await act(async () =>
+      tree.root.findByProps({ accessibilityLabel: "기기 등록 제거" }).props.onPress()
+    );
+    const confirmation = () => tree.root.findAllByProps({ accessibilityLabel: "기기 제거 확인" });
+    expect(confirmation()).toHaveLength(1);
+    await act(async () => target()[0].props.onValueChange(false));
+    expect(target()).toHaveLength(0);
+    expect(confirmation()).toHaveLength(0);
+    expect(tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toMatch(
+      /목록에서 제외/
+    );
+    expect(ctx.listPushDevices).toHaveBeenCalledTimes(1);
   } finally {
     if (tree) await act(async () => tree.unmount());
   }

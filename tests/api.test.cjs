@@ -617,6 +617,47 @@ test("notice preference reads a boolean and PATCH changes only noticeEnabled", a
   assert.deepEqual(JSON.parse(h.calls[1].options.body), { noticeEnabled: false });
 });
 
+test("notification updates require confirmation of sent fields, including false", async () => {
+  const h = harness();
+  await h.load("src/services/session.js").saveSession({ accessToken: "fixture-token" });
+  const { updateNotificationPreferences } = h.load("src/services/api/settings/settingsApi.js");
+  const reply = { pushEnabled: true, chatEnabled: false, errandEnabled: true };
+  for (const expected of [{ noticeEnabled: false }, { pushEnabled: false, chatEnabled: false }]) {
+    h.setReply(200, reply);
+    await assert.rejects(updateNotificationPreferences(expected), { code: "UNCONFIRMED_PATCH" });
+  }
+  h.setReply(200, reply);
+  assert.deepEqual({ ...(await updateNotificationPreferences({ chatEnabled: false })) }, reply);
+  h.setReply(403, { code: "FORBIDDEN" });
+  await assert.rejects(updateNotificationPreferences({ chatEnabled: true }), { status: 403 });
+});
+
+test("profile changes must be confirmed before applying display defaults", async () => {
+  const h = harness();
+  await h.load("src/services/session.js").saveSession({ accessToken: "fixture-token" });
+  const { updateProfile } = h.load("src/services/api/mypageApi.js");
+  const initial = { id: 1, email: "example@example.invalid", nickname: "이전 이름" };
+  for (const changes of [
+    { nickname: "다른 이름" },
+    { avatarId: "default" },
+    { introduction: "" },
+  ]) {
+    h.setReply(200, initial);
+    await assert.rejects(updateProfile(changes), { code: "UNCONFIRMED_PATCH" });
+  }
+  h.setReply(200, { ...initial, nickname: "새 이름", introduction: "", avatarId: "heart" });
+  const result = await updateProfile({ nickname: " 새 이름 ", introduction: "  " });
+  assert.equal(result.nickname, "새 이름");
+  assert.equal(result.introduction, "");
+  assert.equal(result.avatarId, "heart");
+  assert.deepEqual(JSON.parse(h.calls.at(-1).options.body), {
+    nickname: "새 이름",
+    introduction: "",
+  });
+  h.setReply(400, { code: "VALIDATION_FAILED" });
+  await assert.rejects(updateProfile({ nickname: "다른 이름" }), { status: 400 });
+});
+
 test("HTTP handling: empty responses, validation errors, HTML, cancellation, expired session", async () => {
   const local = harness(),
     api = local.load("src/services/api/api.js"),

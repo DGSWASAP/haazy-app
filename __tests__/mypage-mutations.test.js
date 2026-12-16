@@ -161,6 +161,23 @@ test("profile_rejection_preserves_draft_without_success_or_navigation", async ()
   expect(alerts.mock.calls.some(([title]) => title === "저장 완료")).toBe(false);
 });
 
+test.each([{ code: "UNCONFIRMED_PATCH" }, { status: 200 }])(
+  "an unconfirmed profile save retains the draft for another try (%p)",
+  async failure => {
+    const update = jest.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce({});
+    const { renderer, alerts, router } = await mountProfileEditor(update);
+    await editNickname(renderer);
+    await act(async () => saveButton(renderer).props.onPress());
+    expect(alerts).toHaveBeenCalledWith("저장 확인", expect.stringContaining("저장 결과"));
+    expect(renderer.root.findByProps({ placeholder: "닉네임 입력" }).props.value).toBe("새별명");
+    expect(router.back).not.toHaveBeenCalled();
+    expect(saveButton(renderer).props.disabled).toBe(false);
+    await act(async () => saveButton(renderer).props.onPress());
+    expect(update).toHaveBeenLastCalledWith({ nickname: "새별명" }, "token-a");
+    expect(alerts.mock.calls.at(-1)[0]).toBe("저장 완료");
+  }
+);
+
 test("profile_pending_then_network_failure_restores_save_button", async () => {
   let rejectSave;
   const pending = new Promise((_, reject) => {
