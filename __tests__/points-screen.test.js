@@ -47,6 +47,7 @@ async function screen(
 ) {
   const requests = [];
   const updatePreviewPoints = jest.fn();
+  const readPreviewPoints = admin.readPreviewPoints ?? jest.fn(async () => 0);
   const alerts = jest.fn();
   const refreshProfile = jest.fn(async () => {});
   const accountScope = async () => ({ token: "admin-token", signal: new AbortController().signal });
@@ -123,7 +124,7 @@ async function screen(
           profile: { id: owner, grade: admin.searchUsers ? "ADMIN" : "BRONZE" },
           stats: { points: balance },
           refreshProfile,
-          previewPointsDelta: 0,
+          readPreviewPoints,
           updatePreviewPoints,
         }),
       },
@@ -155,6 +156,7 @@ async function screen(
       requests,
       alerts,
       updatePreviewPoints,
+      readPreviewPoints,
       refreshProfile,
       setBalance: async value => {
         balance = value;
@@ -193,8 +195,9 @@ test.each(["ios", "web"])("admin selects and retries the same real charge on %s"
     .mockRejectedValueOnce(new Error("연결 끊김"))
     .mockResolvedValue();
   return screen(
-    async ({ root, alerts, updatePreviewPoints }) => {
+    async ({ root, alerts, updatePreviewPoints, readPreviewPoints }) => {
       const control = label => root().findByProps({ accessibilityLabel: label }).props;
+      expect(readPreviewPoints).not.toHaveBeenCalled();
       await act(async () => control("포인트 충전하기").onPress());
       expect(control("포인트 금액 확인").disabled).toBe(true);
       await act(async () => control("충전 대상 이메일 검색").onChangeText("Stu"));
@@ -365,6 +368,75 @@ const allTexts = root =>
     .findAllByType("Text")
     .map(node => [node.props.children].flat().join(""))
     .join(" | ");
+
+test("reading the preview permits history but prevents charging against an unknown balance", () => {
+  const pending = deferred();
+  return screen(
+    async ({ root, requests, updatePreviewPoints }) => {
+      const charge = () => root().findByProps({ accessibilityLabel: "포인트 충전하기" }).props;
+      expect(requests).toHaveLength(1);
+      expect(charge().disabled).toBe(true);
+      expect(allTexts(root())).toContain("충전 체험 포인트 확인 중");
+      await act(async () => charge().onPress());
+      expect(root().findByType("Modal").props.visible).toBe(false);
+      await act(async () => pending.resolve(250));
+      expect(allTexts(root())).toContain("충전 체험 포인트: 250 P");
+      await act(async () => charge().onPress());
+      await act(async () => root().findByType("TextInput").props.onChangeText("100"));
+      await act(async () =>
+        root().findByProps({ accessibilityLabel: "포인트 금액 확인" }).props.onPress()
+      );
+      expect(updatePreviewPoints).toHaveBeenCalledWith(350);
+      expect(allTexts(root())).toContain("충전 체험 포인트: 350 P");
+    },
+    undefined,
+    { readPreviewPoints: () => pending.promise }
+  );
+});
+
+test("late previews from a blurred screen or another account are ignored", () => {
+  const first = deferred();
+  const second = deferred();
+  const latest = deferred();
+  const readPreviewPoints = jest
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockReturnValueOnce(latest.promise);
+  return screen(
+    async ({ root, setFocused, switchOwner }) => {
+      await setFocused(false);
+      await setFocused(true);
+      await switchOwner();
+      await act(async () => latest.resolve(88));
+      await act(async () => first.resolve(123));
+      await act(async () => second.resolve(456));
+      expect(allTexts(root())).toContain("충전 체험 포인트: 88 P");
+      expect(allTexts(root())).not.toMatch(/123 P|456 P/);
+    },
+    undefined,
+    { readPreviewPoints }
+  );
+});
+
+test("a failed point preview can be retried without refetching transaction history", () => {
+  const readPreviewPoints = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(0);
+  return screen(
+    async ({ root, requests }) => {
+      const control = label => root().findByProps({ accessibilityLabel: label }).props;
+      expect(control("포인트 충전하기").disabled).toBe(true);
+      await act(async () => control("충전 체험 포인트 다시 확인").onPress());
+      expect(allTexts(root())).toContain("충전 체험 포인트: 0 P");
+      expect(control("포인트 충전하기").disabled).toBe(false);
+      expect(requests).toHaveLength(1);
+    },
+    undefined,
+    { readPreviewPoints }
+  );
+});
 
 test("point_summary_shows_server_amounts_and_keeps_unknown_values_unknown", () =>
   screen(
