@@ -17,6 +17,7 @@ import {
 import { watchChatRooms } from "../../services/api/chat/chatRealtime";
 import { deleteChatPhoto, sendChatPhoto } from "../../services/api/chat/chatPhotoApi";
 import { getSession } from "../../services/session";
+import { photoDeleteDeadline } from "../../services/chatPhotoDeletion";
 
 export default function ChatRoomScreen() {
   const params = useLocalSearchParams();
@@ -235,6 +236,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
         loading: false,
         needsSync: false,
         refreshPhotos: photoIds.current.size > 0,
+        deleting: new Set(),
         permission: null,
       };
       foreground.current = scope;
@@ -285,17 +287,24 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
   async function removePhoto(messageId) {
     const scope = foreground.current,
       permission = scope?.permission;
-    if (!permission) return false;
+    if (!permission || scope.deleting.has(messageId)) return false;
+    const photo = messages.find(item => item.id === messageId);
+    if (!photoDeleteDeadline(photo, userId, conversationId)) return false;
     const { signal } = scope.controller;
-    const message = await deleteChatPhoto(
-      conversationId,
-      messageId,
-      signal,
-      permission.accessToken
-    );
-    if (signal.aborted || scope.permission !== permission) return false;
-    mergeMessages([message]);
-    return true;
+    scope.deleting.add(messageId);
+    try {
+      const message = await deleteChatPhoto(
+        conversationId,
+        messageId,
+        signal,
+        permission.accessToken
+      );
+      if (signal.aborted || scope.permission !== permission) return false;
+      mergeMessages([message]);
+      return true;
+    } finally {
+      scope.deleting.delete(messageId);
+    }
   }
 
   const otherMembers =

@@ -31,6 +31,7 @@ import ChatMessageMenu from "../../components/chat/ChatMessageMenu";
 import ChatPhoto from "../../components/chat/ChatPhoto";
 import SharedPostCard from "../../components/chat/SharedPostCard";
 import { saveChatPhoto } from "../../services/api/chat/chatPhotoSave";
+import { photoDeleteDeadline } from "../../services/chatPhotoDeletion";
 import { useReducedMotion } from "../../components/GlassSelection";
 
 const BLUE = "#4BA5FF";
@@ -404,6 +405,9 @@ export default function ChatScreen({
   const [menu, setMenu] = useState(null);
   const selected = menu && messages.find(message => message.id === menu.id);
   const selectedActions = selected && messageActions(selected, onDeletePhoto);
+  const deleteUntil = selectedActions?.canDelete
+    ? photoDeleteDeadline(selected, photoOwnerId, conversationId)
+    : null;
   const closeMenu = useCallback(() => {
     openingMenu.current = null;
     setMenu(null);
@@ -835,7 +839,8 @@ export default function ChatScreen({
                 ? signal => saveChatPhoto(conversationId, selected.id, signal)
                 : undefined
             }
-            onDelete={selectedActions.canDelete ? () => onDeletePhoto(selected.id) : undefined}
+            deleteUntil={deleteUntil}
+            onDelete={deleteUntil ? () => onDeletePhoto(selected.id) : undefined}
           />
         ) : null}
       </SafeAreaView>
