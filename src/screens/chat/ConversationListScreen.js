@@ -24,6 +24,8 @@ import ConversationRow from "../../components/chat/ConversationRow";
 import ChatManagementForm from "./ChatManagementForm";
 import NotificationInboxButton from "./NotificationInboxButton";
 
+const ROOM_UPDATE_INTERVAL_MS = 150;
+
 export default function ConversationListScreen({ onSelectConversation }) {
   const router = useRouter();
   const listRef = useRef(null);
@@ -55,12 +57,31 @@ export default function ConversationListScreen({ onSelectConversation }) {
     force = false,
     queue = false,
     append = false,
+    fromEvent = false,
   } = {}) {
     const scope = foreground.current;
     if (!scope) return false;
-    if (scope.pending && !force) {
-      if (queue) scope.needsRefresh = true;
+    if ((scope.pending && !force) || (fromEvent && scope.eventTimer != null)) {
+      if (queue || fromEvent) scope.needsRefresh = true;
       return false;
+    }
+    function flushUpdates() {
+      if (
+        foreground.current === scope &&
+        scope.needsRefresh &&
+        !scope.pending &&
+        scope.eventTimer == null
+      )
+        void loadConversations({ fromEvent: true });
+    }
+    // 첫 알림은 즉시 반영하고 이어지는 알림은 현재 조회와 짧은 대기 구간이 끝나면 모아서 확인한다.
+    // 다음 페이지 조회는 이미 표시한 방의 변경을 확인하지 않으므로 예약을 유지한다.
+    if (!append) scope.needsRefresh = false;
+    if (fromEvent) {
+      scope.eventTimer = setTimeout(() => {
+        scope.eventTimer = null;
+        flushUpdates();
+      }, ROOM_UPDATE_INTERVAL_MS);
     }
     scope.pending?.abort();
     const controller = new AbortController();
@@ -88,11 +109,11 @@ export default function ConversationListScreen({ onSelectConversation }) {
       setRetryAppend(false);
       setError(null);
       if (!scope.socket) {
-        const refresh = () => {
-          if (foreground.current === scope) return loadConversations({ queue: true });
+        const refresh = (fromEvent = false) => {
+          if (foreground.current === scope) return loadConversations({ queue: true, fromEvent });
         };
         scope.socket = watchChatRooms({
-          onUpdate: refresh,
+          onUpdate: () => refresh(true),
           onReady() {
             if (foreground.current !== scope) return;
             setLiveError(null);
@@ -115,10 +136,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
       if (!controller.signal.aborted) {
         scope.pending = null;
         setIsLoading(false);
-        if (scope.needsRefresh) {
-          scope.needsRefresh = false;
-          void loadConversations();
-        }
+        flushUpdates();
       }
     }
   }, []);
@@ -145,6 +163,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
       const interval = setInterval(() => loadConversations(), CHAT_REFRESH_INTERVAL_MS);
       return () => {
         clearInterval(interval);
+        clearTimeout(scope.eventTimer);
         foreground.current = null;
         scope.pending?.abort();
         scope.socket?.close();
