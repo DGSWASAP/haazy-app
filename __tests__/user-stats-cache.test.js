@@ -19,6 +19,42 @@ test("cleared_cache_cannot_reappear_from_memory_after_storage_read_failure", asy
   await cache.clearCachedUserStats(1);
   failRead = true;
   expect(await cache.getCachedUserStats(1, revision)).toBeNull();
+  await expect(cache.getCachedUserStats(1, revision, { strict: true })).rejects.toThrow(
+    "read failed"
+  );
+});
+
+test("point reads do not hold the session queue and reject a late result after switching account", async () => {
+  const started = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const { cache, session, revision } = await harness({
+    "react-native": { Platform: { OS: "android" }, NativeModules: { RNCAsyncStorage: {} } },
+    "@react-native-async-storage/async-storage": {
+      getItem: async () => {
+        started.resolve();
+        return pending.promise;
+      },
+    },
+  });
+  const reading = cache.getCachedUserStats(1, revision, { strict: true });
+  await started.promise;
+  await session.saveSession({ accessToken: "second-login" });
+  pending.resolve(JSON.stringify({ version: 2, ownerId: 1, previewPointsDelta: 500 }));
+  await expect(reading).rejects.toThrow(/로그인/);
+});
+
+test("a missing preview starts empty but a different owner or invalid value cannot be spent as zero", async () => {
+  let raw = null;
+  const { cache, revision } = await harness({
+    "react-native": { Platform: { OS: "android" }, NativeModules: { RNCAsyncStorage: {} } },
+    "@react-native-async-storage/async-storage": { getItem: async () => raw },
+  });
+  const read = () => cache.getCachedUserStats(1, revision, { strict: true });
+  await expect(read()).resolves.toBeNull();
+  raw = JSON.stringify({ version: 2, ownerId: 2, previewPointsDelta: 200 });
+  await expect(read()).rejects.toThrow(/충전 체험/);
+  raw = JSON.stringify({ version: 2, ownerId: 1, previewPointsDelta: -100 });
+  await expect(read()).rejects.toThrow(/충전 체험/);
 });
 
 test("display_cache_clear_propagates_storage_failure", async () => {

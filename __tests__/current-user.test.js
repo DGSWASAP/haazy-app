@@ -30,6 +30,7 @@ async function mount({
   let snapshot = { accessToken: "a", revision: 1, identityRevision: 1 };
   let listener;
   const readCache = jest.fn(async () => cacheValue);
+  const writePreview = jest.fn(async () => true);
   const load = createLoader({
     "../services/session": {
       getSession: async () => snapshot,
@@ -49,7 +50,7 @@ async function mount({
       getCachedUserStats: readCache,
       clearCachedUserStats: async () => {},
       clearDisplayCache,
-      setPreviewPointsDelta: async () => true,
+      setPreviewPointsDelta: writePreview,
     },
   });
   const { CurrentUserProvider, useCurrentUser, useIdentityRevision } = load(
@@ -80,6 +81,7 @@ async function mount({
   });
   return {
     readCache,
+    writePreview,
     get value() {
       return value;
     },
@@ -120,14 +122,15 @@ test("cache_is_opened_only_after_valid_identity_and_never_supplies_unverified_st
     expect(h.readCache).not.toHaveBeenCalled();
     await act(async () => request.resolve(profile(1)));
     expect(h.value.profile.nickname).toBe("별명1");
-    expect(h.readCache).toHaveBeenCalledWith(1, 1);
+    expect(h.readCache).not.toHaveBeenCalled();
+    await expect(h.value.readPreviewPoints()).resolves.toBe(500);
+    expect(h.readCache).toHaveBeenCalledWith(1, 1, { strict: true });
     expect(h.value.stats).toEqual({
       points: null,
       heldPoints: null,
       errandsCount: null,
       postsCount: null,
     });
-    expect(h.value.previewPointsDelta).toBe(500);
   } finally {
     await h.dispose();
   }
@@ -161,11 +164,13 @@ test("late_account_a_profile_cannot_replace_account_b_and_logout_clears_visible_
     expect(h.value.profile.nickname).toBe("별명2");
     await act(async () => first.resolve(profile(1)));
     expect(h.value.profile.nickname).toBe("별명2");
+    expect(h.readCache).not.toHaveBeenCalled();
+    await expect(h.value.readPreviewPoints()).resolves.toBe(0);
     expect(h.readCache.mock.calls.map(([id]) => id)).toEqual([2]);
     await h.change(null, "logout");
     expect(h.value.status).toBe("anonymous");
     expect(h.value.profile).toBeNull();
-    expect(h.value.previewPointsDelta).toBe(0);
+    await expect(h.value.readPreviewPoints()).rejects.toThrow(/로그인/);
   } finally {
     await h.dispose();
   }
@@ -203,14 +208,31 @@ test("successful_profile_patch_updates_shared_state_without_relying_on_another_g
   }
 });
 
-test("initial_preview_restoration_finishes_before_charge_controls_can_mount", async () => {
+test("home and profile refresh do not wait for the point preview", async () => {
   const cached = pending();
   const h = await mount({ cacheValue: cached.promise });
   try {
-    expect(h.value.status).toBe("restoring");
-    await act(async () => cached.resolve({ previewPointsDelta: 500 }));
     expect(h.value.status).toBe("authenticated");
-    expect(h.value.previewPointsDelta).toBe(500);
+    await act(async () => h.value.refreshProfile());
+    expect(h.readCache).not.toHaveBeenCalled();
+    const reading = h.value.readPreviewPoints();
+    cached.resolve({ previewPointsDelta: 500 });
+    await expect(reading).resolves.toBe(500);
+  } finally {
+    cached.resolve(null);
+    await h.dispose();
+  }
+});
+
+test("a preview requested before the same account signs in again cannot complete", async () => {
+  const cached = pending();
+  const h = await mount({ cacheValue: cached.promise });
+  try {
+    const reading = h.value.readPreviewPoints();
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    cached.resolve({ previewPointsDelta: 500 });
+    await expect(reading).rejects.toThrow(/로그인/);
+    expect(h.value.profile.id).toBe(1);
   } finally {
     cached.resolve(null);
     await h.dispose();
@@ -284,7 +306,7 @@ test("server balance including zero is authoritative and never includes local pr
   });
   try {
     expect(h.value.stats.points).toBe(3800);
-    expect(h.value.previewPointsDelta).toBe(700);
+    await expect(h.value.readPreviewPoints()).resolves.toBe(700);
     balance = 0;
     await act(async () => h.value.refreshStats());
     expect(h.value.stats.points).toBe(0);
@@ -331,7 +353,7 @@ test("updating preview points does not rerender identity subscribers or refetch 
     identityRender.mockClear();
     getProfile.mockClear();
     for (const amount of [10, 20, 30]) await act(async () => h.value.updatePreviewPoints(amount));
-    expect(h.value.previewPointsDelta).toBe(30);
+    expect(h.writePreview).toHaveBeenLastCalledWith(1, 30, 1);
     expect(getProfile).toHaveBeenCalledTimes(0);
     expect(identityRender).toHaveBeenCalledTimes(0);
     await h.change({ accessToken: "b", identityRevision: 2, revision: 2 });
