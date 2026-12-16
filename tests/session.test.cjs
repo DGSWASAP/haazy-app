@@ -2,7 +2,12 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const createLoader = require("./helpers/load-module.cjs");
 
-function sessionHarness({ platform = "web", storage = new Map(), failWrite = () => false } = {}) {
+function sessionHarness({
+  platform = "web",
+  storage = new Map(),
+  failWrite = () => false,
+  readMobile = async key => storage.get(key) || null,
+} = {}) {
   const put = async (key, value) => {
     if (failWrite(key)) throw new Error("storage failed");
     storage.set(key, value);
@@ -17,7 +22,7 @@ function sessionHarness({ platform = "web", storage = new Map(), failWrite = () 
     {
       "react-native": { Platform: { OS: platform } },
       "expo-secure-store": {
-        getItemAsync: async key => storage.get(key) || null,
+        getItemAsync: readMobile,
         setItemAsync: put,
         deleteItemAsync: async key => storage.delete(key),
       },
@@ -42,6 +47,86 @@ function sessionHarness({ platform = "web", storage = new Map(), failWrite = () 
 }
 
 const refreshToken = "a".repeat(43);
+
+test("overlapping native session reads share storage but validate each caller independently", async () => {
+  let reads = 0;
+  const storage = new Map();
+  const { session } = sessionHarness({
+    platform: "android",
+    storage,
+    readMobile: async key => {
+      reads++;
+      return storage.get(key) || null;
+    },
+  });
+  await session.saveSession({ accessToken: "previous", refreshToken });
+  await session.saveSession({ accessToken: "current", refreshToken: "b".repeat(43) });
+  const current = await session.getSession();
+  await session.replaceSession(current.revision, { accessToken: "rotated" });
+  reads = 0;
+  const [old, currentKey, rotated, token, snapshot] = await Promise.all([
+    session.getSession("previous"),
+    session.getSession("current"),
+    session.getSession("rotated"),
+    session.getAccessToken(),
+    session.getSession(),
+  ]);
+  assert.equal(reads, 1);
+  assert.equal(old, null);
+  assert.equal(token, "rotated");
+  assert.equal(currentKey.accessToken, token);
+  assert.equal(rotated.accessToken, token);
+  assert.equal(Object.hasOwn(snapshot, "pendingLogouts"), false);
+  rotated.accessToken = "changed locally";
+  assert.equal(snapshot.accessToken, token);
+  assert.equal((await session.getSession()).accessToken, token);
+  assert.equal(reads, 2);
+});
+
+test("queued session writes and sign out separate in-flight reads, even before storage resolves", async () => {
+  const { session } = sessionHarness({ platform: "ios" });
+  await session.saveSession({ accessToken: "first" });
+  const before = session.getSession();
+  const login = session.saveSession({ accessToken: "second" });
+  const second = session.getSession();
+  const stale = session.getSession("first");
+  const logout = session.clearSession();
+  const after = session.getSession();
+  assert.equal((await before).accessToken, "first");
+  await login;
+  assert.equal((await second).accessToken, "second");
+  assert.equal(await stale, null);
+  await logout;
+  assert.equal(await after, null);
+});
+
+test("a rejected native read reaches all waiters and never poisons the next attempt", async () => {
+  let reads = 0;
+  const { session } = sessionHarness({
+    platform: "ios",
+    readMobile: async () => {
+      if (++reads === 1) throw new Error("read unavailable");
+      return JSON.stringify({ version: 1, accessToken: "recovered", expiresAt: null });
+    },
+  });
+  await Promise.all([
+    assert.rejects(session.getSession(), /read unavailable/),
+    assert.rejects(session.getAccessToken(), /read unavailable/),
+  ]);
+  assert.equal(await session.getAccessToken(), "recovered");
+  assert.equal(reads, 2);
+});
+
+test("parallel web callers still observe changes from other tabs", async () => {
+  let reads = 0;
+  const storage = new Map();
+  storage.get = key => (key === "userToken" ? ["first", "second"][reads++] : null);
+  const { session } = sessionHarness({ storage });
+  const [first, second] = await Promise.all([session.getSession(), session.getSession()]);
+  assert.equal(first.accessToken, "first");
+  assert.equal(second.accessToken, "second");
+  assert.notEqual(first.identityRevision, second.identityRevision);
+});
 
 test("legacy_session_migrates_only_after_new_record_is_saved", async () => {
   const storage = new Map([
