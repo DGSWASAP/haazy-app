@@ -5,7 +5,7 @@ import { boardLayout } from "../../constants/theme/boardLayout";
 import { SEMANTIC } from "../../constants/theme/color";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -18,21 +18,11 @@ import {
 } from "react-native";
 import { ROUTES } from "../../routes/routes";
 import { listErrands } from "../../services/api/errand/errandApi";
-import { listLostItems } from "../../services/api/lostFound/lostFoundApi";
+import { listLostItems, listLostPage } from "../../services/api/lostFound/lostFoundApi";
 import { getAccessToken } from "../../services/session";
+import { boardView, emptyBoards, mergeBoards } from "./explorePages";
 
 const PAGE_SIZE = 20;
-
-function chronologicalKey({ createdAt }) {
-  if (typeof createdAt !== "string") return 0n;
-  const fraction = /\.\d{3}(\d{1,6})(?=Z|[+-]\d{2}:?\d{2}|$)/i.exec(createdAt);
-  const milliseconds = Date.parse(
-    fraction ? createdAt.replace(fraction[0], fraction[0].slice(0, 4)) : createdAt
-  );
-  if (!Number.isFinite(milliseconds)) return 0n;
-  // Date.parse normalizes the time zone but only preserves the first three fractional digits.
-  return BigInt(milliseconds) * 1_000_000n + BigInt((fraction?.[1] ?? "").padEnd(6, "0"));
-}
 
 function unpackPage(response) {
   if (Array.isArray(response)) {
@@ -49,107 +39,67 @@ export default function LostFoundScreen() {
   const { board, q } = useLocalSearchParams();
   const filter = board === "errand" || board === "lost" ? board : "all";
   const query = typeof q === "string" ? q.trim() : "";
-  const [items, setItems] = useState([]);
+  const [boards, setBoards] = useState(emptyBoards);
   const [searchInput, setSearchInput] = useState({ query, value: query });
   const keyword = searchInput.query === query ? searchInput.value : query;
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [errandBoundary, setErrandBoundary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [errandFailure, setErrandFailure] = useState(null);
-  const [lostFailure, setLostFailure] = useState(null);
   const pending = useRef(null);
-  const failure = errandFailure ?? lostFailure;
+  const failure = loading || loadingMore ? null : (boards.errand.failure ?? boards.lost.failure);
+  const offset = new Date().getTimezoneOffset();
+  const { items, next } = useMemo(() => boardView(boards, offset), [boards, offset]);
 
   if (searchInput.query !== query) setSearchInput({ query, value: query });
 
   const loadItems = useCallback(
-    async (action = "refresh", nextPage = 0) => {
-      const append = action === "append";
-      const lostOnly = action === "lost";
-      const readErrands = filter !== "lost" && !lostOnly;
-      const readLost = filter !== "errand" && !append && action !== "errand";
+    async (action = "refresh", page = 0, reuse = false) => {
+      const readErrands = filter !== "lost" && action !== "lost";
+      const readLost = filter !== "errand" && action !== "errand";
       if (action !== "refresh" && pending.current) return;
       pending.current?.abort();
       const controller = new AbortController();
+      const { signal } = controller;
       pending.current = controller;
-      if (append) setLoadingMore(true);
-      else {
-        setLoading(true);
-        setLoadingMore(false);
-        if (action === "refresh" || readLost) setLostFailure(null);
-      }
-      if (!lostOnly) setErrandFailure(null);
+      setLoading(page === 0);
+      setLoadingMore(page > 0);
       try {
-        const token = await getAccessToken();
-        if (controller.signal.aborted) return;
-        const [errands, lost] = await Promise.allSettled([
-          !readErrands
-            ? Promise.resolve({ content: [], totalPages: 0 })
-            : listErrands(
-                { keyword: query.trim() || undefined, page: nextPage, size: PAGE_SIZE },
-                token,
-                controller.signal
-              ),
-          readLost ? listLostItems(token, controller.signal) : Promise.resolve([]),
-        ]);
-        if (controller.signal.aborted) return;
-        const result =
-          readErrands && errands.status === "fulfilled" ? unpackPage(errands.value) : null;
-        const lostItems = lost.status === "fulfilled" ? lost.value : [];
-        const nextItems = [
-          ...(result?.items ?? []).map(item => ({ ...item, board: "errand" })),
-          ...lostItems
-            .filter(item =>
+        const session = getAccessToken();
+        async function readErrandPage() {
+          const token = await session;
+          if (signal.aborted) return;
+          const result = await listErrands(
+            { keyword: query || undefined, page, size: PAGE_SIZE, reuse },
+            token,
+            signal
+          );
+          return unpackPage(result);
+        }
+
+        async function readLostPage() {
+          const token = await session;
+          if (signal.aborted) return;
+          if (!query) return listLostPage(token, signal, { page, reuse });
+          // The lost-items endpoint has no keyword filter. Search every page on explicit search.
+          const rows = await listLostItems(token, signal, { reuse: false });
+          const term = query.toLocaleLowerCase();
+          return {
+            items: rows.filter(item =>
               `${item.title} ${item.content || ""} ${item.location || ""}`
                 .toLocaleLowerCase()
-                .includes(query.toLocaleLowerCase())
-            )
-            .map(item => ({ ...item, board: "lost" })),
-        ];
-        setItems(current =>
-          [
-            ...new Map(
-              [
-                ...current.filter(
-                  item =>
-                    append ||
-                    (item.board === "errand"
-                      ? !readErrands || errands.status === "rejected"
-                      : !readLost || lost.status === "rejected")
-                ),
-                ...nextItems,
-              ].map(item => [`${item.board}-${item.id}`, item])
-            ).values(),
-          ]
-            // Offset-less timestamps follow the device time zone at the time of this sort.
-            .map(item => ({ item, key: chronologicalKey(item) }))
-            .sort((a, b) => Number(b.key - a.key))
-            .map(({ item }) => item)
-        );
-        if (result) {
-          const boundary = result.items.reduce((earliest, item) => {
-            const key = chronologicalKey(item);
-            return earliest === null || key < earliest ? key : earliest;
-          }, null);
-          setErrandBoundary(previous => (append && boundary === null ? previous : boundary));
-          setHasMore(result.hasMore);
-          setPage(nextPage);
+                .includes(term)
+            ),
+            hasMore: false,
+          };
         }
-        if (errands.status === "rejected")
-          setErrandFailure({
-            error: errands.reason,
-            action: append ? "append" : "errand",
-            page: nextPage,
-          });
-        if (lost.status === "rejected") setLostFailure({ error: lost.reason, action: "lost" });
-      } catch (loadError) {
-        if (controller.signal.aborted) return;
-        if (lostOnly) setLostFailure({ error: loadError, action });
-        else setErrandFailure({ error: loadError, action, page: nextPage });
+
+        const [errand, lost] = await Promise.allSettled([
+          readErrands ? readErrandPage() : null,
+          readLost ? readLostPage() : null,
+        ]);
+        if (signal.aborted) return;
+        setBoards(current => mergeBoards(current, { errand, lost }, page));
       } finally {
-        if (pending.current === controller && !controller.signal.aborted) {
+        if (pending.current === controller && !signal.aborted) {
           pending.current = null;
           setLoading(false);
           setLoadingMore(false);
@@ -161,16 +111,13 @@ export default function LostFoundScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setItems([]);
-      setPage(0);
-      setHasMore(false);
-      setErrandBoundary(null);
-      loadItems();
+      setBoards(emptyBoards);
+      loadItems("refresh", 0, !query);
       return () => {
         pending.current?.abort();
         pending.current = null;
       };
-    }, [loadItems])
+    }, [loadItems, query])
   );
 
   function search() {
@@ -183,6 +130,11 @@ export default function LostFoundScreen() {
   function retry() {
     if (failure.error?.status === 401) router.push(ROUTES.LOGIN);
     else loadItems(failure.action, failure.page);
+  }
+
+  function loadMore() {
+    if (!loading && !loadingMore && next && !boards[next].failure)
+      loadItems(next, boards[next].page + 1);
   }
 
   const header = (
@@ -249,16 +201,6 @@ export default function LostFoundScreen() {
     </View>
   );
 
-  // Older lost items stay buffered until the errand cursor has reached their date.
-  const visibleItems =
-    filter === "all" && hasMore
-      ? items.filter(
-          item =>
-            item.board === "errand" ||
-            (errandBoundary !== null && chronologicalKey(item) >= errandBoundary)
-        )
-      : items;
-
   let listContent = null;
   if (loading && items.length === 0) {
     listContent = (
@@ -302,7 +244,7 @@ export default function LostFoundScreen() {
       {header}
       <FlatList
         contentContainerStyle={styles.listContent}
-        data={listContent ? [] : visibleItems}
+        data={listContent ? [] : items}
         numColumns={2}
         columnWrapperStyle={styles.gridRow}
         keyExtractor={item => `${item.board}-${item.id}`}
@@ -319,11 +261,18 @@ export default function LostFoundScreen() {
                   : "일부 게시글을 불러오지 못했습니다. 다시 시도"}
               </Text>
             </Pressable>
+          ) : next && !loading ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="게시글 더 불러오기"
+              onPress={loadMore}
+              style={[styles.retryButton, { alignSelf: "center" }]}
+            >
+              <Text style={styles.retryText}>게시글 더 불러오기</Text>
+            </Pressable>
           ) : null
         }
-        onEndReached={() => {
-          if (!loading && !loadingMore && !errandFailure && hasMore) loadItems("append", page + 1);
-        }}
+        onEndReached={loadMore}
         onEndReachedThreshold={0.35}
         refreshControl={
           <RefreshControl

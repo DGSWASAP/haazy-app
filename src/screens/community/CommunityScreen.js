@@ -53,6 +53,8 @@ function CommunityContent({ profile }) {
   const [nextPage, setNextPage] = useState(null);
   const [loadMoreError, setLoadMoreError] = useState("");
   const [communityMode, setCommunityMode] = useState("highlights");
+  const [nearCommunity, setNearCommunity] = useState(false);
+  const readPosts = communityMode === "feed" || nearCommunity;
   const [searchQuery, setSearchQuery] = useState(null);
   const [screen, setScreen] = useState("feed");
   const [selected, setSelected] = useState(null);
@@ -151,7 +153,12 @@ function CommunityContent({ profile }) {
       } catch (e) {
         if (controller.signal.aborted) return;
         const message = e?.message || "게시글 목록을 불러오지 못했습니다.";
-        if (append) setLoadMoreError(message);
+        if ([401, 403, 404].includes(e?.status)) {
+          setPosts([]);
+          setNextPage(null);
+          setToken("");
+          setError(message);
+        } else if (append) setLoadMoreError(message);
         else setError(message);
       } finally {
         if (!controller.signal.aborted) {
@@ -274,20 +281,22 @@ function CommunityContent({ profile }) {
         if (link) openPost(link);
         else {
           showScreen("feed");
-          load();
+          setCommunityMode("feed");
+          if (readPosts) load();
         }
       } else if (mutation.current) {
         void observeWrite(mutation.current, owner);
       } else if (view.current.screen === "detail") {
         openPost(view.current.id, true);
       } else if (view.current.screen === "feed") {
-        load();
+        if (readPosts) load();
+        else setReadKind(null);
       }
       return () => {
         focus.current = null;
         cancelRead();
       };
-    }, [cancelRead, load, observeWrite, openPost, postId, profile?.id, showScreen])
+    }, [cancelRead, readPosts, load, observeWrite, openPost, postId, profile?.id, showScreen])
   );
 
   function submitWrite(send, onSuccess, creating = false) {
@@ -507,19 +516,23 @@ function CommunityContent({ profile }) {
           onLikeChange={rememberPostLike}
           onCountsChange={rememberCounts}
           community={communityMode}
-          onCommunityChange={setCommunityMode}
+          onCommunityApproach={readPosts ? undefined : () => setNearCommunity(true)}
+          onCommunityChange={mode => {
+            setCommunityMode(mode);
+            setNearCommunity(false);
+          }}
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
-          loading={loading}
+          loading={communityMode === "feed" && loading}
           error={error}
           hasMore={nextPage !== null}
           loadingMore={loadingMore}
           loadMoreError={loadMoreError}
           notice={notice}
-          onRefresh={() => load()}
+          onRefresh={() => readPosts && load()}
           onLoadMore={() => nextPage !== null && load(nextPage)}
           onOpen={openPost}
-          authenticated={Boolean(token)}
+          authenticated={Boolean(profile?.id)}
           onLogin={() => router.push(ROUTES.LOGIN)}
           canCompose={Boolean(token) && !loading && !busy}
           onCompose={() => {

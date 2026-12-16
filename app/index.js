@@ -1,13 +1,23 @@
 import { Image } from "expo-image";
 import { Redirect } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import background from "../assets/images/figma/main-background.json";
 import Mascot from "../assets/images/figma/splash-mascot.svg";
 import Wordmark from "../assets/images/wordmark-deco.svg";
 import SessionGate from "../src/components/SessionGate";
 import { SEMANTIC } from "../src/constants/theme/color";
+import { useCurrentUser } from "../src/providers/CurrentUserProvider";
 import { ROUTES } from "../src/routes/routes";
+import { scheduleHomePages } from "../src/services/prepareHomePages";
+
+function HomeEntry() {
+  const { identityRevision } = useCurrentUser();
+  useEffect(() => {
+    scheduleHomePages(identityRevision);
+  }, [identityRevision]);
+  return <Redirect href={ROUTES.HOME} />;
+}
 
 export default function MainPage() {
   const [started, setStarted] = useState(false);
@@ -21,7 +31,7 @@ export default function MainPage() {
   if (started) {
     return (
       <SessionGate>
-        <Redirect href={ROUTES.HOME} />
+        <HomeEntry />
       </SessionGate>
     );
   }

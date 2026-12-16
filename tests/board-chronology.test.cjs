@@ -26,6 +26,7 @@ test("board uses the current time zone when appending and refreshing items", asy
       return (slots[i] ??= { current: initial });
     },
     useCallback: callback => callback,
+    useMemo: factory => factory(),
   };
   function jsx(type, props) {
     if (type === "FlatList") list = props;
@@ -53,9 +54,10 @@ test("board uses the current time zone when appending and refreshing items", asy
       },
     },
     "../../services/api/lostFound/lostFoundApi": {
-      listLostItems: async () => [
-        row("local", refreshing ? "2026-12-11T00:00:00" : "2026-12-10T12:00:00"),
-      ],
+      listLostPage: async () => ({
+        items: [row("local", refreshing ? "2026-12-11T00:00:00" : "2026-12-10T12:00:00")],
+        hasMore: false,
+      }),
     },
     "../../constants/theme/color": { SEMANTIC: {} },
     "../../constants/theme/boardLayout": { boardLayout: {} },

@@ -11,6 +11,7 @@ test("home switches community modes, searches, and opens existing detail routes"
   const onOpen = jest.fn();
   const onCompose = jest.fn();
   const onLoadMore = jest.fn();
+  const onCommunityApproach = jest.fn();
   let reduceMotion = false;
   const reduceMotionListeners = new Set();
   function setReduceMotion(enabled) {
@@ -157,6 +158,7 @@ test("home switches community modes, searches, and opens existing detail routes"
       onCompose,
       hasMore: true,
       onLoadMore,
+      onCommunityApproach,
       canCompose: true,
       onRefresh() {},
     });
@@ -200,6 +202,20 @@ test("home switches community modes, searches, and opens existing detail routes"
 
     expect(root.findByType("FlatList").props.data).toEqual([]);
     expect(root.findByType("FlatList").props.onEndReached).toBeUndefined();
+    const section = root
+      .findAllByType("View")
+      .find(node => node.props.onLayout && node.props.collapsable === false);
+    const scroll = y =>
+      root.findByType("FlatList").props.onScroll({
+        nativeEvent: { contentOffset: { y }, layoutMeasurement: { height: 720 } },
+      });
+    await act(async () => section.props.onLayout({ nativeEvent: { layout: { y: 1460 } } }));
+    await act(async () => scroll(50));
+    expect(onCommunityApproach).not.toHaveBeenCalled();
+    await act(async () => scroll(860));
+    expect(onCommunityApproach).toHaveBeenCalledTimes(1);
+    await act(async () => section.props.onLayout({ nativeEvent: { layout: { y: 480 } } }));
+    expect(onCommunityApproach).toHaveBeenCalledTimes(2);
     expect(root.findByType("ErrandCarousel").props.items.map(item => item.id)).toEqual(["1"]);
     const thumbnail = label => root.findByProps({ accessibilityLabel: label }).findByType("Image");
     expect(thumbnail("책 가져다주세요, 1,000P, 모집중").props.source.uri).toBe(
