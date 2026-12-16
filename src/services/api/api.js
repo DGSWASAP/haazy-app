@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { sendWithPhotoSharing } from "./photoRequests";
 import {
   clearSessionIfCurrent,
   forgetPendingSessionLogout,
@@ -102,14 +103,14 @@ export async function request(path, token, options = {}) {
   }
   await assertCurrent(snapshot);
   try {
-    return await sendForSession(path, snapshot, options);
+    return await sendWithPhotoSharing(path, snapshot, options, sendForSession, sessionChanged);
   } catch (error) {
     if (!isSessionUnauthorized(error)) throw error;
     if (!refreshed && canRefresh(snapshot)) {
       const next = await refreshSession(snapshot);
       await assertCurrent(next);
       try {
-        return await sendForSession(path, next, options);
+        return await sendWithPhotoSharing(path, next, options, sendForSession, sessionChanged);
       } catch (retryError) {
         if (isSessionUnauthorized(retryError)) await clearSessionIfCurrent(next.revision);
         throw retryError;
