@@ -9,6 +9,7 @@ import { isPageRequest, matchesPage } from "../pagination";
 export const CHAT_MESSAGE_LIMIT = 1000;
 export const CHAT_REFRESH_INTERVAL_MS = 10000;
 export const CHAT_LOOKUP_LIMIT = 100;
+export const CHAT_HISTORY_PAGE_SIZE = 100;
 const CHAT_REQUEST_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export { parseIntegerJson as parseChatJson } from "../integerJson";
@@ -187,6 +188,29 @@ export async function fetchChatMessages({ conversationId, accessToken, signal })
   if (!Array.isArray(response)) throw new Error("메시지 목록 응답이 올바르지 않습니다.");
   return response.map(message => toMessage(message, id));
 }
+
+// The history endpoint walks backwards. Live updates still use the forward-only /sync cursor.
+export async function fetchChatHistoryPage({ conversationId, beforeId, accessToken, signal }) {
+  const id = roomId(conversationId);
+  const before = beforeId == null ? null : roomId(beforeId);
+  const query = { limit: CHAT_HISTORY_PAGE_SIZE };
+  if (before) query.beforeId = before;
+  const rows = await requestChat(`/api/chat/rooms/${id}/messages`, accessToken, { query, signal });
+  if (!Array.isArray(rows) || rows.length > CHAT_HISTORY_PAGE_SIZE)
+    throw new Error("메시지 목록 응답이 올바르지 않습니다.");
+  const messages = rows.map(raw => toMessage(raw, id));
+  let previous = "0";
+  for (const message of messages) {
+    if (
+      compareChatIds(message.id, previous) <= 0 ||
+      (before && compareChatIds(message.id, before) >= 0)
+    )
+      throw new Error("이전 메시지의 순서가 올바르지 않습니다.");
+    previous = message.id;
+  }
+  return messages;
+}
+
 export async function createChatRoom({ name, participants }, accessToken, signal) {
   if (
     typeof name !== "string" ||
@@ -307,7 +331,7 @@ export async function syncChatMessages({ conversationId, afterId, accessToken, s
   const id = roomId(conversationId);
   const cursor = afterId === "0" ? afterId : roomId(afterId);
   const response = await requestChat(`/api/chat/rooms/${id}/messages/sync`, accessToken, {
-    query: { afterId: cursor, size: 100 },
+    query: { afterId: cursor, size: CHAT_HISTORY_PAGE_SIZE },
     signal,
   });
   if (!Array.isArray(response?.content) || typeof response.hasMore !== "boolean")
