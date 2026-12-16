@@ -51,6 +51,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
   const onCreationUncertain = useCallback(() => setRequiresListReview(true), []);
 
   const loadConversations = useCallback(async function loadConversations({
+    opening = false,
     showLoader = false,
     force = false,
     queue = false,
@@ -74,7 +75,12 @@ export default function ConversationListScreen({ onSelectConversation }) {
       const collected = append ? [...cachedRooms.current] : [];
       let lastPage;
       for (let page = start; page < end; page += 1) {
-        lastPage = await fetchConversationPage({ accessToken, page, signal: controller.signal });
+        lastPage = await fetchConversationPage({
+          accessToken,
+          page,
+          signal: controller.signal,
+          opening,
+        });
         if (controller.signal.aborted) return false;
         collected.push(...lastPage.content);
         if (!lastPage.hasNext) break;
@@ -141,7 +147,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
       const scope = { socket: null, pending: null, needsRefresh: false };
       foreground.current = scope;
       setLiveError(null);
-      loadConversations({ showLoader: true });
+      loadConversations({ showLoader: true, opening: true });
       const interval = setInterval(() => loadConversations(), CHAT_REFRESH_INTERVAL_MS);
       return () => {
         clearInterval(interval);

@@ -2,6 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState } from "react";
 import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 import { IMAGES } from "../constants/images";
+import { cancelChatNavigation, prepareChatNavigation } from "../services/api/chat/chatApi";
 import { GlassSelectionGlyph, GlassSelectionIndicator, useReducedMotion } from "./GlassSelection";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "./LiquidGlassBackdrop";
 
@@ -110,6 +111,8 @@ export default function BottomMenuBar({ state, descriptors, emitter, navigateToT
                     canPreventDefault: true,
                   });
                   if (!isSelected && !event.defaultPrevented) {
+                    if (route.name === "chat") prepareChatNavigation();
+                    else cancelChatNavigation();
                     navigateToTab(route.key);
                   }
                 }}
