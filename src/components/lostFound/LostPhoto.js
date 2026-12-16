@@ -19,36 +19,29 @@ import { photoTileStyles } from "../PhotoTiles";
 
 export default function LostPhoto({ itemId, photo, index, thumbnailStyle }) {
   const { palette, styles } = useLostTheme();
-  const [uri, setUri] = useState(null),
+  const [source, setSource] = useState(null),
     [error, setError] = useState("");
+  const uri = source?.uri;
   const [preview, setPreview] = useState(false);
   const pending = useRef(null);
   const load = useCallback(() => {
     pending.current?.();
     const controller = new AbortController();
-    let reader;
-    pending.current = () => {
+    let objectUrl;
+    const release = () => {
+      pending.current = null;
       controller.abort();
-      if (reader?.readyState === 1) reader.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
+    pending.current = release;
     setPreview(false);
-    setUri(null);
+    setSource(null);
     setError("");
     getLostPhoto(itemId, photo.id, undefined, controller.signal)
       .then(image => {
         if (controller.signal.aborted) return;
-        if (Platform.OS !== "web") {
-          setUri(photoDataUri(image));
-          return;
-        }
-        reader = new FileReader();
-        reader.onload = () => {
-          if (!controller.signal.aborted) setUri(reader.result);
-        };
-        reader.onerror = () => {
-          if (!controller.signal.aborted) setError("사진을 표시하지 못했습니다.");
-        };
-        reader.readAsDataURL(image);
+        if (Platform.OS === "web") objectUrl = URL.createObjectURL(image);
+        setSource({ uri: objectUrl ?? photoDataUri(image), release });
       })
       .catch(error => {
         if (!controller.signal.aborted) setError(error.message || "사진을 불러오지 못했습니다.");
@@ -59,13 +52,16 @@ export default function LostPhoto({ itemId, photo, index, thumbnailStyle }) {
       load();
       return () => {
         pending.current?.();
+        setSource(null);
         setPreview(false);
       };
     }, [load])
   );
   function displayError() {
+    if (source?.release !== pending.current) return;
+    pending.current?.();
     setPreview(false);
-    setUri(null);
+    setSource(null);
     setError("사진을 표시하지 못했습니다.");
   }
 
