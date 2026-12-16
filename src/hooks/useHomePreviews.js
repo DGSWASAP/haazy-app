@@ -2,6 +2,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { listErrands } from "../services/api/errand/errandApi";
 import { listLostItems } from "../services/api/lostFound/lostFoundApi";
+import { cancelScheduledHomePages } from "../services/prepareHomePages";
 import { getAccessToken } from "../services/session";
 
 const initial = { items: [], loading: true, error: "" };
@@ -65,6 +66,7 @@ export default function useHomePreviews(searching = false) {
 
   useFocusEffect(
     useCallback(() => {
+      cancelScheduledHomePages();
       load(true);
       return () => pending.current?.abort();
     }, [load])

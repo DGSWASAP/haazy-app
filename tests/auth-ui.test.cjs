@@ -121,6 +121,8 @@ function screen(file, options = {}) {
       termsVersion: "v1",
     }) };
     if (name.endsWith("/services/api/auth/auth")) return options.auth || {};
+    if (name.endsWith("/prepareHomePages"))
+      return { scheduleHomePages: options.scheduleHomePages || (() => {}) };
     if (name.endsWith("/services/api/api"))
       return { api: { post: options.post || (async () => ({})) } };
     if (name.endsWith("/session"))
@@ -459,16 +461,27 @@ test("signup follows the server name and password constraints", async () => {
 
 for (const token of [null, "valid-session"]) {
   test(`entry page waits for Start before routing according to the session (${token})`, async () => {
+    const preparations = [];
+    const currentUser = { status: "restoring" };
     const ui = screen("index.js", {
-      currentUser: { status: token ? "authenticated" : "anonymous" },
+      currentUser,
+      scheduleHomePages: revision => preparations.push(revision),
     });
     await ui.mount();
     assert.equal(ui.tree.root.findAllByType("Redirect").length, 0);
+    assert.deepEqual(preparations, []);
     await act(async () => ui.tree.root.findByType("Pressable").props.onPress());
+    assert.equal(ui.tree.root.findAllByType("Redirect").length, 0);
+    assert.deepEqual(preparations, []);
+    currentUser.status = token ? "authenticated" : "anonymous";
+    currentUser.identityRevision = 0;
+    await ui.update();
     assert.equal(
       ui.tree.root.findByType("Redirect").props.href,
       token ? ROUTES.HOME : ROUTES.LOGIN
     );
+    await ui.update();
+    assert.deepEqual(preparations, token ? [0] : []);
     await ui.unmount();
   });
 }

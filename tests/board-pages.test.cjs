@@ -27,7 +27,7 @@ async function harness() {
           }
         },
         sendRequest: async (path, token, options) => {
-          calls.push({ path, token, page: options.query?.page });
+          calls.push({ path, token, page: options.query?.page, signal: options.signal });
           if (fail) throw fail;
           if (response) return response;
           return path === "/lost/items"
@@ -51,7 +51,13 @@ async function harness() {
   const { request } = load("src/services/api/api.js");
   const { listLostItems } = load("src/services/api/lostFound/lostFoundApi.js");
   const { listErrands } = load("src/services/api/errand/errandApi.js");
+  const { prepareHomePages, scheduleHomePages, cancelScheduledHomePages } = load(
+    "src/services/prepareHomePages.js"
+  );
   return {
+    prepareHomePages,
+    scheduleHomePages,
+    cancelScheduledHomePages,
     session,
     request,
     calls,
@@ -186,4 +192,127 @@ test("malformed, aborted and superseded responses cannot populate a recent page"
   await late;
   assert.equal((await h.lost())[0].id, fresh[0].id);
   assert.equal(h.calls.length, 3);
+});
+
+function pendingRead(h) {
+  let finish;
+  h.respond(
+    new Promise(resolve => {
+      finish = resolve;
+    })
+  );
+  return () => finish([{ id: 99, type: "LOST", title: "물건", categoryId: 2 }]);
+}
+
+const started = () => new Promise(resolve => setImmediate(resolve));
+
+test("two screens can share a first page when one leaves before or after the next read", async () => {
+  for (const before of [true, false]) {
+    const h = await harness();
+    const finish = pendingRead(h);
+    const controller = new AbortController();
+    const first = h.listLostItems(undefined, controller.signal, { reuse: true });
+    await started();
+    if (before) controller.abort();
+    const next = h.lost();
+    const cancelled = assert.rejects(first, /취소/);
+    await started();
+    if (!before) controller.abort();
+    await cancelled;
+    assert.equal(h.calls.length, 1);
+    assert.equal(h.calls[0].signal.aborted, false);
+    finish();
+    assert.equal((await next)[0].id, "99");
+    await h.lost();
+    assert.equal(h.calls.length, 1);
+  }
+});
+
+test("abandoned requests are cancelled on background or when the tab handoff expires", async () => {
+  for (const background of [true, false]) {
+    const h = await harness();
+    const finish = pendingRead(h);
+    const controller = new AbortController();
+    const first = h.listLostItems(undefined, controller.signal, { reuse: true });
+    await started();
+    controller.abort();
+    await assert.rejects(first, /취소/);
+    if (background) h.state("background");
+    else await new Promise(resolve => setTimeout(resolve, 560));
+    assert.equal(h.calls[0].signal.aborted, true);
+    assert.equal(h.listeners.size, 0);
+    finish();
+    h.respond(null);
+    h.state("active");
+    assert.notEqual((await h.lost())[0].id, "99");
+  }
+});
+
+test("a login change during a shared read cannot deliver the previous account's result", async () => {
+  const h = await harness();
+  const finish = pendingRead(h);
+  const pending = [h.lost(), h.lost()];
+  await started();
+  assert.equal(h.calls.length, 1);
+  await h.session.saveSession({ accessToken: "new" });
+  h.respond(null);
+  const latest = await h.lost();
+  finish();
+  await Promise.all(pending.map(read => assert.rejects(read, { code: "SESSION_CHANGED" })));
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls.at(-1).token, "new");
+  assert.notEqual(latest[0].id, "99");
+  assert.equal((await h.lost())[0].id, latest[0].id);
+});
+
+test("home preparation reads only the first pages for an active, verified login", async () => {
+  const h = await harness();
+  const { identityRevision } = await h.session.getSession();
+  await h.prepareHomePages(identityRevision + 1);
+  h.state("background");
+  await h.prepareHomePages(identityRevision);
+  h.state("active");
+  assert.equal(h.calls.length, 0);
+  await h.prepareHomePages(identityRevision);
+  await Promise.all([h.errands(), h.lost()]);
+  assert.deepEqual(h.calls.map(call => [call.path, call.page]).sort(), [
+    ["/api/errands", 0],
+    ["/lost/items", 0],
+  ]);
+  assert.equal(h.listeners.size, 1);
+  h.state("background");
+  assert.equal(h.listeners.size, 0);
+});
+
+test("a fast native transition avoids scheduling a second pair of reads", async () => {
+  const h = await harness();
+  const { identityRevision } = await h.session.getSession();
+  h.scheduleHomePages(identityRevision);
+  h.cancelScheduledHomePages();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.listeners.size, 0);
+  h.scheduleHomePages(identityRevision);
+  h.scheduleHomePages(identityRevision);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(h.calls.length, 2);
+  h.state("background");
+  assert.equal(h.listeners.size, 0);
+});
+
+test("leaving the foreground or changing login stops unclaimed home requests", async () => {
+  for (const background of [true, false]) {
+    const h = await harness();
+    const { identityRevision } = await h.session.getSession();
+    const finish = pendingRead(h);
+    const startup = h.prepareHomePages(identityRevision);
+    await started();
+    assert.equal(h.calls.length, 2);
+    if (background) h.state("background");
+    else await h.session.saveSession({ accessToken: "other" });
+    await startup;
+    assert.equal(h.listeners.size, 0);
+    assert.ok(h.calls.every(call => call.signal.aborted));
+    finish();
+  }
 });

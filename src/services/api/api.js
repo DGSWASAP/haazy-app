@@ -83,19 +83,20 @@ export async function getValidAccessToken(expectedToken) {
 
 async function sendForSession(path, snapshot, options) {
   const write = Boolean(options.method && options.method !== "GET");
-  if (write) clearBoardPages();
+  if (write) clearBoardPages(snapshot.identityRevision);
   let result;
   try {
-    const send = () => sendRequest(path, snapshot.accessToken, options);
+    const send = signal =>
+      sendRequest(path, snapshot.accessToken, signal ? { ...options, signal } : options);
     result = options.boardPage ? await readBoardPage(path, snapshot, options, send) : await send();
     await assertCurrent(snapshot);
   } catch (error) {
     if ([401, 403, 404].includes(error.status) || error.code === "SESSION_CHANGED")
-      clearBoardPages();
+      clearBoardPages(snapshot.identityRevision);
     if (options.responseType === "blob") result?.close?.();
     throw error;
   } finally {
-    if (write) clearBoardPages();
+    if (write) clearBoardPages(snapshot.identityRevision);
   }
   return result;
 }

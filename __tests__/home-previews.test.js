@@ -5,11 +5,13 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 async function previews(check, overrides = {}) {
   let current;
+  const cancelScheduledHomePages = jest.fn();
   const listErrands = jest.fn(async () => ({ content: [{ id: "1", status: "MATCHING" }] }));
   const listLostItems = jest.fn(async () => [{ id: "2", status: "SEARCHING" }]);
   const load = createLoader({
     "expo-router": { useFocusEffect: callback => React.useEffect(callback, [callback]) },
     "../services/session": { getAccessToken: async () => "token" },
+    "../services/prepareHomePages": { cancelScheduledHomePages },
     "../services/api/errand/errandApi": { listErrands: overrides.listErrands || listErrands },
     "../services/api/lostFound/lostFoundApi": {
       listLostItems: overrides.listLostItems || listLostItems,
@@ -25,6 +27,7 @@ async function previews(check, overrides = {}) {
     await act(async () => {
       tree = create(React.createElement(Probe));
     });
+    expect(cancelScheduledHomePages).toHaveBeenCalledTimes(1);
     await check({
       read: () => current,
       listErrands,
