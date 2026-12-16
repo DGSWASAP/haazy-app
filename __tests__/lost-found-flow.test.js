@@ -86,7 +86,12 @@ async function mount(
               ? null
               : {},
       },
-      "../services/session": { subscribeSession: () => () => {} },
+      "../services/session": {
+        subscribeSession: () => () => {},
+        getSession: async () => ({ accessToken: "token-a", identityRevision: 1 }),
+        withCurrentSession: async (_, apply) => apply(),
+      },
+      ...(api.draftRequest ? { "../api": { request: api.draftRequest } } : {}),
       "react-native": {
         ...Object.fromEntries(
           [
@@ -175,6 +180,7 @@ async function mount(
     },
     {
       window: { alert: alerts },
+      FormData,
       FileReader: class {
         readAsDataURL() {
           this.result = "data:image/jpeg;base64,dGVzdA==";
@@ -326,6 +332,54 @@ test("uncertain lost-item creation preserves draft and blocks another registrati
     await h.dispose();
   }
 });
+
+test.each(["LOST", "FOUND"])(
+  "%s creation applies both reviewed fields and preserves the selected type and location",
+  async type => {
+    const draftRequest = jest.fn(async () => ({
+      title: "검은 지갑",
+      content: "모서리에 흠집이 있어요.",
+    }));
+    const pick = async () => ({
+      canceled: false,
+      assets: [
+        { uri: "file:///wallet.png", mimeType: "image/png", fileSize: 100, width: 10, height: 10 },
+      ],
+    });
+    const h = await mount(
+      "app/features/(tabs)/lost-found/write.js",
+      { draftRequest },
+      {},
+      "light",
+      pick
+    );
+    const press = label => act(async () => button(h, label).props.onPress());
+    try {
+      if (type === "FOUND") await press("습득물");
+      await act(async () => {
+        field(h, "제목").props.onChangeText("직접 쓴 제목");
+        field(h, "설명").props.onChangeText("직접 쓴 설명");
+        field(h, "장소").props.onChangeText("본관");
+      });
+      await press("AI 초안 사진 선택");
+      await press("초안 생성");
+      await press("동의하고 생성");
+      expect(draftRequest.mock.calls[0][2].query.postType).toBe(type);
+      expect(field(h, "제목").props.value).toBe("직접 쓴 제목");
+      expect(field(h, "설명").props.value).toBe("직접 쓴 설명");
+      await press("초안 적용");
+      expect(field(h, "제목").props.value).toBe("검은 지갑");
+      expect(field(h, "설명").props.value).toBe("모서리에 흠집이 있어요.");
+      expect(field(h, "장소").props.value).toBe("본관");
+      expect(
+        button(h, type === "FOUND" ? "습득물" : "분실물").props.accessibilityState.checked
+      ).toBe(true);
+      expect(draftRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
 
 test.each(["LOST", "FOUND"])(
   "%s creation uploads every selected photo and resumes after failure",

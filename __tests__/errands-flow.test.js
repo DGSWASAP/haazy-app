@@ -53,7 +53,12 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
   };
   const mocks = {
     "@components/chat/OpenChatButton": { default: "OpenChatButton", __esModule: true },
-    "../services/session": { subscribeSession: () => () => {} },
+    "../services/session": {
+      subscribeSession: () => () => {},
+      getSession: async () => ({ accessToken: "token", identityRevision: 1 }),
+      withCurrentSession: async (_, apply) => apply(),
+    },
+    ...(api.draftRequest ? { "../api": { request: api.draftRequest } } : {}),
     "react-native": {
       ...Object.fromEntries(
         [
@@ -61,6 +66,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
           "View",
           "Pressable",
           "TextInput",
+          "Modal",
           "ScrollView",
           "Image",
           "KeyboardAvoidingView",
@@ -136,7 +142,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
       useCurrentUser: () => ({ profile: { id: 1, nickname: "내 닉네임" } }),
     },
   };
-  const load = createLoader(mocks, { window: { alert: alerts }, ...globals });
+  const load = createLoader(mocks, { window: { alert: alerts }, FormData, ...globals });
   const Screen = load(file).default;
   let tree;
   await act(async () => {
@@ -326,6 +332,45 @@ test("missing_server_time_is_not_reported_as_a_new_errand", async () => {
   });
   try {
     expect(texts(h.tree)).not.toContain("방금 전");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("errand creation applies the reviewed title and description without changing other fields", async () => {
+  const draftRequest = jest.fn(async () => ({
+    title: "배송 부탁드립니다",
+    content: "책을 전달해주세요.",
+  }));
+  const h = await mount("app/features/(tabs)/errands-write.js", { draftRequest });
+  h.launchImageLibraryAsync.mockResolvedValueOnce({
+    canceled: false,
+    assets: [
+      { uri: "file:///book.png", mimeType: "image/png", fileSize: 100, width: 10, height: 10 },
+    ],
+  });
+  const press = label =>
+    act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
+  const input = label => h.tree.root.findByProps({ accessibilityLabel: label }).props;
+  try {
+    await act(async () => {
+      input("제목").onChangeText("기존 제목");
+      input("자세한 설명").onChangeText("기존 설명");
+      input("가격").onChangeText("300");
+      input("장소").onChangeText("본관 2층");
+    });
+    await press("AI 초안 사진 선택");
+    await press("초안 생성");
+    await press("동의하고 생성");
+    expect(draftRequest.mock.calls[0][2].query.postType).toBe("ERRAND");
+    expect(input("제목").value).toBe("기존 제목");
+    expect(input("자세한 설명").value).toBe("기존 설명");
+    await press("초안 적용");
+    expect(input("제목").value).toBe("배송 부탁드립니다");
+    expect(input("자세한 설명").value).toBe("책을 전달해주세요.");
+    expect(input("가격").value).toBe("300");
+    expect(input("장소").value).toBe("본관 2층");
+    expect(draftRequest).toHaveBeenCalledTimes(1);
   } finally {
     await h.dispose();
   }
