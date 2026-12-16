@@ -1118,12 +1118,11 @@ test.each([
     await act(async () => {
       selecting = button(h, "현재 위치 선택").props.onPress();
     });
-    if (result === "english") {
-      expect(systemAddress).toHaveBeenCalledWith(coords);
-    } else {
+    if (result !== "english")
       expect(koreanAddress).toHaveBeenCalledWith(coords.latitude, coords.longitude);
-      expect(systemAddress).not.toHaveBeenCalled();
-    }
+    if (result === "english" || result === "legacy")
+      expect(systemAddress).toHaveBeenCalledWith(coords);
+    else expect(systemAddress).not.toHaveBeenCalled();
     if (result === "timeout") {
       expect(button(h, "게시글 저장").props.disabled).toBe(true);
       await act(async () => jest.advanceTimersByTimeAsync(8000));
@@ -1149,6 +1148,41 @@ test.each([
   } finally {
     await h.dispose();
     jest.useRealTimers();
+  }
+});
+
+test("a manual edit stops a late localized lookup from starting a second geocoder", async () => {
+  const waiting = pending();
+  const reverseGeocodeAsync = jest.fn();
+  const local = jest.fn(() => waiting.promise);
+  const h = await mount("app/features/(tabs)/lost-found/write.js", {}, {}, "light", undefined, {
+    platform: "ios",
+    postAddress: { reverseGeocodeAsync: local },
+    location: {
+      Accuracy: { High: 4 },
+      hasServicesEnabledAsync: async () => true,
+      requestForegroundPermissionsAsync: async () => ({ granted: true }),
+      getCurrentPositionAsync: async () => ({ coords: { latitude: 35.67, longitude: 128.44 } }),
+      reverseGeocodeAsync,
+    },
+  });
+  try {
+    let selecting;
+    await act(async () => {
+      selecting = button(h, "현재 위치 선택").props.onPress();
+    });
+    expect(local).toHaveBeenCalledTimes(1);
+    await act(async () => field(h, "장소").props.onChangeText("직접 입력한 장소"));
+    await act(async () => {
+      waiting.resolve(null);
+      await selecting;
+    });
+    expect(reverseGeocodeAsync).not.toHaveBeenCalled();
+    expect(field(h, "장소").props.value).toBe("직접 입력한 장소");
+    expect(button(h, "게시글 저장").props.disabled).toBe(false);
+  } finally {
+    waiting.resolve(null);
+    await h.dispose();
   }
 });
 
@@ -1245,6 +1279,56 @@ test.each([
       expect(field(h, "장소").props.value).toBe("대구 예시로");
     } finally {
       await h.dispose();
+    }
+  }
+);
+
+test.each(["denied", "blocked", "timeout", "invalid"])(
+  "location %s keeps a manual place, releases save and does not resolve an address",
+  async result => {
+    jest.useFakeTimers();
+    const permission = pending();
+    const getCurrentPositionAsync = jest.fn(async () => ({
+      coords: { latitude: 91, longitude: 128 },
+    }));
+    const reverseGeocodeAsync = jest.fn();
+    const h = await mount("app/features/(tabs)/lost-found/write.js", {}, {}, "light", undefined, {
+      platform: "android",
+      location: {
+        Accuracy: { High: 4 },
+        hasServicesEnabledAsync: async () => true,
+        requestForegroundPermissionsAsync: () =>
+          result === "timeout"
+            ? permission.promise
+            : Promise.resolve({ granted: result === "invalid", canAskAgain: result !== "blocked" }),
+        getCurrentPositionAsync,
+        reverseGeocodeAsync,
+      },
+    });
+    try {
+      await act(async () => field(h, "장소").props.onChangeText("본관 3층"));
+      let selecting;
+      await act(async () => {
+        selecting = button(h, "현재 위치 선택").props.onPress();
+      });
+      if (result === "timeout") {
+        expect(button(h, "게시글 저장").props.disabled).toBe(true);
+        await act(async () => jest.advanceTimersByTimeAsync(30000));
+        expect(button(h, "게시글 저장").props.disabled).toBe(false);
+        await act(async () => permission.resolve({ granted: true }));
+      }
+      await selecting;
+      expect(texts(h).join(" ")).toContain("장소를 직접 입력해주세요.");
+      if (result === "blocked") expect(texts(h).join(" ")).toContain("설정");
+      expect(button(h, "게시글 저장").props.disabled).toBe(false);
+      expect(field(h, "장소").props.value).toBe("본관 3층");
+      expect(field(h, "장소").props.editable).toBe(true);
+      expect(getCurrentPositionAsync).toHaveBeenCalledTimes(result === "invalid" ? 1 : 0);
+      expect(reverseGeocodeAsync).not.toHaveBeenCalled();
+    } finally {
+      permission.resolve({ granted: false });
+      await h.dispose();
+      jest.useRealTimers();
     }
   }
 );

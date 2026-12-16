@@ -93,7 +93,11 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     "./chat/SharePostToChat": { __esModule: true, default: "SharePostToChat" },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
-    "expo-modules-core": { requireOptionalNativeModule: () => ({}) },
+    "expo-modules-core": {
+      requireOptionalNativeModule: name =>
+        name === "PostAddress" ? (api.postAddress ?? null) : {},
+    },
+    "expo-location": api.location ?? {},
     "../../../src/services/api/lostFound/lostFoundApi": {
       listLostItems: api.listLostItems ?? (async () => []),
     },
@@ -522,6 +526,71 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
     await h.dispose();
   }
 });
+
+test.each(["android", "ios"])(
+  "%s errand uses only the checked Korean place, never the GPS coordinates",
+  async platform => {
+    const coords = { latitude: 35.67, longitude: 128.44, accuracy: 10, altitude: 5 };
+    const createErrand = jest.fn(async () => 15);
+    const location = {
+      Accuracy: { High: 4 },
+      hasServicesEnabledAsync: jest.fn(async () => true),
+      requestForegroundPermissionsAsync: jest.fn(async () => ({ granted: true })),
+      getCurrentPositionAsync: jest.fn(async () => ({ coords })),
+      reverseGeocodeAsync: jest.fn(async () => [
+        { city: "Daegu" },
+        { formattedAddress: "대한민국 대구광역시 달성군 현풍읍 예시로 3" },
+      ]),
+    };
+    const postAddress = {
+      reverseGeocodeAsync: jest.fn(async () => {
+        throw new Error("No local result");
+      }),
+    };
+    const h = await mount(
+      "app/features/(tabs)/errands-write.js",
+      { createErrand, location, postAddress },
+      {},
+      platform
+    );
+    try {
+      expect(location.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+      const fields = h.tree.root.findAllByType("TextInput");
+      await act(async () => {
+        fields[0].props.onChangeText("심부름");
+        fields[1].props.onChangeText("책 가져오기");
+        fields[3].props.onChangeText("100");
+      });
+      await act(async () =>
+        h.tree.root.findByProps({ accessibilityLabel: "현재 위치 선택" }).props.onPress()
+      );
+      expect(location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+      expect(location.getCurrentPositionAsync).toHaveBeenCalledWith({ accuracy: 4 });
+      expect(postAddress.reverseGeocodeAsync).toHaveBeenCalledWith(35.67, 128.44);
+      expect(location.reverseGeocodeAsync).toHaveBeenCalledWith({
+        latitude: 35.67,
+        longitude: 128.44,
+      });
+      const address = "대구광역시 달성군 현풍읍 예시로 3";
+      expect(fields[2].props.value).toBe(address);
+      expect(fields[2].props.editable).toBe(true);
+      await act(async () => fields[2].props.onChangeText(address + " 본관"));
+      await act(async () => card(h.tree, "작성 완료").props.onPress());
+      expect(createErrand).toHaveBeenCalledWith(
+        {
+          categoryId: 1,
+          title: "심부름",
+          content: "책 가져오기",
+          location: address + " 본관",
+          price: 100,
+        },
+        "token"
+      );
+    } finally {
+      await h.dispose();
+    }
+  }
+);
 
 test("web errand creation accepts a typed place without requesting coordinates", async () => {
   const createErrand = jest.fn(async () => 15);
