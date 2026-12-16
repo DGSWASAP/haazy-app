@@ -424,7 +424,8 @@ test("push settings API uses the six deployed operations and rejects malformed d
   await api.getNotificationPreferences("token");
   await api.updateNotificationPreferences({ errandEnabled: false }, "token");
   await api.registerPushDevice(id, { platform: "ANDROID", token: "fcm:token" }, "token");
-  await api.updatePushDevice(id, { chatEnabled: false }, "token");
+  reply = { ...device, chatEnabled: false, errandEnabled: false };
+  assert.equal(await api.updatePushDevice(id, { chatEnabled: false }, "token"), reply);
   await api.deletePushDevice(id, "token");
   assert.deepEqual(calls, [
     ["/api/push/devices", "token", "GET", undefined],
@@ -436,6 +437,23 @@ test("push settings API uses the six deployed operations and rejects malformed d
   ]);
   reply = [{ ...device, installationId: "../foreign" }];
   await assert.rejects(api.listPushDevices("token"), /기기 식별자/);
+  reply = { ...device, installationId: "4c5a2dac-d4ba-4e38-a9b8-c6edecfb9def", chatEnabled: false };
+  await assert.rejects(api.updatePushDevice(id, { chatEnabled: false }, "token"), {
+    code: "UNCONFIRMED_PATCH",
+  });
+  reply = device;
+  await assert.rejects(api.updatePushDevice(id, { chatEnabled: false }, "token"), {
+    code: "UNCONFIRMED_PATCH",
+  });
+  for (const invalid of [
+    { installationId: id, chatEnabled: false },
+    { ...device, platform: {} },
+    { ...device, updatedAt: {} },
+    { ...device, registered: "true" },
+  ]) {
+    reply = invalid;
+    await assert.rejects(api.updatePushDevice(id, { chatEnabled: false }, "token"), /기기/);
+  }
   assert.throws(
     () => api.registerPushDevice(id, { platform: "ANDROID", token: "broken token" }, "token"),
     /FCM/

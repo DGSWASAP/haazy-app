@@ -1,4 +1,5 @@
 import { request } from "../api";
+import { confirmPatch } from "../patchResult";
 
 const member = "/api/users/me";
 const INSTALLATION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -42,25 +43,33 @@ function preferences(value) {
 export const getNotificationPreferences = async (token, signal) =>
   preferences(await request(`${member}/notification-settings`, token, { signal }));
 
-export const updateNotificationPreferences = async (body, token, signal) =>
-  preferences(
+export const updateNotificationPreferences = async (body, token, signal) => {
+  const saved = preferences(
     await request(`${member}/notification-settings`, token, { method: "PATCH", body, signal })
   );
+  return confirmPatch(body, saved);
+};
+
+function checkedDevice(device) {
+  validateInstallationId(device?.installationId);
+  if (
+    !["ANDROID", "IOS"].includes(device.platform) ||
+    (device.updatedAt != null && typeof device.updatedAt !== "string")
+  )
+    throw new Error("서버 기기 정보를 확인하지 못했습니다. 다시 조회해주세요.");
+  return validateBooleanFields(
+    device,
+    DEVICE_BOOLEAN_FIELDS,
+    "서버 기기 알림 설정을 확인하지 못했습니다. 다시 조회해주세요."
+  );
+}
 
 export const listPushDevices = async (token, signal) => {
   const devices = await request("/api/push/devices", token, { signal });
   if (!Array.isArray(devices)) {
     throw new Error("서버 기기 목록을 확인하지 못했습니다.");
   }
-  devices.forEach(device => {
-    validateInstallationId(device?.installationId);
-    validateBooleanFields(
-      device,
-      DEVICE_BOOLEAN_FIELDS,
-      "서버 기기 알림 설정을 확인하지 못했습니다. 다시 조회해주세요."
-    );
-  });
-  return devices;
+  return devices.map(checkedDevice);
 };
 
 export const registerPushDevice = (installationId, body, token, signal) => {
@@ -80,12 +89,16 @@ export const registerPushDevice = (installationId, body, token, signal) => {
   });
 };
 
-export const updatePushDevice = (installationId, body, token, signal) =>
-  request(`/api/push/devices/${validateInstallationId(installationId)}`, token, {
-    method: "PATCH",
-    body,
-    signal,
-  });
+export const updatePushDevice = async (installationId, body, token, signal) => {
+  const saved = checkedDevice(
+    await request(`/api/push/devices/${validateInstallationId(installationId)}`, token, {
+      method: "PATCH",
+      body,
+      signal,
+    })
+  );
+  return confirmPatch({ ...body, installationId }, saved);
+};
 
 export const deletePushDevice = (installationId, token, signal) =>
   request(`/api/push/devices/${validateInstallationId(installationId)}`, token, {
