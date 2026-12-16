@@ -290,6 +290,127 @@ test("a recommendation rejects a repeated application page before looking for ca
   assert.deepEqual(requestedPages, [0, 1]);
 });
 
+const blockedPath = "/api/users/me/blocks";
+const applicationsPath = "/api/errands/me/applications";
+const errandsPath = "/api/errands";
+function exclusions(page = 0, totalPages = 0, content = []) {
+  return {
+    page,
+    size: 100,
+    totalPages,
+    totalElements: content.length,
+    hasNext: page + 1 < totalPages,
+    content,
+  };
+}
+function recommendationApi(request) {
+  return createLoader({ "../api": { request } })("src/services/api/errand/errandApi.js");
+}
+
+test("추천에서 차단과 신청 내역은 함께 시작하고 둘 다 확인한 후에만 후보를 조회한다", async () => {
+  const calls = [];
+  const first = Promise.withResolvers(),
+    last = Promise.withResolvers();
+  const controller = new AbortController();
+  const api = recommendationApi(async (path, token, { query, signal }) => {
+    assert.equal(token, "fixture");
+    assert.equal(signal, controller.signal);
+    assert.equal(query.size, 100);
+    calls.push([path, query.page]);
+    if (path === blockedPath) return first.promise;
+    if (path === applicationsPath)
+      return query.page === 0
+        ? exclusions(0, 2, [{ id: 300, errandId: 4, status: "WITHDRAWN" }])
+        : last.promise;
+    assert.equal(path, errandsPath);
+    const active = { ...item, performerId: null, status: "MATCHING" };
+    return {
+      number: 0,
+      totalPages: 1,
+      content: [
+        { ...active, id: 20, requesterId: 2 },
+        { ...active, id: 21, requesterId: 3 },
+      ],
+    };
+  });
+  const request = api.recommendErrand(1, "fixture", controller.signal);
+  assert.deepEqual(calls, [
+    [blockedPath, 0],
+    [applicationsPath, 0],
+  ]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.at(-1), [applicationsPath, 1]);
+  first.resolve(exclusions(0, 1, [{ userId: 2, nickname: "차단" }]));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 3);
+  last.resolve(exclusions(1, 2, [{ id: 301, errandId: 21, status: "APPLIED" }]));
+  assert.equal(await request, null);
+  assert.deepEqual(calls.slice(3), [[errandsPath, 0]]);
+});
+
+test("한쪽이 실패하면 뒤늦게 돌아온 다른 쪽의 다음 페이지나 후보를 요청하지 않는다", async () => {
+  for (const failure of [blockedPath, applicationsPath]) {
+    const calls = [],
+      other = Promise.withResolvers();
+    const api = recommendationApi(async path => {
+      calls.push(path);
+      if (path === failure) throw new Error("중단된 조회");
+      return other.promise;
+    });
+    await assert.rejects(api.recommendErrand(1, "fixture"), /중단된 조회/);
+    other.resolve(exclusions(0, 2));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, [blockedPath, applicationsPath]);
+  }
+});
+
+test("추천 목록을 요청하기 전과 진행 중에 취소하면 후속 요청과 결과를 버린다", async () => {
+  const controller = new AbortController(),
+    pending = Promise.withResolvers(),
+    calls = [];
+  const api = recommendationApi(async path => {
+    calls.push(path);
+    return pending.promise;
+  });
+  const request = api.recommendErrand(1, "fixture", controller.signal);
+  controller.abort();
+  pending.resolve(exclusions(0, 2));
+  assert.equal(await request, null);
+  assert.equal(await api.recommendErrand(1, "fixture", controller.signal), null);
+  assert.deepEqual(calls, [blockedPath, applicationsPath]);
+});
+
+test("추천에서 다음 페이지 정보가 모순되거나 같은 목록만 반복되면 후보를 사용하지 않는다", async () => {
+  for (const mode of ["wrong-next", "repeated"]) {
+    const calls = [];
+    const api = recommendationApi(async (path, token, { query }) => {
+      calls.push(path);
+      if (path === applicationsPath) return exclusions();
+      assert.equal(path, blockedPath);
+      const response = exclusions(query.page, 2, [{ userId: 21, nickname: "차단" }]);
+      if (mode === "wrong-next") response.hasNext = false;
+      return response;
+    });
+    await assert.rejects(api.recommendErrand(1, "fixture"), /추천에 필요한 목록/);
+    assert.ok(!calls.includes(errandsPath));
+  }
+});
+
+test("추천 후보의 요청자가 바뀌거나 상세 조회 도중 취소되면 결과를 내보내지 않는다", async () => {
+  for (const cancel of [false, true]) {
+    const controller = new AbortController();
+    const active = { ...item, requesterId: 3, performerId: null, status: "MATCHING" };
+    const api = recommendationApi(async path => {
+      if (path === blockedPath || path === applicationsPath) return exclusions();
+      if (path === errandsPath) return { number: 0, totalPages: 1, content: [active] };
+      assert.equal(path, "/api/errands/15");
+      if (cancel) controller.abort();
+      return { ...active, requesterId: cancel ? 3 : 4 };
+    });
+    assert.equal(await api.recommendErrand(1, "fixture", controller.signal), null);
+  }
+});
+
 test("errand supports server point and content limits including encoded location", async () => {
   const { api, calls } = harness(15);
   await api.createErrand({ ...body, price: 2147483647, content: "가".repeat(10000) }, "token");

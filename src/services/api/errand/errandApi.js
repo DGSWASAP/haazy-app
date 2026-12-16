@@ -274,19 +274,47 @@ export async function getRecruitingErrand(errandId, token, signal) {
 
 export async function recommendErrand(userId, token, signal) {
   const excludedRequesters = new Set([pathId(userId)]);
-  for (let page = 0, hasNext = true; hasNext && !signal?.aborted; page += 1) {
-    const result = await listBlockedUsers({ page, size: 100 }, token, signal);
-    for (const member of result.content) excludedRequesters.add(member.userId);
-    hasNext = result.hasNext && page + 1 < result.totalPages;
+  const applied = new Set();
+  let failed = false;
+
+  async function readPages(load, visit) {
+    let pages = 1;
+    let previous;
+    for (let page = 0; page < pages && !failed && !signal?.aborted; page++) {
+      const result = await load({ page, size: 100 }, token, signal);
+      if (failed || signal?.aborted) return;
+      const { content, totalPages, hasNext } = result;
+      const morePages = page + 1 < totalPages;
+      if (
+        (load === listErrands ? result.number : result.page) !== page ||
+        !Number.isSafeInteger(totalPages) ||
+        (hasNext !== undefined && hasNext !== morePages)
+      )
+        throw new Error("추천에 필요한 목록을 확인하지 못했어요. 다시 시도해주세요.");
+      // 첫 응답의 범위를 넘지 않고 직전 페이지 한 장의 ID만 비교한다.
+      pages = page === 0 ? totalPages : Math.min(pages, totalPages);
+      if (previous || page + 1 < pages) {
+        const ids = content.map(entry => (load === listBlockedUsers ? entry.userId : entry.id));
+        if (previous && ids.length && ids.every(id => previous.has(id)))
+          throw new Error("추천에 필요한 목록이 반복돼요. 다시 시도해주세요.");
+        previous = new Set(ids);
+      }
+      for (const entry of content) visit(entry);
+    }
   }
 
-  const applied = new Set();
-  for (let page = 0, totalPages = 1; page < totalPages && !signal?.aborted; page += 1) {
-    const result = await listMyErrandApplications({ page, size: 100 }, token, signal);
-    for (const application of result.content) {
-      if (application.status === "APPLIED") applied.add(application.errandId);
-    }
-    totalPages = page === 0 ? result.totalPages : Math.min(totalPages, result.totalPages);
+  // 한쪽 정보라도 누락되면 차단된 사람이나 이미 신청한 일을 추천할 수 있다.
+  // 두 조회만 겹쳐 진행하고, 모두 확인되기 전에는 후보를 요청하지 않는다.
+  try {
+    await Promise.all([
+      readPages(listBlockedUsers, member => excludedRequesters.add(member.userId)),
+      readPages(listMyErrandApplications, application => {
+        if (application.status === "APPLIED") applied.add(application.errandId);
+      }),
+    ]);
+  } catch (error) {
+    failed = true;
+    throw error;
   }
 
   const isEligible = item =>
@@ -295,22 +323,18 @@ export async function recommendErrand(userId, token, signal) {
     !excludedRequesters.has(String(item.requesterId)) &&
     !applied.has(item.id);
 
-  const candidates = new Set();
-  for (let page = 0, totalPages = 1; page < totalPages && !signal?.aborted; page += 1) {
-    const result = await listErrands({ page, size: 100 }, token, signal);
-    if (result.number !== page) throw new Error("심부름 목록 응답이 올바르지 않습니다.");
-    for (const item of result.content) {
-      if (isEligible(item)) candidates.add(item.id);
-      else candidates.delete(item.id);
-    }
-    totalPages = page === 0 ? result.totalPages : Math.min(totalPages, result.totalPages);
-  }
+  const candidates = new Map();
+  await readPages(listErrands, item => {
+    if (isEligible(item)) candidates.set(item.id, String(item.requesterId));
+    else candidates.delete(item.id);
+  });
 
-  const ids = [...candidates];
+  const ids = [...candidates.keys()];
   while (ids.length && !signal?.aborted) {
     const [id] = ids.splice(Math.floor(Math.random() * ids.length), 1);
     const item = await getRecruitingErrand(id, token, signal);
-    if (item && isEligible(item)) return item;
+    if (signal?.aborted) return null;
+    if (item && isEligible(item) && String(item.requesterId) === candidates.get(id)) return item;
   }
   return null;
 }
