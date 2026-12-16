@@ -106,6 +106,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
         if (!scope.socket) {
           scope.socket = watchChatRooms({
             accessToken,
+            batchReadReceipts: true,
             onReady() {
               if (signal.aborted) return;
               scope.socketReady = true;
