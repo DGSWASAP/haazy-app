@@ -15,6 +15,7 @@ import {
   registerThisDevice,
 } from "@services/pushRegistration";
 import { getSession } from "@services/session";
+import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -100,7 +101,10 @@ export default function NotificationsScreen() {
   }, []);
 
   const load = useCallback(() => {
-    runOperation((token, signal) => reloadAll(token, signal));
+    runOperation((token, signal) => {
+      setConfirmDevice(null);
+      return reloadAll(token, signal);
+    });
   }, [reloadAll, runOperation]);
 
   useEffect(() => {
@@ -122,13 +126,31 @@ export default function NotificationsScreen() {
 
   const handleTogglePreference = (body, targetDevice) => {
     runOperation(async (token, signal) => {
-      if (targetDevice) {
-        await updatePushDevice(targetDevice.installationId, body, token, signal);
-      } else {
-        await updateNotificationPreferences(body, token, signal);
+      if (!targetDevice) {
+        const saved = await updateNotificationPreferences(body, token, signal);
+        if (!signal.aborted) setPrefs(saved);
+        return;
       }
-      if (!signal.aborted) {
-        await reloadAll(token, signal);
+      const { installationId } = targetDevice;
+      try {
+        const saved = await updatePushDevice(installationId, body, token, signal);
+        if (!signal.aborted)
+          setDevices(current =>
+            current.map(device => (device.installationId === installationId ? saved : device))
+          );
+      } catch (error) {
+        if (
+          !signal.aborted &&
+          error.status === 404 &&
+          error.data?.code === "PUSH_DEVICE_NOT_FOUND"
+        ) {
+          setDevices(current => current.filter(device => device.installationId !== installationId));
+          setConfirmDevice(current =>
+            current?.installationId === installationId ? null : current
+          );
+          throw new Error("기기를 찾을 수 없어 목록에서 제외했습니다. 목록을 다시 확인해주세요.");
+        }
+        throw error;
       }
     }, "알림 설정을 저장했습니다.");
   };
@@ -158,7 +180,20 @@ export default function NotificationsScreen() {
 
   return (
     <View style={styles.safeArea}>
-      <SubPageHeader title="알림 설정" />
+      <SubPageHeader
+        title="알림 설정"
+        rightAction={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="알림 설정 새로고침"
+            disabled={busy}
+            onPress={load}
+            style={[styles.refresh, busy && styles.disabledBtn]}
+          >
+            <Ionicons name="refresh-outline" size={23} color={SEMANTIC.textPrimary} />
+          </Pressable>
+        }
+      />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {errorMessage ? (
           <View style={styles.errorBanner}>
@@ -319,6 +354,7 @@ export default function NotificationsScreen() {
 }
 
 const styles = StyleSheet.create({
+  refresh: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   safeArea: { flex: 1, backgroundColor: SEMANTIC.background },
   scrollContent: {
     paddingHorizontal: 16,
