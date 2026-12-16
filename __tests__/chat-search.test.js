@@ -184,6 +184,64 @@ test("수신 직전 보이던 검색 결과만 화면에서 사라질 때 복원
   }
 });
 
+test("웹은 과거 결과를 읽을 때 새 행 삽입만 보류하고 새 검색 결과로 바로 이동한다", async () => {
+  const rows = [message(1, "오전 약속"), message(2, "인사")];
+  const h = await mount(rows, "web");
+  try {
+    await h.change("약속");
+    await h.tap("이전 검색 결과");
+    h.visible.add("1");
+    await act(async () => {
+      h.current().acceptVisible([{ item: rows[0] }]);
+      h.current().onOffset(350);
+    });
+    h.list.scrollToIndex.mockClear();
+    const received = [...rows, message(3, "저녁 약속"), message(4, "확인")];
+    await h.update(received);
+    expect(h.current().deferredCount).toBe(2);
+    expect(h.current().incoming).toBe(2);
+    expect(h.status()).toContain("최신순 2 / 2개");
+    await h.update([message(0, "옛날"), ...received]);
+    await act(async () => {
+      jest.advanceTimersByTime(1500);
+    });
+    expect(h.list.scrollToIndex).not.toHaveBeenCalled();
+    expect(h.current().deferredCount).toBe(2);
+    await h.tap("다음 검색 결과");
+    expect(h.current().match).toBe("3");
+    expect(h.current().deferredCount).toBe(0);
+    expect(h.list.scrollToIndex).toHaveBeenLastCalledWith(expect.objectContaining({ index: 1 }));
+  } finally {
+    await h.close();
+  }
+});
+
+test("웹은 결과가 사라지거나 최신 위치까지 스크롤하면 보류한 행을 다시 보여 준다", async () => {
+  const rows = [message(1, "대상"), message(2, "인사")];
+  const h = await mount(rows, "web");
+  try {
+    await h.change("대상");
+    await h.tap("이전 검색 결과");
+    await act(async () => h.current().onOffset(310));
+    const received = [...rows, message(3, "도착")];
+    await h.update(received);
+    expect(h.current().deferredCount).toBe(1);
+    await h.update([...received, message(4, "내가 보낸 메시지", "user")]);
+    expect(h.current().deferredCount).toBe(0);
+    await h.update(received);
+    await h.update(received.slice(1));
+    expect(h.current().deferredCount).toBe(0);
+    await h.update(received);
+    expect(h.current().deferredCount).toBe(1);
+    await act(async () => h.current().onOffset(0));
+    expect(h.current().deferredCount).toBe(0);
+    expect(h.current().incoming).toBe(0);
+    expect(h.current().away).toBe(false);
+  } finally {
+    await h.close();
+  }
+});
+
 test("이동이 막히면 멈추고 재시도·드래그·검색어 변경·화면 이탈은 예약을 취소한다", async () => {
   const h = await mount([message(2, "만나자")], "web");
   try {

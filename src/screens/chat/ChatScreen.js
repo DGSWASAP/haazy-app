@@ -365,6 +365,16 @@ function ChatComposer({
   );
 }
 
+// 검색 결과를 읽는 동안에는 목록의 앞쪽 행을 보류하되, 검색 자체와
+// 메시지 메뉴는 최신 데이터를 계속 참조한다. React 19는 ref도 전달한다.
+function MessageList({ data, deferredCount, ...props }) {
+  const visible = useMemo(
+    () => (deferredCount ? data.slice(deferredCount) : data),
+    [data, deferredCount]
+  );
+  return <FlatList {...props} data={visible} />;
+}
+
 export default function ChatScreen({
   conversationName = "채팅방",
   conversationId,
@@ -675,7 +685,8 @@ export default function ChatScreen({
         }
       >
         <MessageListSurface ref={blurTarget} style={styles.blurTarget}>
-          <FlatList
+          <MessageList
+            deferredCount={search.deferredCount}
             ref={flatListRef}
             data={newestFirst}
             CellRendererComponent={onViewableItemsChanged ? MessageCell : undefined}
@@ -711,7 +722,9 @@ export default function ChatScreen({
                     pointerEvents="none"
                   />
                 )}
-                {renderMessage(row)}
+                {renderMessage(
+                  search.deferredCount ? { ...row, index: row.index + search.deferredCount } : row
+                )}
               </>
             )}
             inverted

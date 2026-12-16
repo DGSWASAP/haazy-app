@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 
 function countIncoming(messages, anchor) {
@@ -20,7 +20,22 @@ export default function useChatSearch(messages, listRef, isOnScreen) {
   const [failed, setFailed] = useState(false);
   const [moving, setMoving] = useState(false);
   const [anchor, setAnchor] = useState(null);
-  const items = useRef(messages);
+  // 반전 목록의 앞에 행을 삽입하면 웹에서 높이가 다른 셀의 추정 위치가
+  // 바뀐다. 과거 결과를 보는 동안 뒤에 도착한 행만 잠시 목록에서 제외한다.
+  // 검색 대상과 새 메시지 수, 기존 행의 변경·삭제는 항상 최신 데이터를 쓴다.
+  const listMessages = useMemo(() => {
+    if (Platform.OS !== "web" || anchor == null || match == null) return messages;
+    if (messages.at(-1)?.id === anchor) return messages;
+    const end = messages.findLastIndex(item => item.id === anchor);
+    if (end < 0) return messages;
+    // 직접 보낸 글과 전송 실패 표시가 가려지지 않아야 한다.
+    for (let i = end + 1; i < messages.length; i++) {
+      if (messages[i].from !== "other") return messages;
+    }
+    const position = messages.findIndex(item => item.id === match);
+    return position < 0 || position > end ? messages : messages.slice(0, end + 1);
+  }, [messages, anchor, match]);
+  const items = useRef(listMessages);
   const pending = useRef(null);
   const marker = useRef(null);
   const away = anchor != null;
@@ -111,21 +126,32 @@ export default function useChatSearch(messages, listRef, isOnScreen) {
           animated: false,
         });
       }
-      move();
+      // 방금 받은 검색 결과는 목록에 반영된 뒤 실제 인덱스로 이동한다.
+      if (!items.current.some(item => item.id === id)) {
+        task.afterLayout = move;
+        setAnchor(null);
+      } else move();
     },
     [cancel, isOnScreen, listRef]
   );
 
   useLayoutEffect(() => {
-    const changed = items.current.at(-1)?.id !== messages.at(-1)?.id;
-    items.current = messages;
+    const changed = items.current.at(-1)?.id !== listMessages.at(-1)?.id;
+    items.current = listMessages;
     if (!messages.length) {
       stop();
+      return;
+    }
+    if (pending.current?.afterLayout) {
+      const move = pending.current.afterLayout;
+      delete pending.current.afterLayout;
+      move();
       return;
     }
     // 긴 대화에서 새 행이 추가되면 가상 목록의 추정 높이가 달라질 수 있다.
     // 수신 직전까지 보던 검색 결과가 화면 밖으로 밀린 경우에만 복원한다.
     if (!changed || pending.current || match == null || !isOnScreen(match)) return;
+    if (Platform.OS === "web" && !away) return;
     pending.current = {
       id: match,
       restore: true,
@@ -144,7 +170,7 @@ export default function useChatSearch(messages, listRef, isOnScreen) {
         if (!isOnScreen(match)) select(match);
       }, 160),
     };
-  }, [messages, match, isOnScreen, listRef, select, stop]);
+  }, [listMessages, messages, match, away, isOnScreen, listRef, select, stop]);
 
   function latest() {
     close();
@@ -152,6 +178,7 @@ export default function useChatSearch(messages, listRef, isOnScreen) {
   }
 
   return {
+    deferredCount: messages.length - listMessages.length,
     searching,
     open: () => setSearching(true),
     close,
