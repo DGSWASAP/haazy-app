@@ -1,4 +1,5 @@
 import { Redirect, useSegments } from "expo-router";
+import { useLayoutEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useCurrentUser } from "../providers/CurrentUserProvider";
 import { ROUTES } from "../routes/routes";
@@ -37,4 +38,41 @@ export default function SessionGate({ children }) {
   if (segments.includes("admin") && (status !== "authenticated" || profile?.grade !== "ADMIN"))
     return <Text accessibilityRole="alert">관리자 권한이 필요합니다.</Text>;
   return children;
+}
+
+const tabMenus = ["home/Home", "lost-found", "register", "chat", "mypage"];
+const accountMenus = ["myconfig", "mypost", "myerrand", "mypoint", "notices"];
+
+// 네비게이터까지 내리면 Expo Router가 복원 후 첫 경로(채팅 또는 관리자)를 선택한다.
+// 화면은 인증 전까지 내리고, 계정이 바뀔 때는 메뉴 이름만 남겨 새 경로로 연다.
+function SessionNavigator({ navigation, state, children }) {
+  const { status, identityRevision } = useCurrentUser();
+  const active = state.routes[state.index];
+  const [session, setSession] = useState({ identityRevision });
+  if (status === "authenticated" && session.identityRevision !== identityRevision) {
+    setSession({
+      identityRevision,
+      discard: Number.isSafeInteger(session.identityRevision) ? active.key : null,
+    });
+  }
+
+  const switching = status === "authenticated" && session.discard === active.key;
+  useLayoutEffect(() => {
+    if (!switching) return;
+    const menus = state.type === "tab" ? tabMenus : accountMenus;
+    const name = menus.includes(active.name) ? active.name : menus[0];
+    // SDK 58의 reset은 완전한 상태를 받는다. 이전 경로 키, 파라미터, 방문 기록은 넘기지 않는다.
+    navigation.reset({ ...state, history: undefined, index: 0, routes: [{ name }] });
+  }, [switching, state, navigation, active.name]);
+
+  if (switching) return <ActivityIndicator accessibilityLabel="로그인 확인 중" />;
+  return <SessionGate key={identityRevision}>{children}</SessionGate>;
+}
+
+export function renderSessionLayout({ navigation, state, children }) {
+  return (
+    <SessionNavigator navigation={navigation} state={state}>
+      {children}
+    </SessionNavigator>
+  );
 }
