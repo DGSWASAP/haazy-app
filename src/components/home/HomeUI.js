@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
 import RandomMatchIcon from "../../../assets/images/figma/rmicon.svg";
 import { IMAGES } from "../../constants/images";

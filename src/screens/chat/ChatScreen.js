@@ -1,5 +1,5 @@
 import { SEMANTIC } from "../../constants/theme/color";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import BackIcon from "../../components/BackIcon";
 import LiquidGlassBackdrop, { hasNativeLiquidGlass } from "../../components/LiquidGlassBackdrop";
 import { uuid } from "expo-modules-core";

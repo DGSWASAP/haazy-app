@@ -3,7 +3,8 @@ import Shift from "@components/mypage/myconfig/Shift";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { IMAGES } from "@constants/images";
 import { PALETTE, SEMANTIC } from "@constants/theme/color";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import AccountIcon from "@components/mypage/AccountIcon";
 import { ROUTES } from "@routes/routes";
 import { logoutCurrentSession } from "@services/api/auth/auth";
 import { getSession } from "@services/session";
@@ -249,7 +250,7 @@ export default function MyConfig() {
             onPress={handleOpenNotice}
           />
           <Shift
-            icon={<MaterialCommunityIcons name="translate" size={23} color="#FF9827" />}
+            icon={<AccountIcon name="translate" size={23} color="#FF9827" />}
             title="언어설정"
             onPress={() =>
               showMessage("언어설정", "현재 한국어를 지원합니다. 다른 언어는 준비 중입니다.")

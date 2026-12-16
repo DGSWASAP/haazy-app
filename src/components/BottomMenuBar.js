@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState } from "react";
 import { Image, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 import { IMAGES } from "../constants/images";

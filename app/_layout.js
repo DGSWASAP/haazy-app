@@ -1,5 +1,4 @@
 import { ArchivoBlack_400Regular, useFonts } from "@expo-google-fonts/archivo-black";
-import { Oxygen_400Regular, Oxygen_700Bold } from "@expo-google-fonts/oxygen";
 import {
   DefaultTheme,
   ErrorBoundary as RouterErrorBoundary,
@@ -55,8 +54,6 @@ export default function RootLayout() {
 function AppNavigation() {
   const [loaded, error] = useFonts({
     ArchivoBlack_400Regular,
-    Oxygen_400Regular,
-    Oxygen_700Bold,
   });
 
   useEffect(() => {

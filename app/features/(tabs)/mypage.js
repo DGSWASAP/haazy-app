@@ -2,7 +2,8 @@ import MenuCard from "@components/mypage/MenuCard";
 import { styles } from "@components/mypage/style";
 import ProfileAvatar from "@components/mypage/ProfileAvatar";
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import AccountIcon from "@components/mypage/AccountIcon";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -114,13 +115,7 @@ export default function MyPage({
             onPress={handleMyApplications}
           />
           <MenuCard
-            icon={
-              <MaterialCommunityIcons
-                name="star-four-points-circle-outline"
-                size={24}
-                color="black"
-              />
-            }
+            icon={<AccountIcon name="star-four-points-circle-outline" size={24} color="black" />}
             title="포인트 내역"
             description="내 포인트 내역보기"
             onPress={handlePoints}

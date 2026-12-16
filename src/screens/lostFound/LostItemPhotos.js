@@ -3,7 +3,7 @@ import { useFocusEffect } from "expo-router";
 import { getPendingResultAsync, launchImageLibraryAsync } from "expo-image-picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { uuid } from "expo-modules-core";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image, Platform, Pressable, Text, View } from "react-native";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { AddPhotoTile, photoTileStyles } from "../../components/PhotoTiles";

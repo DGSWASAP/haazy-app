@@ -1,7 +1,7 @@
 import PostReactions from "@components/community/PostReactions";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { PALETTE, SEMANTIC } from "@constants/theme/color";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { ROUTES } from "@routes/routes";
 import { deletePost } from "@services/api/community/communityApi";
 import { getMyPosts } from "@services/api/mypageApi";

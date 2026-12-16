@@ -1,5 +1,5 @@
 import { SEMANTIC } from "../../constants/theme/color";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export const BLUE = "#608EFF";
