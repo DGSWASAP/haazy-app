@@ -28,6 +28,8 @@
 
 Web은 기존 localStorage accessToken을 유지한다. refreshToken은 현재 탭 메모리에만 두고 자동 갱신하지 않는다. 제품 지원 범위는 Android/iOS이며 Web export는 회귀 검사다. HttpOnly 쿠키 인증은 별도 서버 계약이 필요하다.
 
+리프레시 토큰 없이 액세스 토큰만 복원한 세션은 서버의 `RefreshSessionController`에 정의된 `POST /auth/user/logout/current`를 사용한다. 로그아웃 시점의 액세스 토큰을 Bearer로 보내며 요청 본문은 없다. 이 경우 원격 응답을 기다리지 않고 해당 로컬 세션을 정리한다. 서버가 현재 세션을 종료하면 204를 반환한다. 인증 만료나 통신 실패 시 서버 종료 미확인을 안내하고 액세스 토큰을 재시도용으로 저장하지 않는다. 새 계정으로 바뀐 경우 이전 응답으로 새 세션을 정리하지 않는다.
+
 ## 모듈과 실제 연결 범위
 
 경로는 `src/services/api/` 아래를 기준으로 한다. 아래 operation 수의 합은 51이며, 앱 어댑터가 있는 operation은 50개다. 어댑터가 있다는 사실은 해당 제품 흐름 전체의 완성을 뜻하지 않는다.
