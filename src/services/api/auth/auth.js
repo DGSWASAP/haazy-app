@@ -41,12 +41,13 @@ export function login(email, password, signal) {
   return authenticate(API_ENDPOINTS.LOGIN.BASE, { email: email.trim(), password }, signal);
 }
 
-export function signup({ email, emailVerificationToken, password, name, nickname }) {
+export function signup({ email, emailVerificationToken, password, name, nickname, termsVersion }) {
   return publicRequest(API_ENDPOINTS.SIGNUP, {
     method: "POST",
     body: {
       email: email.trim(),
       emailVerificationToken,
+      termsVersion,
       password,
       name: name.trim(),
       nickname: nickname.trim(),
