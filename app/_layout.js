@@ -45,6 +45,14 @@ export function ErrorBoundary({ error, retry }) {
 }
 
 export default function RootLayout() {
+  return (
+    <CurrentUserProvider>
+      <AppNavigation />
+    </CurrentUserProvider>
+  );
+}
+
+function AppNavigation() {
   const [loaded, error] = useFonts({
     ArchivoBlack_400Regular,
     Oxygen_400Regular,
@@ -66,14 +74,12 @@ export default function RootLayout() {
       {/* Route screens start below the status bar and notch. */}
       <SafeAreaView style={{ flex: 1, backgroundColor: SEMANTIC.background }}>
         <StatusBar style="dark" />
-        <CurrentUserProvider>
-          <PushNotifications />
-          <ThemeProvider value={navigationTheme}>
-            <Stack initialRouteName="index" screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="features" />
-            </Stack>
-          </ThemeProvider>
-        </CurrentUserProvider>
+        <PushNotifications />
+        <ThemeProvider value={navigationTheme}>
+          <Stack initialRouteName="index" screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="features" />
+          </Stack>
+        </ThemeProvider>
       </SafeAreaView>
     </SafeAreaProvider>
   );
