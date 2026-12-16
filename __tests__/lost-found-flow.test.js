@@ -166,6 +166,10 @@ async function mount(
       "../../services/api/lostFound/lostFoundApi": {
         getLostCategories: async () => categories,
         getLostPhoto: async () => photoResponse,
+        listLostPage: async (...args) => ({
+          items: (await api.listLostItems?.(...args)) ?? [],
+          hasMore: false,
+        }),
         ...api,
       },
       "../../providers/CurrentUserProvider": {
@@ -1387,6 +1391,141 @@ test.each([
     }
   }
 );
+
+test("all board advances the newer cursor first without moving visible rows or duplicating posts", async () => {
+  const stamp = minute => new Date(Date.UTC(2026, 10, 7, 0, minute)).toISOString();
+  const errand = minute => ({
+    id: String(minute),
+    title: "요청",
+    price: 1,
+    createdAt: stamp(minute),
+  });
+  const lost = minute => lostItem(100 + minute, { createdAt: stamp(minute) });
+  const listErrands = jest.fn(async ({ page }) => ({
+    content: page === 0 ? [errand(9), errand(4)] : [errand(2)],
+    number: page,
+    totalPages: 2,
+  }));
+  const listLostPage = jest.fn(async (_, _signal, { page }) => ({
+    items: page === 0 ? [lost(10), lost(8)] : page === 1 ? [lost(8), lost(6), lost(3)] : [lost(1)],
+    hasMore: page < 2,
+  }));
+  const h = await mount("src/screens/lostFound/LostFoundScreen.js", { listErrands, listLostPage });
+  try {
+    const more = () => h.tree.root.findByType("FlatList").props.onEndReached();
+    expect(ids(h)).toEqual(["110", "9", "108"]);
+    await act(async () => {
+      more();
+      more();
+    });
+    expect(ids(h)).toEqual(["110", "9", "108", "106", "4"]);
+    expect(listErrands).toHaveBeenCalledTimes(1);
+    await act(async () => more());
+    expect(ids(h)).toEqual(["110", "9", "108", "106", "4", "103"]);
+    expect(listLostPage).toHaveBeenCalledTimes(2);
+    await act(async () => more());
+    expect(ids(h)).toEqual(["110", "9", "108", "106", "4", "103", "2", "101"]);
+    await act(async () => more());
+    expect(listLostPage.mock.calls.map(([, , options]) => options.page)).toEqual([0, 1, 2]);
+    expect(listErrands.mock.calls.map(([options]) => options.page)).toEqual([0, 1]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("matching cursor dates leave a manual next-page action when automatic loading adds no visible rows", async () => {
+  const same = "2026-12-01T00:00:00Z";
+  const h = await mount("src/screens/lostFound/LostFoundScreen.js", {
+    listErrands: async ({ page }) => ({
+      content: [
+        {
+          id: String(page + 1),
+          title: "심부름",
+          price: 1,
+          createdAt: page ? "2026-11-10T00:00:00Z" : same,
+        },
+      ],
+      number: page,
+      totalPages: 2,
+    }),
+    listLostPage: async (_, _signal, { page }) =>
+      page
+        ? { items: [lostItem(4)], hasMore: false }
+        : { items: [lostItem(3, { createdAt: same })], hasMore: true },
+  });
+  try {
+    const list = () => h.tree.root.findByType("FlatList").props;
+    expect(ids(h)).toEqual(["1", "3"]);
+    await act(async () => list().onEndReached());
+    expect(ids(h)).toEqual(["1", "3"]);
+    expect(list().ListFooterComponent.props.accessibilityLabel).toBe("게시글 더 불러오기");
+    await act(async () => list().ListFooterComponent.props.onPress());
+    expect(ids(h)).toEqual(["1", "3", "2", "4"]);
+    expect(list().ListFooterComponent).toBeNull();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a repeated lost page pauses scrolling until retry, then a denial removes its rows", async () => {
+  const first = { items: [lostItem(21)], hasMore: true };
+  const listLostPage = jest
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ items: [lostItem(22)], hasMore: true })
+    .mockRejectedValueOnce(Object.assign(new Error("권한 없음"), { status: 403 }))
+    .mockResolvedValueOnce({ items: [lostItem(23)], hasMore: false });
+  const h = await mount(
+    "src/screens/lostFound/LostFoundScreen.js",
+    { listLostPage },
+    { board: "lost" }
+  );
+  try {
+    const list = () => h.tree.root.findByType("FlatList").props;
+    await act(async () => list().onEndReached());
+    await act(async () => list().onEndReached());
+    expect(ids(h)).toEqual(["21"]);
+    expect(listLostPage).toHaveBeenCalledTimes(2);
+    await act(async () => list().ListFooterComponent.props.onPress());
+    expect(ids(h)).toEqual(["21", "22"]);
+    await act(async () => list().onEndReached());
+    expect(ids(h)).toEqual([]);
+    await act(async () => button(h, "심부름 목록 다시 불러오기").props.onPress());
+    expect(ids(h)).toEqual(["23"]);
+    expect(listLostPage.mock.calls.map(([, , options]) => options.page)).toEqual([0, 1, 1, 2, 0]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a search aborts pending lost pagination and searches beyond the visible range", async () => {
+  const late = pending();
+  const listLostPage = jest
+    .fn()
+    .mockResolvedValueOnce({ items: [lostItem(1)], hasMore: true })
+    .mockReturnValueOnce(late.promise);
+  const listLostItems = jest.fn(async () => [lostItem(1), lostItem(320)]);
+  const h = await mount(
+    "src/screens/lostFound/LostFoundScreen.js",
+    { listLostPage, listLostItems },
+    { board: "lost" }
+  );
+  try {
+    expect(listLostItems).not.toHaveBeenCalled();
+    await act(async () => {
+      h.tree.root.findByType("FlatList").props.onEndReached();
+    });
+    await h.params({ board: "lost", q: "물건 320" });
+    expect(listLostPage.mock.calls[1][1].aborted).toBe(true);
+    await act(async () => late.resolve({ items: [lostItem(2)], hasMore: false }));
+    expect(ids(h)).toEqual(["320"]);
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+  } finally {
+    late.resolve({ items: [], hasMore: false });
+    await h.dispose();
+  }
+});
 
 test("all board buffers older lost posts until newer errand pages are displayed", async () => {
   const errands = Array.from({ length: 40 }, (_, i) => ({

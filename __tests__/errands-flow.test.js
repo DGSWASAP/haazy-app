@@ -121,6 +121,10 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     "../../services/session": { getAccessToken: async () => "token" },
     "../../services/api/lostFound/lostFoundApi": {
       listLostItems: api.listLostItems ?? (async () => []),
+      listLostPage: async (...args) => ({
+        items: (await api.listLostItems?.(...args)) ?? [],
+        hasMore: false,
+      }),
     },
     "@services/api/errand/errandApi": errandApi,
     "@services/api/mypageApi": {
@@ -207,6 +211,30 @@ test("returning to a photo URL does not render the previously revoked Web object
       tree.unmount();
       second.resolve({ uri: "blob:late" });
     });
+  }
+});
+
+test("explore only reuses recent default pages on focus, never manual refresh or keyword search", async () => {
+  const listErrands = jest.fn(async () => page([errand(12)]));
+  const listLostItems = jest.fn(async () => []);
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands, listLostItems });
+  try {
+    expect(listErrands.mock.calls[0][0].reuse).toBe(true);
+    expect(listLostItems.mock.calls[0][2]).toMatchObject({ reuse: true });
+    await act(async () =>
+      h.tree.root.findByType("FlatList").props.refreshControl.props.onRefresh()
+    );
+    await h.params({ q: "분실물" });
+    expect(listErrands.mock.calls.slice(1).map(([options]) => options.reuse)).toEqual([
+      false,
+      false,
+    ]);
+    expect(listLostItems.mock.calls.slice(1).map(([, , options]) => options.reuse)).toEqual([
+      false,
+      false,
+    ]);
+  } finally {
+    await h.dispose();
   }
 });
 
