@@ -6,6 +6,8 @@ import { getErrandStatusLabel } from "../../constants/errands";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { SEMANTIC } from "../../constants/theme/color";
 import useHomePreviews from "../../hooks/useHomePreviews";
+import { useIdentityRevision } from "../../providers/CurrentUserProvider";
+import { openBoardDetail } from "../../services/boardNavigation";
 import { ROUTES } from "../../routes/routes";
 import { IMAGES } from "../../constants/images";
 import { getErrandPhotos } from "../../services/api/errand/errandApi";
@@ -48,6 +50,7 @@ export default function HomeFeed({
   onLogin,
 }) {
   const router = useRouter();
+  const identityRevision = useIdentityRevision();
   const list = useRef(null);
   const previews = useHomePreviews();
   const [headerHeight, setHeaderHeight] = useState(HOME_HEADER_HEIGHT);
@@ -77,7 +80,7 @@ export default function HomeFeed({
   const filteredPosts = keyword
     ? posts.filter(post => matches(post.title, post.body, post.name))
     : posts;
-  const openErrand = id => router.push({ pathname: ROUTES.ERRAND_DETAIL, params: { id } });
+  const openErrand = id => openBoardDetail(router, "errand", id, identityRevision);
   const refresh = () => Promise.all([onRefresh(), previews.refresh()]);
 
   const header = (
@@ -159,9 +162,7 @@ export default function HomeFeed({
                   />
                 )
               }
-              onPress={() =>
-                router.push({ pathname: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id } })
-              }
+              onPress={() => openBoardDetail(router, "lost", item.id, identityRevision)}
             />
           );
         })}

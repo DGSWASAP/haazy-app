@@ -42,7 +42,12 @@ test("board uses the current time zone when appending and refreshing items", asy
       useLocalSearchParams: () => ({}),
       useRouter: () => ({}),
     },
-    "react-native": { FlatList: "FlatList", StyleSheet: { create: styles => styles } },
+    "react-native": {
+      Platform: { OS: "ios" },
+      FlatList: "FlatList",
+      StyleSheet: { create: styles => styles },
+    },
+    "../../providers/CurrentUserProvider": { useIdentityRevision: () => 1 },
     "../../services/session": { getAccessToken: async () => "mock" },
     "../../services/api/errand/errandApi": {
       listErrands: async ({ page }) => {

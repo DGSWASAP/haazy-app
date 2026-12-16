@@ -169,6 +169,7 @@ async function mount(
         ...api,
       },
       "../../providers/CurrentUserProvider": {
+        useIdentityRevision: () => 1,
         useCurrentUser: () => ({ profile: { id: 1, nickname: "내별명" } }),
       },
       "../../services/session": { getAccessToken: async () => "token-a" },

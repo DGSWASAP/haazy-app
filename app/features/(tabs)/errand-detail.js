@@ -26,6 +26,7 @@ import {
   getErrandRole,
 } from "../../../src/services/api/errand/errandApi";
 import { getAccessToken } from "../../../src/services/session";
+import { takeBoardDetail } from "../../../src/services/boardNavigation";
 
 function formatDate(value) {
   if (!value) return "";
@@ -51,36 +52,45 @@ export default function ErrandDetail() {
   const [busy, setBusy] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
 
-  const load = useCallback(async () => {
-    pending.current?.abort();
-    const controller = new AbortController();
-    pending.current = controller;
-    setItem(null);
-    setPhotoIndex(0);
-    setDetailRevision(revision => revision + 1);
-    setConfirmDelete(false);
-    setMenuOpen(false);
-    setDeleteError("");
-    if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
-      setError("게시물 정보를 찾을 수 없어요.");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      const result = await getErrand(id, await getAccessToken(), controller.signal);
-      if (!controller.signal.aborted) setItem(result);
-    } catch (loadError) {
-      if (!controller.signal.aborted) setError(loadError?.message || "게시물을 불러오지 못했어요.");
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }, [id]);
+  const load = useCallback(
+    async opening => {
+      pending.current?.abort();
+      const controller = new AbortController();
+      pending.current = controller;
+      setItem(null);
+      setPhotoIndex(0);
+      setDetailRevision(revision => revision + 1);
+      setConfirmDelete(false);
+      setMenuOpen(false);
+      setDeleteError("");
+      if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) {
+        setError("게시물 정보를 찾을 수 없어요.");
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setError("");
+      try {
+        const prepared =
+          opening === true
+            ? await takeBoardDetail(ROUTES.ERRAND_DETAIL, id, controller.signal)
+            : null;
+        const result =
+          prepared?.value ?? (await getErrand(id, await getAccessToken(), controller.signal));
+        if (!controller.signal.aborted) setItem(result);
+      } catch (loadError) {
+        if (!controller.signal.aborted)
+          setError(loadError?.message || "게시물을 불러오지 못했어요.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    },
+    [id]
+  );
 
   useFocusEffect(
     useCallback(() => {
-      load();
+      load(true);
       return () => pending.current?.abort();
     }, [load])
   );

@@ -58,6 +58,7 @@ test("home switches community modes, searches, and opens existing detail routes"
     refresh: jest.fn(),
   };
   const mocks = {
+    "../../providers/CurrentUserProvider": { useIdentityRevision: () => 1 },
     "expo-image-picker": {},
     "@services/requestId": {},
     "@services/api/errand/errandApi": {

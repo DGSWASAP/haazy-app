@@ -16,6 +16,8 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useIdentityRevision } from "../../providers/CurrentUserProvider";
+import { openBoardDetail } from "../../services/boardNavigation";
 import { ROUTES } from "../../routes/routes";
 import { listErrands } from "../../services/api/errand/errandApi";
 import { listLostItems } from "../../services/api/lostFound/lostFoundApi";
@@ -46,6 +48,7 @@ function unpackPage(response) {
 
 export default function LostFoundScreen() {
   const router = useRouter();
+  const identityRevision = useIdentityRevision();
   const { board, q } = useLocalSearchParams();
   const filter = board === "errand" || board === "lost" ? board : "all";
   const query = typeof q === "string" ? q.trim() : "";
@@ -335,12 +338,7 @@ export default function LostFoundScreen() {
         renderItem={({ item }) => (
           <ErrandGridCard
             item={item}
-            onPress={() =>
-              router.push({
-                pathname: item.board === "lost" ? ROUTES.LOST_FOUND_DETAIL : ROUTES.ERRAND_DETAIL,
-                params: { id: String(item.id) },
-              })
-            }
+            onPress={() => openBoardDetail(router, item.board, String(item.id), identityRevision)}
           />
         )}
         showsVerticalScrollIndicator={false}
