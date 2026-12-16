@@ -252,6 +252,16 @@ test("home switches community modes, searches, and opens existing detail routes"
     const post = root.findByType("FlatList").props.renderItem({ item: posts[0] });
     post.props.onOpen("10");
     expect(onOpen).toHaveBeenCalledWith("10");
+    const near = index =>
+      root.findByType("FlatList").props.renderItem({ item: posts[0], index }).props.near;
+    const visible = root.findByType("FlatList").props.onViewableItemsChanged;
+    expect(near(0)).toBe(true);
+    expect(near(8)).toBe(false);
+    await act(async () => visible({ viewableItems: [{ index: 7 }, { index: 5 }] }));
+    expect(near(4)).toBe(true);
+    expect(near(8)).toBe(true);
+    expect(near(9)).toBe(false);
+    expect(root.findByType("FlatList").props.onViewableItemsChanged).toBe(visible);
     await act(async () =>
       root.findByProps({ accessibilityLabel: "새 게시글 쓰기" }).props.onPress()
     );

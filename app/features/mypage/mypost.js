@@ -6,6 +6,7 @@ import { ROUTES } from "@routes/routes";
 import { deletePost } from "@services/api/community/communityApi";
 import { getMyPosts } from "@services/api/mypageApi";
 import { getAccessToken } from "@services/session";
+import { POST_VISIBILITY, usePostWindow, useStartedPost } from "@/hooks/usePostWindow";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -20,8 +21,14 @@ import {
   View,
 } from "react-native";
 
+function MyPostReactions({ post, token, near }) {
+  const started = useStartedPost(near);
+  return <PostReactions post={post} token={started ? token : null} />;
+}
+
 export default function MyPost() {
   const router = useRouter();
+  const { onViewableItemsChanged, isNear } = usePostWindow();
   const [selectedCategory, setSelectedCategory] = useState("전체");
   const [posts, setPosts] = useState([]);
   const [token, setToken] = useState("");
@@ -137,10 +144,12 @@ export default function MyPost() {
       ) : (
         <FlatList
           data={filteredPosts}
+          viewabilityConfig={POST_VISIBILITY}
+          onViewableItemsChanged={onViewableItemsChanged}
           keyExtractor={item => item.id}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
-          renderItem={({ item }) => (
+          renderItem={({ item, index }) => (
             <View style={styles.postCard}>
               <View style={styles.cardHeader}>
                 <View style={styles.catBadge}>
@@ -170,7 +179,7 @@ export default function MyPost() {
 
               <View style={styles.cardFooter}>
                 <Text style={styles.postDate}>{item.time || "최근"}</Text>
-                <PostReactions post={item} token={token} />
+                <MyPostReactions post={item} token={token} near={isNear(index)} />
               </View>
             </View>
           )}
