@@ -42,7 +42,7 @@ export default function MyPoint() {
     stats,
     error: profileError,
     refreshProfile,
-    previewPointsDelta,
+    readPreviewPoints,
     updatePreviewPoints,
   } = useCurrentUser();
   const isAdmin = status === "authenticated" && profile.grade === "ADMIN";
@@ -54,6 +54,13 @@ export default function MyPoint() {
   const pending = useRef(null);
   const [saving, setSaving] = useState(false);
   const savingAction = useRef(false);
+  const [preview, setPreview] = useState(null);
+  const previewRequest = useRef(null);
+  const previewPointsDelta =
+    preview?.ownerId === profile.id && preview.identityRevision === identityRevision
+      ? preview.value
+      : undefined;
+  const canCharge = isAdmin || Number.isSafeInteger(previewPointsDelta);
   const [filter, setFilter] = useState("all");
   const [history, setHistory] = useState({ ownerId: profile.id, items: [] });
   const transactions = history.ownerId === profile.id ? history.items : [];
@@ -110,6 +117,22 @@ export default function MyPoint() {
       .catch(() => !controller.signal.aborted && setSummary({ ownerId, value: null }));
   }, [profile.id]);
 
+  const loadPreview = useCallback(() => {
+    if (isAdmin) return;
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    const owner = { ownerId: profile.id, identityRevision };
+    setPreview(null);
+    readPreviewPoints()
+      .then(value => {
+        if (!controller.signal.aborted) setPreview({ ...owner, value });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPreview({ ...owner, value: null });
+      });
+  }, [identityRevision, isAdmin, profile.id, readPreviewPoints]);
+
   const loadHistory = useCallback(
     async (nextPage = 0, append = false) => {
       if (append && pending.current) return;
@@ -161,15 +184,19 @@ export default function MyPoint() {
   );
   useFocusEffect(
     useCallback(() => {
+      loadPreview();
       loadHistory();
       return () => {
         setModalOwner(null);
+        previewRequest.current?.abort();
+        previewRequest.current = null;
+        setPreview(null);
         pending.current?.abort();
         pending.current = null;
         summaryRequest.current?.abort();
         summaryRequest.current = null;
       };
-    }, [loadHistory])
+    }, [loadHistory, loadPreview])
   );
 
   const openActionModal = type => {
@@ -177,7 +204,7 @@ export default function MyPoint() {
       Alert.alert("준비 중", "현금 출금 기능은 아직 제공하지 않습니다.");
       return;
     }
-    if (savingAction.current) return;
+    if (savingAction.current || !canCharge) return;
     setInputAmount("");
     setEmailSearch("");
     setRecipient(null);
@@ -190,7 +217,8 @@ export default function MyPoint() {
   };
 
   const handleConfirmAction = async () => {
-    if (!actionModalVisible || savingAction.current || (isAdmin && !recipient)) return;
+    if (!actionModalVisible || savingAction.current || !canCharge || (isAdmin && !recipient))
+      return;
     const amount = Number(inputAmount);
     if (
       !/^\d+$/.test(inputAmount) ||
@@ -235,7 +263,12 @@ export default function MyPoint() {
         );
         return;
       }
-      await updatePreviewPoints(previewPointsDelta + amount);
+      chargeSignal = previewRequest.current?.signal;
+      if (!chargeSignal || chargeSignal.aborted) return;
+      const value = previewPointsDelta + amount;
+      await updatePreviewPoints(value);
+      if (chargeSignal.aborted) return;
+      setPreview({ ownerId: profile.id, identityRevision, value });
       setHistory(previous => ({
         ownerId: profile.id,
         items: [
@@ -289,7 +322,10 @@ export default function MyPoint() {
       <FlatList
         data={filteredTransactions}
         refreshing={loading}
-        onRefresh={() => loadHistory()}
+        onRefresh={() => {
+          if (!savingAction.current) loadPreview();
+          loadHistory();
+        }}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
@@ -331,9 +367,24 @@ export default function MyPoint() {
                 <Text accessibilityRole="alert">보관·사용 가능 포인트를 확인하지 못했습니다.</Text>
               ) : null}
 
-              {!isAdmin ? (
-                <Text>충전 체험 포인트: {previewPointsDelta.toLocaleString()} P</Text>
-              ) : null}
+              {!isAdmin &&
+                (previewPointsDelta === null ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="충전 체험 포인트 다시 확인"
+                    onPress={loadPreview}
+                  >
+                    <Text accessibilityRole="alert">
+                      충전 체험 포인트를 불러오지 못했습니다. 다시 확인
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Text>
+                    {canCharge
+                      ? "충전 체험 포인트: " + previewPointsDelta.toLocaleString() + " P"
+                      : "충전 체험 포인트 확인 중"}
+                  </Text>
+                ))}
               {profileError ? (
                 <Pressable
                   accessibilityRole="button"
@@ -362,10 +413,13 @@ export default function MyPoint() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="포인트 충전하기"
+                  disabled={!canCharge}
+                  accessibilityState={{ disabled: !canCharge }}
                   onPress={() => openActionModal("charge")}
                   style={({ pressed }) => [
                     styles.actionButton,
                     styles.chargeButton,
+                    !canCharge && styles.waiting,
                     pressed && styles.pressed,
                   ]}
                 >
@@ -705,6 +759,7 @@ const styles = StyleSheet.create({
   chargeButton: {
     backgroundColor: "#111111",
   },
+  waiting: { opacity: 0.5 },
   chargeButtonText: {
     color: "#FFFFFF",
     fontSize: 14,
