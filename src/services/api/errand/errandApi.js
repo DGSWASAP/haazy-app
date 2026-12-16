@@ -9,18 +9,15 @@ const LOCATION_MARKER = "\u2063";
 const LOCATION_HEADER = /^\u2063장소: ([^\r\n]{1,255})\n\n/;
 
 export async function listErrands(
-  { keyword, categoryId, page = 0, size = 20 } = {},
+  { keyword, categoryId, page = 0, size = 20, reuse } = {},
   token,
   signal
 ) {
-  return readPage(
-    await request("/api/errands", token, {
-      query: { keyword, categoryId, page, size },
-      signal,
-      json: integerJson,
-    }),
-    page
-  );
+  const options = { query: { keyword, categoryId, page, size }, signal, json: integerJson };
+  const parse = data => readPage(data, page);
+  if (typeof reuse === "boolean" && page === 0 && size === 20 && !keyword && categoryId == null)
+    return request("/api/errands", token, { ...options, boardPage: { reuse, parse } });
+  return parse(await request("/api/errands", token, options));
 }
 export async function listMyErrands({ page = 0, size = 20 } = {}, token, signal) {
   return readPage(await request("/api/errands/me", token, { query: { page, size }, signal }), page);

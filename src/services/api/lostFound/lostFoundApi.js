@@ -89,24 +89,40 @@ function normalizeItem(raw, expectedId) {
     photos: (raw.photos ?? []).map(photo => normalizePhoto(photo, id)),
   };
 }
-export async function listLostItems(token, signal) {
-  const items = new Map();
+function readLostPage(batch) {
+  if (!Array.isArray(batch)) throw new Error("분실물 목록 응답이 올바르지 않습니다.");
+  return batch.map(raw => normalizeItem(raw));
+}
+
+export async function listLostPage(token, signal, { page = 0, reuse } = {}) {
+  if (signal?.aborted) throw new Error("분실물 목록 조회가 취소되었습니다.");
   const size = 100;
+  const options = { query: { page, size }, signal, json: integerJson };
+  const items =
+    page === 0 && typeof reuse === "boolean"
+      ? await request("/lost/items", token, {
+          ...options,
+          boardPage: { reuse, parse: readLostPage },
+        })
+      : readLostPage(await request("/lost/items", token, options));
+  return { items, hasMore: items.length >= size };
+}
+
+export async function listLostItems(token, signal, { preview = false, reuse } = {}) {
+  const items = new Map();
+  const seen = preview ? new Set() : items;
   for (let page = 0; ; page += 1) {
-    if (signal?.aborted) throw new Error("분실물 목록 조회가 취소되었습니다.");
-    const batch = await request("/lost/items", token, {
-      query: { page, size },
-      signal,
-      json: integerJson,
-    });
-    if (!Array.isArray(batch)) throw new Error("분실물 목록 응답이 올바르지 않습니다.");
-    const previousSize = items.size;
-    for (const raw of batch) {
-      const item = normalizeItem(raw);
-      items.set(item.id, item);
+    const { items: batch, hasMore } = await listLostPage(token, signal, { page, reuse });
+    const previousSize = seen.size;
+    for (const item of batch) {
+      if (preview) seen.add(item.id);
+      if (!preview || (item.type === "LOST" && !["COMPLETED", "CLOSED"].includes(item.status)))
+        items.set(item.id, item);
+      else items.delete(item.id);
     }
-    if (batch.length < size) return [...items.values()];
-    if (items.size === previousSize)
+    if (preview && items.size >= 3) return [...items.values()].slice(0, 3);
+    if (!hasMore) return [...items.values()];
+    if (seen.size === previousSize)
       throw new Error("분실물 목록의 다음 페이지를 확인하지 못했습니다.");
   }
 }

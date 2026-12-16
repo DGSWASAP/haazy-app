@@ -7,6 +7,7 @@ import {
   replaceSession,
 } from "../session";
 import { ApiError, sendRequest } from "./http";
+import { clearBoardPages, readBoardPage } from "./boardPages";
 
 export { ApiError, apiUrl } from "./http";
 
@@ -81,12 +82,20 @@ export async function getValidAccessToken(expectedToken) {
 }
 
 async function sendForSession(path, snapshot, options) {
-  const result = await sendRequest(path, snapshot.accessToken, options);
+  const write = Boolean(options.method && options.method !== "GET");
+  if (write) clearBoardPages();
+  let result;
   try {
+    const send = () => sendRequest(path, snapshot.accessToken, options);
+    result = options.boardPage ? await readBoardPage(path, snapshot, options, send) : await send();
     await assertCurrent(snapshot);
   } catch (error) {
+    if ([401, 403, 404].includes(error.status) || error.code === "SESSION_CHANGED")
+      clearBoardPages();
     if (options.responseType === "blob") result?.close?.();
     throw error;
+  } finally {
+    if (write) clearBoardPages();
   }
   return result;
 }
