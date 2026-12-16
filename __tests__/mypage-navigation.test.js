@@ -58,6 +58,7 @@ describe("MyPage Navigation and Subscreens", () => {
         View: "View",
         Image: "Image",
         ScrollView: "ScrollView",
+        RefreshControl: "RefreshControl",
         Pressable: props => React.createElement("Pressable", props, props.children),
         StyleSheet: { create: value => value },
         Platform: { select: values => values.web, OS: "web" },
@@ -147,6 +148,91 @@ describe("MyPage Navigation and Subscreens", () => {
     await act(async () => tree.unmount());
   });
 
+  test("profile refresh joins a pending focus request and keeps newer updates busy", async () => {
+    let focus;
+    const requests = [];
+    const refreshProfile = jest.fn(() => new Promise(resolve => requests.push(resolve)));
+    const load = createLoader({
+      "@/providers/CurrentUserProvider": {
+        useCurrentUser: () => ({
+          status: "authenticated",
+          profile: { id: 1, nickname: "이전 이름" },
+          stats: { points: 0, errandsCount: 2, postsCount: 0 },
+          error: new Error("offline"),
+          refreshProfile,
+        }),
+      },
+      "react-native": {
+        Text: "Text",
+        View: "View",
+        Image: "Image",
+        Pressable: "Pressable",
+        ScrollView: "ScrollView",
+        RefreshControl: "RefreshControl",
+        ActivityIndicator: "ActivityIndicator",
+        StyleSheet: { create: value => value },
+      },
+      "expo-router": {
+        useFocusEffect: callback => {
+          focus = callback;
+          React.useEffect(callback, [callback]);
+        },
+        useRouter: () => ({}),
+      },
+      "@expo/vector-icons": {
+        Ionicons: "Ionicons",
+        MaterialCommunityIcons: "MaterialCommunityIcons",
+      },
+    });
+    const MyPage = load("app/features/(tabs)/mypage.js").default;
+    let tree;
+    try {
+      await act(async () => {
+        tree = create(React.createElement(MyPage));
+      });
+      const button = label => tree.root.findByProps({ accessibilityLabel: label }).props;
+      const header = () => button("내 정보 새로고침");
+      const retry = () => button("내 정보 다시 불러오기");
+      const pull = () => tree.root.findByType("ScrollView").props.refreshControl.props;
+      expect(requests).toHaveLength(1);
+      await act(async () => {
+        header().onPress();
+        retry().onPress();
+        pull().onRefresh();
+      });
+      expect(requests).toHaveLength(1);
+      expect(header()["aria-busy"]).toBe(true);
+      expect(header().disabled).toBe(true);
+      expect(retry().disabled).toBe(true);
+      expect(pull().refreshing).toBe(true);
+      expect(button("포인트 0점").disabled).toBeFalsy();
+      await act(async () => requests[0]());
+      expect(pull().refreshing).toBe(false);
+      expect(header().disabled).toBe(false);
+
+      await act(async () => {
+        retry().onPress();
+        header().onPress();
+      });
+      expect(requests).toHaveLength(2);
+      expect(header().disabled).toBe(true);
+      expect(pull().refreshing).toBe(false);
+      await act(async () => focus());
+      expect(requests).toHaveLength(3);
+      await act(async () => requests[1]());
+      expect(header().disabled).toBe(true);
+      await act(async () => requests[2]());
+      expect(header().disabled).toBe(false);
+
+      await act(async () => pull().onRefresh());
+      expect(requests).toHaveLength(4);
+      await act(async () => requests[3]());
+      expect(pull().refreshing).toBe(false);
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  });
+
   test("MyPage renders shared nickname and unavailable statistics without fake defaults", async () => {
     const load = createLoader({
       "@/providers/CurrentUserProvider": {
@@ -161,6 +247,7 @@ describe("MyPage Navigation and Subscreens", () => {
         View: "View",
         Image: "Image",
         ScrollView: "ScrollView",
+        RefreshControl: "RefreshControl",
         Pressable: "Pressable",
         StyleSheet: { create: value => value },
         Platform: { select: values => values.web, OS: "web" },
