@@ -407,15 +407,79 @@ test("cancelled_request_does_not_cancel_another_requests_shared_refresh", async 
   await h.session.clearSession();
 });
 
-test("legacy_logout_reports_remote_unconfirmed_and_still_clears_local_session", async () => {
-  const h = await mobileHarness(async () => {
-    throw new Error("must not request");
+for (const platform of ["ios", "android", "web"]) {
+  test(`access-only logout revokes just the restored session without waiting locally (${platform})`, async () => {
+    const pending = deferred();
+    const h = await mobileHarness(async () => pending.promise, platform);
+    await h.session.saveSession({ accessToken: "restored" });
+    const ending = h.logoutCurrentSession();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(await h.session.getSession(), null);
+    assert.equal(h.calls.length, 1);
+    const call = h.calls[0];
+    assert.equal(new URL(call.url).pathname, "/auth/user/logout/current");
+    assert.equal(call.method, "POST");
+    assert.equal(call.headers.Authorization, "Bearer restored");
+    assert.ok(call.body == null);
+    pending.resolve(reply(204));
+    const result = await ending;
+    assert.equal(result.remoteConfirmed, true);
+    assert.equal(result.localCleared, true);
   });
-  await h.session.saveSession({ accessToken: "legacy" });
-  const result = await h.logoutCurrentSession();
+}
+
+for (const status of [401, 503, "offline"]) {
+  test(`late access-only logout failure preserves the next login (${status})`, async () => {
+    const pending = deferred();
+    const h = await mobileHarness(async () => pending.promise);
+    await h.session.saveSession({ accessToken: "restored" });
+    const ending = h.logoutCurrentSession();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(await h.session.getSession(), null);
+    await h.session.saveSession({ accessToken: "next", refreshToken: refreshB });
+    if (status === "offline") pending.reject(new TypeError("network failure"));
+    else pending.resolve(reply(status, {}));
+    const result = await ending;
+    assert.equal(result.remoteConfirmed, false);
+    assert.equal(result.localCleared, true);
+    assert.equal(h.calls.length, 1);
+    assert.equal(h.calls[0].headers.Authorization, "Bearer restored");
+    assert.equal((await h.session.getSession()).accessToken, "next");
+    assert.ok(!(await h.session.getPendingSessionLogouts()).includes("restored"));
+  });
+}
+
+test("a logout dialog for the previous login cannot revoke a newly restored session", async () => {
+  const h = await mobileHarness(async () => reply(204));
+  const previous = await h.session.getSession();
+  await h.session.saveSession({ accessToken: "other" });
+  const result = await h.logoutCurrentSession(previous.identityRevision);
+  assert.equal(result.localCleared, false);
   assert.equal(result.remoteConfirmed, false);
-  assert.equal(result.localCleared, true);
   assert.equal(h.calls.length, 0);
+  assert.equal((await h.session.getSession()).accessToken, "other");
+});
+
+test("overlapping logout requests share only the same login's revocation", async () => {
+  const pending = deferred();
+  const h = await mobileHarness(async (_url, options) =>
+    JSON.parse(options.body).refreshToken === refreshA ? pending.promise : reply(204)
+  );
+  const first = h.logoutCurrentSession();
+  const second = h.logoutCurrentSession();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.calls.length, 1);
+  await h.session.saveSession({ accessToken: "next", refreshToken: refreshB });
+  const next = await h.logoutCurrentSession();
+  assert.equal(next.remoteConfirmed, true);
+  assert.equal(next.localCleared, true);
+  pending.resolve(reply(204));
+  assert.equal((await first).localCleared, false);
+  assert.equal((await second).remoteConfirmed, true);
+  assert.deepEqual(
+    h.calls.map(call => JSON.parse(call.body).refreshToken),
+    [refreshA, refreshB]
+  );
   assert.equal(await h.session.getSession(), null);
 });
 

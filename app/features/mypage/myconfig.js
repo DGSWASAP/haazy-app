@@ -35,7 +35,7 @@ function showMessage(title, message) {
 export default function MyConfig() {
   const router = useRouter();
 
-  const { profile, changeCurrentPassword, clearLocalCache } = useCurrentUser();
+  const { profile, identityRevision, changeCurrentPassword, clearLocalCache } = useCurrentUser();
   const clearingCache = useRef(false);
 
   // 비밀번호 변경 모달 상태
@@ -44,6 +44,7 @@ export default function MyConfig() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const pendingPassword = useRef(false),
     active = useRef(false),
     focusedView = useRef(null);
@@ -65,14 +66,26 @@ export default function MyConfig() {
     if (!pendingPassword.current) setPasswordModalVisible(false);
   };
 
-  // 로그아웃 처리 (POST /auth/user/logout)
   const handleLogout = () => {
     const view = focusedView.current;
-    if (!active.current || !view) return;
+    if (!active.current || !view || view.logout || loggingOut) return;
+    const attempt = { submitted: false };
+    view.logout = attempt;
+    const cancel = () => {
+      if (view.logout === attempt && !attempt.submitted) view.logout = null;
+    };
     const doLogout = async () => {
-      if (!active.current || focusedView.current !== view) return;
+      if (
+        !active.current ||
+        focusedView.current !== view ||
+        view.logout !== attempt ||
+        attempt.submitted
+      )
+        return;
+      attempt.submitted = true;
+      setLoggingOut(true);
       try {
-        const result = await logoutCurrentSession();
+        const result = await logoutCurrentSession(identityRevision);
         if (!result.localCleared || (await getSession())) return;
         if (!result.remoteConfirmed) {
           showMessage(
@@ -82,18 +95,25 @@ export default function MyConfig() {
         }
       } catch {
         showMessage("로그아웃 실패", "로그인 정보 정리에 실패했습니다. 다시 시도해주세요.");
+      } finally {
+        view.logout = null;
+        if (active.current) setLoggingOut(false);
       }
     };
 
     if (Platform.OS === "web") {
-      if (window.confirm("정말 로그아웃 하시겠습니까?")) {
-        doLogout();
-      }
+      if (window.confirm("정말 로그아웃 하시겠습니까?")) doLogout();
+      else cancel();
     } else {
-      Alert.alert("로그아웃", "정말 로그아웃 하시겠습니까?", [
-        { text: "취소", style: "cancel" },
-        { text: "로그아웃", style: "destructive", onPress: doLogout },
-      ]);
+      Alert.alert(
+        "로그아웃",
+        "정말 로그아웃 하시겠습니까?",
+        [
+          { text: "취소", style: "cancel", onPress: cancel },
+          { text: "로그아웃", style: "destructive", onPress: doLogout },
+        ],
+        { onDismiss: cancel }
+      );
     }
   };
 
@@ -298,9 +318,10 @@ export default function MyConfig() {
           />
           <Shift
             icon={<Ionicons name="log-out-outline" size={22} color="#FF4D4F" />}
-            title="로그아웃"
+            title={loggingOut ? "로그아웃 중…" : "로그아웃"}
             destructive
-            onPress={handleLogout}
+            showChevron={!loggingOut}
+            onPress={loggingOut ? undefined : handleLogout}
           />
           <Shift
             icon={<Ionicons name="person-remove-outline" size={22} color="#FF4D4F" />}
