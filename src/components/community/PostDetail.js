@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from "react-native";
 import CommunityPhoto from "./CommunityPhoto";
 import ProfileAvatar from "../mypage/ProfileAvatar";
 import detailStyles from "./detailStyles";
@@ -16,6 +16,53 @@ import {
 } from "../../services/api/community/communityApi";
 import { Action, Icon } from "./CommunityUI";
 import { changePostLike, PostLikeButton } from "./PostReactions";
+
+function CommentSeparator() {
+  return <View style={detailStyles.commentGap} />;
+}
+
+function CommentComposer({ inputRef, busy, edit, setEditing, replyDraft, onChangeReply, onSave }) {
+  const [content, setContent] = useState("");
+  const isReply = replyDraft !== undefined;
+  const label = isReply ? "대댓글" : "댓글";
+  const draft = edit ? edit.content : (replyDraft ?? content);
+  return (
+    <View style={isReply ? detailStyles.replyComposer : detailStyles.composer}>
+      {edit && <Text style={detailStyles.meta}>{label} 수정</Text>}
+      <View style={detailStyles.composerRow}>
+        <TextInput
+          ref={inputRef}
+          accessibilityLabel={`${label} 내용`}
+          placeholder={`${label}을 남겨주세요`}
+          placeholderTextColor="#737373"
+          multiline
+          maxLength={1000}
+          editable={!busy}
+          value={draft}
+          onChangeText={value => {
+            if (edit) setEditing({ ...edit, content: value });
+            else if (isReply) onChangeReply(value);
+            else setContent(value);
+          }}
+          style={detailStyles.input}
+        />
+        <Action
+          label={`${label} 저장`}
+          disabled={busy || !draft.trim()}
+          onPress={() => onSave(draft, () => setContent(""))}
+        >
+          <Icon name="arrow-up-circle" size={32} color="#202020" />
+        </Action>
+      </View>
+      {edit && (
+        <Action label={`${label} 수정 취소`} disabled={busy} onPress={() => setEditing(null)}>
+          <Text style={detailStyles.meta}>취소</Text>
+        </Action>
+      )}
+    </View>
+  );
+}
+
 export default function PostDetail({
   post,
   token,
@@ -33,7 +80,10 @@ export default function PostDetail({
   const commentCount = commentsComplete ? comments.length : null;
   const [count, setCount] = useState();
   const countRequest = useRef(null);
-  const [content, setContent] = useState("");
+  const topLevelComments = useMemo(
+    () => comments.filter(item => item.parentId == null),
+    [comments]
+  );
   const [openCommentId, setOpenCommentId] = useState(null);
   const [replyDrafts, setReplyDrafts] = useState({});
   const [loadingReplies, setLoadingReplies] = useState(false);
@@ -138,7 +188,7 @@ export default function PostDetail({
       setCount((await getLikeCount(post.id, token)).count);
     });
   }
-  function publish(parent, edit, draft) {
+  function publish(parent, edit, draft, clearComment) {
     if (!draft.trim() || draft.length > 1000) return;
     if (edit && !isAuthor(edit.comment)) return;
     return run(async () => {
@@ -160,7 +210,7 @@ export default function PostDetail({
         if (added?.id != null) {
           setComments(current => [...current.filter(item => item.id !== added.id), added]);
         }
-        if (parent === null) setContent("");
+        if (parent === null) clearComment();
         else setReplyDrafts(current => ({ ...current, [parent]: "" }));
       }
       if (parent !== null) await refreshReplies(parent);
@@ -209,44 +259,17 @@ export default function PostDetail({
 
   function composer(parent = null) {
     const isReply = parent !== null;
-    const label = isReply ? "대댓글" : "댓글";
     const edit = editing?.parent === parent ? editing : null;
-    const draft = edit ? edit.content : isReply ? (replyDrafts[parent] ?? "") : content;
-
     return (
-      <View style={isReply ? detailStyles.replyComposer : detailStyles.composer}>
-        {edit && <Text style={detailStyles.meta}>{label} 수정</Text>}
-        <View style={detailStyles.composerRow}>
-          <TextInput
-            ref={isReply ? replyInput : input}
-            accessibilityLabel={`${label} 내용`}
-            placeholder={`${label}을 남겨주세요`}
-            placeholderTextColor="#737373"
-            multiline
-            maxLength={1000}
-            editable={!busy}
-            value={draft}
-            onChangeText={value => {
-              if (edit) setEditing({ ...edit, content: value });
-              else if (isReply) setReplyDrafts(current => ({ ...current, [parent]: value }));
-              else setContent(value);
-            }}
-            style={detailStyles.input}
-          />
-          <Action
-            label={`${label} 저장`}
-            disabled={busy || !draft.trim()}
-            onPress={() => publish(parent, edit, draft)}
-          >
-            <Icon name="arrow-up-circle" size={32} color="#202020" />
-          </Action>
-        </View>
-        {edit && (
-          <Action label={`${label} 수정 취소`} disabled={busy} onPress={() => setEditing(null)}>
-            <Text style={detailStyles.meta}>취소</Text>
-          </Action>
-        )}
-      </View>
+      <CommentComposer
+        inputRef={isReply ? replyInput : input}
+        busy={busy}
+        edit={edit}
+        setEditing={setEditing}
+        replyDraft={isReply ? (replyDrafts[parent] ?? "") : undefined}
+        onChangeReply={value => setReplyDrafts(current => ({ ...current, [parent]: value }))}
+        onSave={(draft, clearComment) => publish(parent, edit, draft, clearComment)}
+      />
     );
   }
 
@@ -386,83 +409,91 @@ export default function PostDetail({
   }
   return (
     <View style={detailStyles.detail}>
-      <ScrollView
+      <FlatList
         style={detailStyles.scroll}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={detailStyles.content}
-      >
-        <View style={detailStyles.author}>
-          {Number.isSafeInteger(post.authorId) && post.authorId > 0 && onProfile ? (
-            <Action label="게시글 작성자 프로필" onPress={() => onProfile(post.authorId)}>
-              <ProfileAvatar size={40} />
-            </Action>
-          ) : (
-            <ProfileAvatar size={40} />
-          )}
-          <View style={{ flex: 1 }}>
-            <Text style={detailStyles.name}>{post.name}</Text>
-            <Text style={detailStyles.date}>{post.time}</Text>
-          </View>
-        </View>
-        {!!post.imageUrls?.length && (
-          <View style={detailStyles.photos}>
-            {post.imageUrls.map((uri, index) => (
-              <View key={`${uri}-${index}`} style={detailStyles.photoCard}>
-                <CommunityPhoto
-                  path={uri}
-                  postId={post.id}
-                  label={`게시글 사진 ${index + 1}`}
-                  style={detailStyles.photo}
-                  fitHeight
-                  retry
-                />
+        data={topLevelComments}
+        keyExtractor={item => String(item.id)}
+        initialNumToRender={6}
+        windowSize={5}
+        renderItem={({ item }) => row(item, null)}
+        ItemSeparatorComponent={CommentSeparator}
+        ListHeaderComponent={
+          <>
+            <View style={detailStyles.author}>
+              {Number.isSafeInteger(post.authorId) && post.authorId > 0 && onProfile ? (
+                <Action label="게시글 작성자 프로필" onPress={() => onProfile(post.authorId)}>
+                  <ProfileAvatar size={40} />
+                </Action>
+              ) : (
+                <ProfileAvatar size={40} />
+              )}
+              <View style={{ flex: 1 }}>
+                <Text style={detailStyles.name}>{post.name}</Text>
+                <Text style={detailStyles.date}>{post.time}</Text>
               </View>
-            ))}
-          </View>
-        )}
-        <View style={detailStyles.article}>
-          <View style={detailStyles.stats}>
-            <PostLikeButton
-              liked={liked}
-              count={visibleLikes}
-              missingCount="—"
-              disabled={mutating || checkingLike}
-              onChange={changeLike}
-              style={detailStyles.stat}
-            />
-            <Action
-              label={`댓글 작성으로 이동, ${visibleComments == null ? "개수 미확인" : `${visibleComments}개`}`}
-              disabled={busy}
-              style={detailStyles.stat}
-              onPress={() => {
-                setMenu(null);
-                setOpenCommentId(null);
-                if (editing?.parent === null) setEditing(null);
-                input.current?.focus();
-              }}
-            >
-              <Icon name="chatbubble-outline" size={21} color="#202020" />
-              <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
-                {visibleComments ?? "—"}
-              </Text>
-            </Action>
-          </View>
-          {!!post.title && (
-            <Text accessibilityRole="header" style={detailStyles.title}>
-              {post.title}
-            </Text>
-          )}
-          <Text style={detailStyles.body}>{post.body}</Text>
-        </View>
-        <View accessibilityLabel="댓글" style={detailStyles.comments}>
-          {loadingComments ? (
-            <ActivityIndicator accessibilityLabel="댓글 불러오는 중" color="#737373" />
-          ) : commentCount === 0 && !error ? (
-            <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>
-          ) : null}
-          {comments.filter(item => item.parentId == null).map(item => row(item, null))}
-        </View>
-      </ScrollView>
+            </View>
+            {!!post.imageUrls?.length && (
+              <View style={detailStyles.photos}>
+                {post.imageUrls.map((uri, index) => (
+                  <View key={`${uri}-${index}`} style={detailStyles.photoCard}>
+                    <CommunityPhoto
+                      path={uri}
+                      postId={post.id}
+                      label={`게시글 사진 ${index + 1}`}
+                      style={detailStyles.photo}
+                      fitHeight
+                      retry
+                    />
+                  </View>
+                ))}
+              </View>
+            )}
+            <View style={detailStyles.article}>
+              <View style={detailStyles.stats}>
+                <PostLikeButton
+                  liked={liked}
+                  count={visibleLikes}
+                  missingCount="—"
+                  disabled={mutating || checkingLike}
+                  onChange={changeLike}
+                  style={detailStyles.stat}
+                />
+                <Action
+                  label={`댓글 작성으로 이동, ${visibleComments == null ? "개수 미확인" : `${visibleComments}개`}`}
+                  disabled={busy}
+                  style={detailStyles.stat}
+                  onPress={() => {
+                    setMenu(null);
+                    setOpenCommentId(null);
+                    if (editing?.parent === null) setEditing(null);
+                    input.current?.focus();
+                  }}
+                >
+                  <Icon name="chatbubble-outline" size={21} color="#202020" />
+                  <Text accessibilityLiveRegion="polite" style={detailStyles.meta}>
+                    {visibleComments ?? "—"}
+                  </Text>
+                </Action>
+              </View>
+              {!!post.title && (
+                <Text accessibilityRole="header" style={detailStyles.title}>
+                  {post.title}
+                </Text>
+              )}
+              <Text style={detailStyles.body}>{post.body}</Text>
+            </View>
+            <View accessibilityLabel="댓글" style={detailStyles.comments}>
+              {loadingComments ? (
+                <ActivityIndicator accessibilityLabel="댓글 불러오는 중" color="#737373" />
+              ) : commentCount === 0 && !error ? (
+                <Text style={detailStyles.empty}>첫 댓글을 남겨보세요.</Text>
+              ) : null}
+            </View>
+          </>
+        }
+      />
       <View style={detailStyles.footer}>
         {composer()}
         {error ? (

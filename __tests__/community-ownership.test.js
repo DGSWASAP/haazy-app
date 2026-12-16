@@ -17,6 +17,7 @@ const hosts = Object.fromEntries(
 );
 const reaction = (root, action) =>
   root.findAllByType("Action").find(node => node.props.label?.startsWith(`${action}, `));
+const CommentList = require("../tests/helpers/comment-list.cjs");
 
 async function detail(currentUserId, check, getCount = async () => ({ count: 3 }), post = {}, api) {
   const replies = [
@@ -24,7 +25,12 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
     { id: 4, authorId: 2, parentId: 2, content: "다른 답글" },
   ];
   const load = createLoader({
-    "react-native": { ...hosts, Platform: { OS: "ios" }, StyleSheet: { create: styles => styles } },
+    "react-native": {
+      ...hosts,
+      FlatList: CommentList,
+      Platform: { OS: "ios" },
+      StyleSheet: { create: styles => styles },
+    },
     "expo-router": { useFocusEffect: effect => React.useEffect(effect, [effect]) },
     "./CommunityUI": { Avatar: "Avatar", Action: "Action", Icon: "Icon", styles: {} },
     "expo-image": { Image: "Image" },
@@ -69,6 +75,33 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
     if (tree) await act(async () => tree.unmount());
   }
 }
+test("typing in the fixed composer leaves the post and top-level comment list untouched", () =>
+  detail(1, async root => {
+    const list = root.findByType("FlatList");
+    const initialProps = list.props;
+    expect(initialProps.data.map(initialProps.keyExtractor)).toEqual(["1", "2"]);
+    const input = root.findByProps({ accessibilityLabel: "댓글 내용" });
+    for (const draft of ["초", "초아", "초안"]) {
+      await act(async () => input.props.onChangeText(draft));
+      expect(input.props.value).toBe(draft);
+      expect(list.props).toBe(initialProps);
+    }
+    expect(root.findByProps({ label: "댓글 저장" }).props.disabled).toBe(false);
+  }));
+
+test("cancelling a comment edit restores the unsent top-level draft", () =>
+  detail(1, async root => {
+    const press = label => act(async () => root.findByProps({ label }).props.onPress());
+    const input = () => root.findByProps({ accessibilityLabel: "댓글 내용" });
+    await act(async () => input().props.onChangeText("남겨둘 초안"));
+    await press("댓글 더보기");
+    await press("댓글 수정");
+    expect(input().props.value).toBe("내 댓글");
+    await act(async () => input().props.onChangeText("수정할 내용"));
+    await press("댓글 수정 취소");
+    expect(input().props.value).toBe("남겨둘 초안");
+  }));
+
 test("comment_and_reply_manage_controls_belong_only_to_verified_author", () =>
   detail(1, async root => {
     const actions = label =>
@@ -127,7 +160,7 @@ async function feed(authorId, check, options = {}) {
       Share: { share },
       Platform: { OS: "ios" },
       BackHandler: { addEventListener: () => ({ remove: () => {} }) },
-      FlatList: props => React.createElement("FlatList", props),
+      FlatList: CommentList,
     },
     "expo-linking": {
       createURL: (path, { queryParams }) => `haazyrn://${path}?postId=${queryParams.postId}`,
