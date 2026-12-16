@@ -1,4 +1,5 @@
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
+import PasswordInput from "@components/auth/PasswordInput";
 import Shift from "@components/mypage/myconfig/Shift";
 import SubPageHeader from "@components/mypage/SubPageHeader";
 import { IMAGES } from "@constants/images";
@@ -20,11 +21,29 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 
 import HaazyPayLogo from "../../../assets/images/haazypay.svg";
+
+function PasswordField({ label, placeholder, value, onChangeText, editable }) {
+  return (
+    <View style={styles.inputGroup}>
+      <Text style={styles.inputLabel}>{label}</Text>
+      <View style={styles.inputRow}>
+        <PasswordInput
+          style={styles.input}
+          accessibilityLabel={label}
+          placeholder={placeholder}
+          placeholderTextColor="#64748B"
+          value={value}
+          editable={editable}
+          onChangeText={onChangeText}
+        />
+      </View>
+    </View>
+  );
+}
 
 function showMessage(title, message) {
   if (Platform.OS === "web") window.alert(`${title}\n${message}`);
@@ -61,7 +80,11 @@ export default function MyConfig() {
     };
   }, []);
   const closePassword = () => {
-    if (!pendingPassword.current) setPasswordModalVisible(false);
+    if (pendingPassword.current) return;
+    setPasswordModalVisible(false);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
   };
 
   // 로그아웃 처리 (POST /auth/user/logout)
@@ -324,78 +347,74 @@ export default function MyConfig() {
       >
         <Pressable style={styles.modalOverlay} onPress={closePassword}>
           <Pressable style={styles.modalCard} onPress={e => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>비밀번호 변경</Text>
-              <Pressable
-                onPress={closePassword}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons name="close" size={24} color="#64748B" />
-              </Pressable>
-            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>비밀번호 변경</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="비밀번호 변경 닫기"
+                  disabled={changingPassword}
+                  onPress={closePassword}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Ionicons name="close" size={24} color="#64748B" />
+                </Pressable>
+              </View>
 
-            <Text style={styles.modalDesc}>
-              영문, 숫자, 특수문자를 포함하여 8~72자, UTF-8 72바이트 이하로 입력해주세요.
-            </Text>
+              <Text style={styles.modalDesc}>
+                영문, 숫자, 특수문자를 포함하여 8~72자, UTF-8 72바이트 이하로 입력해주세요.
+              </Text>
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>현재 비밀번호</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="현재 비밀번호를 입력하세요"
-                placeholderTextColor="#94A3B8"
-                secureTextEntry
+              <PasswordField
+                label="현재 비밀번호"
+                placeholder="현재 비밀번호"
                 value={currentPassword}
-                editable={!changingPassword}
+                editable={passwordModalVisible && !changingPassword}
                 onChangeText={setCurrentPassword}
-                autoCapitalize="none"
               />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>새 비밀번호</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="새 비밀번호 (8~72자, 영문/숫자/특수문자)"
-                placeholderTextColor="#94A3B8"
-                secureTextEntry
+              <PasswordField
+                label="새 비밀번호"
+                placeholder="새 비밀번호"
                 value={newPassword}
-                editable={!changingPassword}
+                editable={passwordModalVisible && !changingPassword}
                 onChangeText={setNewPassword}
-                autoCapitalize="none"
               />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>새 비밀번호 확인</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="새 비밀번호를 한 번 더 입력하세요"
-                placeholderTextColor="#94A3B8"
-                secureTextEntry
+              <PasswordField
+                label="새 비밀번호 확인"
+                placeholder="새 비밀번호 다시 입력"
                 value={confirmPassword}
-                editable={!changingPassword}
+                editable={passwordModalVisible && !changingPassword}
                 onChangeText={setConfirmPassword}
-                autoCapitalize="none"
               />
-            </View>
-
-            <View style={styles.modalButtons}>
-              <Pressable style={[styles.modalBtn, styles.cancelBtn]} onPress={closePassword}>
-                <Text style={styles.cancelBtnText}>취소</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.modalBtn, styles.submitBtn, changingPassword && styles.disabledBtn]}
-                onPress={handleChangePassword}
-                disabled={changingPassword}
-              >
-                {changingPassword ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.submitBtnText}>변경하기</Text>
-                )}
-              </Pressable>
-            </View>
+              <View style={styles.modalButtons}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="비밀번호 변경 취소"
+                  disabled={changingPassword}
+                  style={[styles.modalBtn, styles.cancelBtn]}
+                  onPress={closePassword}
+                >
+                  <Text style={styles.cancelBtnText}>취소</Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.modalBtn,
+                    styles.submitBtn,
+                    changingPassword && styles.disabledBtn,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="비밀번호 변경 저장"
+                  onPress={handleChangePassword}
+                  disabled={changingPassword}
+                >
+                  {changingPassword ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.submitBtnText}>변경하기</Text>
+                  )}
+                </Pressable>
+              </View>
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -461,6 +480,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: "100%",
     maxWidth: 400,
+    maxHeight: "100%",
     backgroundColor: "#FFFFFF",
     borderRadius: 24,
     padding: 24,
@@ -496,13 +516,20 @@ const styles = StyleSheet.create({
     color: "#334155",
     marginBottom: 6,
   },
-  input: {
+  inputRow: {
+    flexDirection: "row",
+    alignItems: "center",
     height: 46,
     backgroundColor: "#F8FAFC",
     borderWidth: 1,
     borderColor: "#E2E8F0",
     borderRadius: 12,
-    paddingHorizontal: 14,
+    paddingLeft: 12,
+  },
+  input: {
+    flex: 1,
+    minWidth: 0,
+    height: 44,
     fontSize: 14,
     color: "#111111",
   },
