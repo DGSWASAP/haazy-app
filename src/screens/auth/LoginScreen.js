@@ -175,7 +175,21 @@ export default function Login() {
               disabled={!isValid || submitting !== null || restoring}
             />
 
-            <View style={{ marginTop: 16 }}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={submitting !== null || restoring}
+              style={{ alignSelf: "center", padding: 12 }}
+              onPress={() => {
+                if (pending.current || restoring) return;
+                setPassword("");
+                setError(null);
+                router.push(ROUTES.PASSWORD_RESET);
+              }}
+            >
+              <Text style={[styles.footerText, styles.link]}>비밀번호 찾기</Text>
+            </TouchableOpacity>
+
+            <View>
               <GoogleLoginButton
                 onLogin={handleGoogleLogin}
                 disabled={submitting !== null || restoring}

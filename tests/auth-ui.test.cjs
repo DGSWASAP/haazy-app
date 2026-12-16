@@ -431,6 +431,19 @@ test("login rejects the old test shortcut and preserves password spaces", async 
   await ui.unmount();
 });
 
+test("login opens password recovery with no credentials in the route or old password field", async () => {
+  const ui = screen("features/auth/Login.js");
+  await ui.mount();
+  await act(async () => {
+    field(ui, "이메일").props.onChangeText("student@dgsw.hs.kr");
+    field(ui, "비밀번호").props.onChangeText("mistyped");
+  });
+  await act(async () => inlineButton(ui, "비밀번호 찾기").props.onPress());
+  assert.equal(field(ui, "비밀번호").props.value, "");
+  assert.deepEqual(ui.navigations, [{ method: "push", href: ROUTES.PASSWORD_RESET }]);
+  await ui.unmount();
+});
+
 test("signup follows the server name and password constraints", async () => {
   verificationStore.saveSignupVerification("user@dgsw.hs.kr", {
     verificationToken: "verified",

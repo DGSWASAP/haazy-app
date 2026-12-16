@@ -365,6 +365,74 @@ const cases = [
     { accessToken: "token", refreshToken: "b".repeat(43), expiresIn: 3600 },
   ],
 ];
+test("school password recovery uses the public OTP steps and never saves a session", async () => {
+  const local = harness();
+  local.storage.set("userToken", "unchanged");
+  const api = local.load("src/services/api/auth/passwordReset.js");
+  const email = "student@dgsw.hs.kr";
+  const code = "012345";
+  const resetToken = "x".repeat(43);
+  const newPassword = " Example1! ";
+  const { signal } = new AbortController();
+  local.setReply(202, null);
+  await api.sendPasswordReset(" Student@DGSW.HS.KR ", signal);
+  local.setReply(200, { resetToken, expiresIn: 300 });
+  const proof = await api.verifyPasswordReset(email, code, signal);
+  assert.equal(proof.resetToken, resetToken);
+  assert.ok(proof.expiresAt > Date.now());
+  local.setReply(204, null);
+  await api.completePasswordReset(email, proof.resetToken, newPassword, signal);
+  assert.deepEqual([...local.storage], [["userToken", "unchanged"]]);
+  assert.equal(local.calls.length, 3);
+  const steps = [
+    ["send", { email }],
+    ["verify", { email, code }],
+    ["complete", { email, resetToken, newPassword }],
+  ];
+  for (const [index, [step, fields]] of steps.entries()) {
+    const { url, options } = local.calls[index];
+    assert.equal(url, spec.servers[0].url + "/auth/user/password-reset/otp/" + step);
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.redirect, "error");
+    assert.deepEqual(JSON.parse(options.body), fields);
+  }
+});
+
+test("password recovery validates the school address, code, proof, password and expiry", async () => {
+  const local = harness();
+  const api = local.load("src/services/api/auth/passwordReset.js");
+  const email = "student@dgsw.hs.kr";
+  const resetToken = "x".repeat(43);
+  for (const bad of [
+    undefined,
+    "a@gmail.com",
+    " @dgsw.hs.kr",
+    "a@dgsw.hs.kr.example",
+    "a".repeat(250) + "@dgsw.hs.kr",
+  ])
+    await assert.rejects(api.sendPasswordReset(bad));
+  for (const bad of [123456, "12345", " 123456", "abcdef"])
+    await assert.rejects(api.verifyPasswordReset(email, bad));
+  for (const bad of ["short", "a".repeat(20), "a1!" + "한".repeat(24), "Example1!\ud800"])
+    await assert.rejects(api.completePasswordReset(email, resetToken, bad));
+  await assert.rejects(api.completePasswordReset(email, "wrong", "Example1!"));
+  assert.equal(local.calls.length, 0);
+  for (const reply of [
+    null,
+    {},
+    { resetToken: "wrong", expiresIn: 300 },
+    ...[0, -1, 301, "300", 1.5].map(expiresIn => ({ resetToken, expiresIn })),
+  ]) {
+    local.setReply(200, reply);
+    await assert.rejects(api.verifyPasswordReset(email, "012345"));
+  }
+  local.setReply(200, { error: true });
+  await assert.rejects(api.completePasswordReset(email, resetToken, "Example1!"));
+  await assert.rejects(api.sendPasswordReset(email));
+  assert.equal(local.storage.size, 0);
+});
+
 test("implemented APIs match deployed methods, authentication and request fields", async () => {
   const covered = new Set();
   h.storage.set("userToken", "token");

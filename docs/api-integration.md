@@ -1,5 +1,17 @@
 # Swagger API 연동
 
+## 학교 이메일 비밀번호 찾기
+
+로그인 화면의 **비밀번호 찾기**는 학교 이메일로만 요청할 수 있다. 서버의 `PasswordResetController`에서 확인한 공개 요청 세 가지를 사용한다. 아래 과거 배포 명세의 집계와 구분한다.
+
+| 단계 | POST 경로 | 본문 | 성공 응답 |
+| --- | --- | --- | --- |
+| 코드 요청 | `/auth/user/password-reset/otp/send` | `email` | 202, 응답 본문 없음 |
+| 코드 확인 | `/auth/user/password-reset/otp/verify` | `email`, `code` | `resetToken`, `expiresIn`(초) |
+| 새 비밀번호 설정 | `/auth/user/password-reset/otp/complete` | `email`, `resetToken`, `newPassword` | 204, 응답 본문 없음 |
+
+최근에 받은 숫자 6자리 코드를 10분 안에 입력한다. 재전송은 요청이 접수된 지 60초 후에 가능하다. 코드를 확인한 뒤에는 서버가 보낸 유효 시간 안에 변경을 마쳐야 한다. 일회용 토큰은 화면에서만 유지하고 주소·저장소·로그인 세션에 기록하지 않는다. 변경이 끝나면 새 비밀번호로 직접 로그인한다.
+
 ## 최신 구현·명세 (2026-12-02)
 
 배포 명세는 최종 확인 시 85개 경로·116개 operation이다. 공지 게시판의 5개 API를 포함해 이번에 27개 API를 앱에 연결했다. 최신 snapshot은 `tests/fixtures/openapi.json`, 구현·검증·제외 범위와 서버 설정 요청은 [계정·소통 API 연결](features/account-communication-api.md)에 정리했다. 아래 기록의 과거 미연결 표는 현재 상태를 뜻하지 않는다.
