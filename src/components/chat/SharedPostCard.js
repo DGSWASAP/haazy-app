@@ -5,6 +5,7 @@ import { Image, StyleSheet, Text, View } from "react-native";
 import { IMAGES } from "../../constants/images";
 import { LOST_TYPES } from "../../constants/lostFound";
 import { SEMANTIC } from "../../constants/theme/color";
+import useScopedRead from "../../hooks/useScopedRead";
 import { ROUTES } from "../../routes/routes";
 import { getLikeCount, getPost, listComments } from "../../services/api/community/communityApi";
 import { getErrand, getErrandPhotos } from "../../services/api/errand/errandApi";
@@ -22,6 +23,7 @@ const readPost = {
 };
 
 export default function SharedPostCard({ shared }) {
+  const read = useScopedRead();
   const { pathname, params } = shared.href;
   const postId = params.postId ?? params.id;
   const community = pathname === ROUTES.HOME;
@@ -39,7 +41,9 @@ export default function SharedPostCard({ shared }) {
       async function load() {
         let post;
         try {
-          post = await readPost[pathname](postId, undefined, signal);
+          post = await read("post:" + pathname + ":" + postId, signal, sharedSignal =>
+            readPost[pathname](postId, undefined, sharedSignal)
+          );
           if (String(post.id) !== postId) throw new Error("다른 게시글의 응답을 받았습니다.");
         } catch {
           if (!signal.aborted) setPreview({ pathname, postId, post: null });
@@ -49,10 +53,15 @@ export default function SharedPostCard({ shared }) {
         setPreview({ pathname, postId, post });
         if (!community || (post.likesCount != null && post.commentsCount != null)) return;
         const [likes, comments] = await Promise.allSettled([
-          post.likesCount ?? getLikeCount(postId, undefined, signal).then(result => result.count),
+          post.likesCount ??
+            read("likes:" + postId, signal, sharedSignal =>
+              getLikeCount(postId, undefined, sharedSignal).then(result => result.count)
+            ),
           post.commentsCount ??
-            listComments(postId, undefined, signal).then(result =>
-              Array.isArray(result) ? result.length : undefined
+            read("comments:" + postId, signal, sharedSignal =>
+              listComments(postId, undefined, sharedSignal).then(result =>
+                Array.isArray(result) ? result.length : undefined
+              )
             ),
         ]);
         if (!signal.aborted)
@@ -68,7 +77,7 @@ export default function SharedPostCard({ shared }) {
       }
       void load();
       return () => controller.abort();
-    }, [community, pathname, postId])
+    }, [community, pathname, postId, read])
   );
 
   const photo = errand ? getErrandPhotos(post)[0] : post?.photos?.[0];

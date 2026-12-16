@@ -2,6 +2,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import ChatScreen from "./ChatScreen";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
+import { ReadScope } from "../../hooks/useScopedRead";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import {
   CHAT_LOOKUP_LIMIT,
@@ -28,12 +29,13 @@ export default function ChatRoomScreen() {
       : null;
 
   return (
-    <ChatRoom
-      key={JSON.stringify([identityRevision, userId, conversationId])}
-      identityRevision={identityRevision}
-      conversationId={conversationId}
-      userId={userId}
-    />
+    <ReadScope key={JSON.stringify([identityRevision, userId, conversationId])}>
+      <ChatRoom
+        identityRevision={identityRevision}
+        conversationId={conversationId}
+        userId={userId}
+      />
+    </ReadScope>
   );
 }
 
