@@ -261,7 +261,7 @@ export default function HomeFeed({
             onPress={() => {
               onSearchQueryChange(searching ? null : "");
             }}
-            style={styles.searchButton}
+            style={[styles.headerButton, styles.searchButton]}
           >
             <Ionicons
               name={searching ? "close-outline" : "search-outline"}
