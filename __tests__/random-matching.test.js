@@ -8,9 +8,23 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const errand = { id: "9007199254740993", requesterId: 2, title: "도서관 책 가져오기", price: 100 };
 const drawLabel = "레버를 눌러 랜덤 뽑기";
 
-async function mount({ reduceMotion = true } = {}) {
+async function mount({ reduceMotion = true, previousTab = "home/Home" } = {}) {
+  const back = jest.fn();
+  const replace = jest.fn();
+  const routes = previousTab
+    ? [
+        {
+          name: "(tabs)",
+          state: { index: 1, routes: [{ name: "register" }, { name: previousTab }] },
+        },
+      ]
+    : [];
+  routes.push({ name: "random-matching" });
+  const navigation = { getState: () => ({ routes, index: routes.length - 1 }) };
+  let hardwareBack;
   const signal = new AbortController().signal;
   const push = jest.fn();
+  const router = { push, navigate: push, back, replace, canGoBack: () => routes.length > 1 };
   const recommendErrand = jest.fn().mockResolvedValue(errand);
   const getRecruitingErrand = jest.fn().mockResolvedValue(errand);
   const applyToErrand = jest.fn().mockResolvedValue({ errandId: errand.id, status: "APPLIED" });
@@ -20,13 +34,24 @@ async function mount({ reduceMotion = true } = {}) {
   const load = createLoader({
     "@expo/vector-icons": { Ionicons: "Icon" },
     "expo-router": {
-      useRouter: () => ({ push, navigate: push }),
+      useRouter: () => router,
+      useNavigation: () => navigation,
       useFocusEffect: callback => React.useEffect(callback, [callback]),
     },
     "react-native": {
       View: "View",
       Text: "Text",
       Pressable: "Pressable",
+      BackHandler: {
+        addEventListener: (_, callback) => {
+          hardwareBack = callback;
+          return {
+            remove: () => {
+              hardwareBack = null;
+            },
+          };
+        },
+      },
       PanResponder: { create: handlers => ({ panHandlers: handlers }) },
       StyleSheet: { create: styles => styles },
     },
@@ -94,6 +119,8 @@ async function mount({ reduceMotion = true } = {}) {
       .flat();
   return {
     tree,
+    router,
+    hardwareBack: () => hardwareBack(),
     button,
     draw,
 
@@ -159,3 +186,37 @@ test("empty, failed and closed recommendations return to the same enabled draw c
     await act(async () => ui.tree.unmount());
   }
 });
+
+test.each(["home/Home", "mypage", null])(
+  "matching returns home once from %s",
+  async previousTab => {
+    const ui = await mount({ previousTab });
+    try {
+      const toggle = ui.tree.root.findByType("HomeToggle");
+      toggle.props.onChange("home");
+      toggle.props.onChange("home");
+      expect(ui.hardwareBack()).toBe(true);
+      expect(ui.router.back).toHaveBeenCalledTimes(previousTab === "home/Home" ? 1 : 0);
+      expect(ui.router.replace).toHaveBeenCalledTimes(previousTab === "home/Home" ? 0 : 1);
+      if (previousTab !== "home/Home")
+        expect(ui.router.replace).toHaveBeenCalledWith("/features/(tabs)/home/Home");
+      expect(ui.push).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => ui.tree.unmount());
+    }
+  }
+);
+
+test.each(["home/Home", null])(
+  "hardware back uses the stack or recovers a standalone route (%s)",
+  async previousTab => {
+    const ui = await mount({ previousTab });
+    try {
+      expect(ui.hardwareBack()).toBe(!previousTab);
+      expect(ui.router.replace).toHaveBeenCalledTimes(previousTab ? 0 : 1);
+      expect(ui.router.back).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => ui.tree.unmount());
+    }
+  }
+);

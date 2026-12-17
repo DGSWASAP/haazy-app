@@ -2,12 +2,14 @@ import MenuCard from "@components/mypage/MenuCard";
 import { styles } from "@components/mypage/style";
 import ProfileAvatar from "@components/mypage/ProfileAvatar";
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import AccountIcon from "@components/mypage/AccountIcon";
 import { ROUTES } from "@routes/routes";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { SEMANTIC } from "@/constants/theme/color";
 
 export default function MyPage({
   avatarSource,
@@ -18,7 +20,32 @@ export default function MyPage({
 }) {
   const router = useRouter();
 
-  const { status, profile, stats, error, refreshProfile } = useCurrentUser();
+  const { status, profile, stats, error, refreshProfile: readProfile } = useCurrentUser();
+  const pending = useRef(null);
+  const [refreshSource, setRefreshSource] = useState(null);
+  const refreshing = refreshSource !== null;
+
+  // A new focus may follow a profile edit. Only the latest request can clear the indicator.
+  const refreshProfile = useCallback(
+    async (...args) => {
+      const request = {};
+      pending.current = request;
+      try {
+        await readProfile(...args);
+      } finally {
+        if (pending.current === request) {
+          pending.current = null;
+          setRefreshSource(null);
+        }
+      }
+    },
+    [readProfile]
+  );
+  const reload = source => {
+    setRefreshSource(source);
+    // A tap, pull or retry during the focus request waits for that same response.
+    if (!pending.current) void refreshProfile();
+  };
 
   const handleMyPosts = onPressMyPosts || (() => router.push(ROUTES.MYPOST));
   const handleMyApplications = onPressMyApplications || (() => router.push(ROUTES.MYERRAND));
@@ -27,7 +54,7 @@ export default function MyPage({
 
   useFocusEffect(
     useCallback(() => {
-      refreshProfile();
+      refreshProfile(false, { onFocus: true });
     }, [refreshProfile])
   );
 
@@ -37,8 +64,30 @@ export default function MyPage({
         title="마이페이지"
         branded
         onBack={() => (router.canGoBack() ? router.back() : router.navigate(ROUTES.HOME))}
+        rightAction={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="내 정보 새로고침"
+            aria-busy={refreshing}
+            disabled={refreshing}
+            onPress={() => reload("button")}
+            style={styles.refreshProfileButton}
+          >
+            {refreshing ? (
+              <ActivityIndicator size="small" color={SEMANTIC.textSecondary} />
+            ) : (
+              <Ionicons name="refresh-outline" size={22} color={SEMANTIC.textSecondary} />
+            )}
+          </Pressable>
+        }
       />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshSource === "pull"} onRefresh={() => reload("pull")} />
+        }
+      >
         {/* 상단 프로필 및 활동 요약 카드 */}
         <View style={styles.profileCard}>
           <View style={styles.profileHeader}>
@@ -94,9 +143,26 @@ export default function MyPage({
         </View>
 
         {error ? (
-          <Pressable accessibilityRole="button" onPress={() => refreshProfile()}>
-            <Text accessibilityRole="alert">사용자 정보를 새로 불러오지 못했습니다. 다시 시도</Text>
-          </Pressable>
+          <View style={styles.refreshProfileError}>
+            <Text
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              style={styles.refreshProfileErrorText}
+            >
+              {refreshing
+                ? "최신 정보를 확인하고 있어요."
+                : "새로고침에 실패해 이전 정보를 표시하고 있어요."}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="내 정보 다시 불러오기"
+              disabled={refreshing}
+              onPress={() => reload("button")}
+              style={styles.refreshProfileRetry}
+            >
+              <Text style={styles.refreshProfileRetryText}>다시 시도</Text>
+            </Pressable>
+          </View>
         ) : null}
 
         {/* 메뉴 리스트 카드들 */}
@@ -114,13 +180,7 @@ export default function MyPage({
             onPress={handleMyApplications}
           />
           <MenuCard
-            icon={
-              <MaterialCommunityIcons
-                name="star-four-points-circle-outline"
-                size={24}
-                color="black"
-              />
-            }
+            icon={<AccountIcon name="star-four-points-circle-outline" size={24} color="black" />}
             title="포인트 내역"
             description="내 포인트 내역보기"
             onPress={handlePoints}

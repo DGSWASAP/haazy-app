@@ -148,72 +148,42 @@ test.each(["ERRAND", "LOST", "FOUND", "COMMUNITY"])(
     }
   }
 );
-test("selection needs explicit external-transfer consent, review and explicit apply", async () => {
-  const h = await mount();
-  try {
-    await h.press(select);
-    await h.press(createDraft);
-    expect(h.generate).not.toHaveBeenCalled();
-    expect(h.apply).not.toHaveBeenCalled();
-    expect(h.tree.root.findByType("Modal").props.accessibilityLabel).toBe("외부 AI 전송");
-    await h.press(consent);
-    expect(h.generate).toHaveBeenCalledWith(
-      expect.objectContaining({ mimeType: "image/png" }),
-      "COMMUNITY",
-      "",
-      "fixture-token",
-      expect.any(AbortSignal)
-    );
-    expect(h.apply).not.toHaveBeenCalled();
-    expect(h.tree.root.findByType("Modal").props.accessibilityLabel).toBe("AI 초안 검토");
-    await h.press(apply);
-    expect(h.apply).toHaveBeenCalledWith({ title: "AI 제목", content: "AI 내용" });
-  } finally {
-    await h.dispose();
+test.each(["ERRAND", "LOST", "FOUND", "COMMUNITY"])(
+  "%s requires consent and explicit review before replacing title and content",
+  async postType => {
+    const h = await mount(postType);
+    try {
+      await h.press(select);
+      await h.press(createDraft);
+      expect(h.generate).not.toHaveBeenCalled();
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(h.tree.root.findByType("Modal").props.accessibilityLabel).toBe("외부 AI 전송");
+      await h.press(consent);
+      expect(h.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ mimeType: "image/png" }),
+        postType,
+        "",
+        "fixture-token",
+        expect.any(AbortSignal)
+      );
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(h.tree.root.findByType("Modal").props.accessibilityLabel).toBe("AI 초안 검토");
+      const texts = h.tree.root.findAllByType("Text").map(node => node.props.children);
+      expect(texts).toEqual(expect.arrayContaining(["AI 제목", "AI 내용"]));
+      await act(async () => h.tree.root.findByType("Modal").props.onRequestClose());
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(h.button(apply)).toBeUndefined();
+      await h.confirm();
+      expect(h.generate.mock.calls[1][0]).toBe(h.generate.mock.calls[0][0]);
+      await h.press(apply);
+      expect(h.apply).toHaveBeenCalledTimes(1);
+      expect(h.apply).toHaveBeenCalledWith({ title: "AI 제목", content: "AI 내용" });
+      expect(h.tree.root.findAllByType("Image")).toHaveLength(1);
+    } finally {
+      await h.dispose();
+    }
   }
-});
-test("after consent an AI response fills the body without opening a review", async () => {
-  const onFillBody = jest.fn();
-  const h = await mount("ERRAND", { onFillBody });
-  try {
-    await h.press(select);
-    expect(h.generate).not.toHaveBeenCalled();
-    await h.confirm();
-    expect(h.generate).toHaveBeenCalledTimes(1);
-    expect(onFillBody).toHaveBeenCalledTimes(1);
-    expect(onFillBody).toHaveBeenCalledWith("AI 내용");
-    expect(h.apply).not.toHaveBeenCalled();
-    expect(h.button(apply)).toBeUndefined();
-    expect(h.tree.root.findAllByType("Image")).toHaveLength(1);
-    await h.confirm();
-    expect(h.generate.mock.calls[1][0]).toBe(h.generate.mock.calls[0][0]);
-  } finally {
-    await h.dispose();
-  }
-});
-
-test("a late AI response cannot replace a body edited while generating", async () => {
-  const onFillBody = jest.fn();
-  const h = await mount("LOST", { onFillBody });
-  const flight = deferred();
-  try {
-    await h.press(select);
-    h.generate.mockReturnValueOnce(flight.promise);
-    await h.press(createDraft);
-    let running;
-    await act(async () => {
-      running = h.button(consent).props.onPress();
-    });
-    await h.render({ content: "요청 중 입력한 본문" });
-    await act(async () => {
-      flight.resolve({ title: "AI 제목", content: "AI 내용" });
-      await running;
-    });
-    expect(onFillBody).not.toHaveBeenCalled();
-  } finally {
-    await h.dispose();
-  }
-});
+);
 test("the picker previews multiple images and consent sends only the marked one", async () => {
   const h = await mount();
   try {
@@ -278,6 +248,107 @@ test("cancelled selection and failed generation preserve existing editor text", 
   }
 });
 
+const pickedPhotos = (...names) => ({
+  canceled: false,
+  assets: names.map(name => ({ uri: "blob:" + name, mimeType: "image/png", fileSize: 100 })),
+});
+
+test.each(["ERRAND", "LOST", "FOUND", "COMMUNITY"])(
+  "%s attachments keep their order and AI uses only the remaining checked photo",
+  async type => {
+    const attachmentMode = type === "COMMUNITY";
+    const onPhotosChange = jest.fn();
+    const h = await mount(type, { attachmentMode, onPhotosChange }, "web");
+    const picked = pickedPhotos("first", "second", "last");
+    try {
+      h.pick.mockResolvedValueOnce(picked);
+      await h.press(attachmentMode ? "첨부 사진 선택" : select);
+      const note = () =>
+        h.tree.root.findByProps({ accessibilityLiveRegion: "polite" }).props.children;
+      expect(note()).toMatch(/사진 3장/);
+      await h.press("AI에 보낼 사진 2");
+      expect(note()).toMatch(/2번 사진만 AI/);
+      await h.press("2번 사진 빼기");
+      expect(onPhotosChange).toHaveBeenLastCalledWith([picked.assets[0], picked.assets[2]]);
+      expect(h.revokeObjectURL.mock.calls).toEqual([["blob:second"]]);
+      expect(h.button("AI에 보낼 사진 2").props.accessibilityState.selected).toBe(true);
+      expect(h.tree.root.findAllByType("Image").map(node => node.props.source.uri)).toEqual([
+        "blob:first",
+        "blob:last",
+      ]);
+      expect(h.generate).not.toHaveBeenCalled();
+      await h.confirm();
+      expect(h.generate.mock.calls[0][0]).toEqual(picked.assets[2]);
+      await act(async () => h.tree.root.findByType("Modal").props.onRequestClose());
+      await h.press("2번 사진 빼기");
+      expect(h.button("AI에 보낼 사진 1").props.accessibilityState.selected).toBe(true);
+      await h.press("1번 사진 빼기");
+      expect(h.button(createDraft).props.disabled).toBe(true);
+      expect(onPhotosChange).toHaveBeenLastCalledWith([]);
+      expect(h.apply).not.toHaveBeenCalled();
+    } finally {
+      await h.dispose();
+    }
+    expect(h.revokeObjectURL.mock.calls).toEqual([["blob:second"], ["blob:last"], ["blob:first"]]);
+  }
+);
+
+test("clearing a selection preserves the editor and discards only unreferenced previews", async () => {
+  const onPhotosChange = jest.fn();
+  const h = await mount("FOUND", { onPhotosChange }, "web");
+  try {
+    h.pick.mockResolvedValueOnce(pickedPhotos("a", "a", "b"));
+    await h.press(select);
+    await h.press("1번 사진 빼기");
+    expect(h.revokeObjectURL).not.toHaveBeenCalled();
+    await h.press("사진 첨부 모두 지우기");
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
+    expect(onPhotosChange).toHaveBeenLastCalledWith([]);
+    expect(h.button("사진 첨부 모두 지우기")).toBeUndefined();
+    expect(h.button(createDraft).props.disabled).toBe(true);
+    expect(h.apply).not.toHaveBeenCalled();
+    expect(h.generate).not.toHaveBeenCalled();
+    h.pick.mockResolvedValueOnce(pickedPhotos("c"));
+    await h.press(select);
+    expect(h.button("AI에 보낼 사진 1").props.accessibilityState.selected).toBe(true);
+  } finally {
+    await h.dispose();
+  }
+  expect(h.revokeObjectURL.mock.calls).toEqual([["blob:a"], ["blob:b"], ["blob:c"]]);
+});
+
+test("a locked or rejected change keeps the current selection until the owner leaves", async () => {
+  const onPhotosChange = jest.fn();
+  const h = await mount("ERRAND", { onPhotosChange }, "web");
+  try {
+    h.pick.mockResolvedValueOnce(pickedPhotos("a", "b"));
+    await h.press(select);
+    const clear = h.button("사진 첨부 모두 지우기").props.onPress;
+    await h.render({ disabled: true });
+    expect(h.button("1번 사진 빼기").props.disabled).toBe(true);
+    expect(h.button("사진 첨부 모두 지우기").props.disabled).toBe(true);
+    await act(async () => clear());
+    expect(onPhotosChange).toHaveBeenCalledTimes(1);
+    await h.render({ disabled: false });
+    onPhotosChange.mockImplementationOnce(() => {
+      throw new Error("사진 변경 실패");
+    });
+    await h.press("1번 사진 빼기");
+    expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+      "사진 변경 실패"
+    );
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(2);
+    expect(h.revokeObjectURL).not.toHaveBeenCalled();
+    await h.session(2);
+    await act(async () => clear());
+    expect(onPhotosChange).toHaveBeenCalledTimes(3);
+    expect(onPhotosChange).toHaveBeenLastCalledWith([]);
+    expect(h.tree.root.findAllByType("Image")).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("applying a community draft keeps the selected web photo until the editor closes", async () => {
   const h = await mount("COMMUNITY", {}, "web");
   h.pick.mockResolvedValueOnce({
@@ -328,10 +399,10 @@ test("web previews release replaced, rejected and abandoned object URLs", async 
   }
   expect(h.revokeObjectURL).toHaveBeenLastCalledWith("blob:second");
 });
-test.each(["edit", "type", "blur", "account", "cancel", "unmount"])(
+test.each(["title", "content", "type", "blur", "account", "cancel", "unmount"])(
   "late AI response cannot apply after %s",
   async action => {
-    const h = await mount(),
+    const h = await mount("LOST"),
       flight = deferred();
     try {
       await h.press(select);
@@ -345,7 +416,8 @@ test.each(["edit", "type", "blur", "account", "cancel", "unmount"])(
       });
       const signal = h.generate.mock.calls[0][4];
       expect(h.generate).toHaveBeenCalledTimes(1);
-      if (action === "edit") await h.render({ title: "나중에 쓴 제목" });
+      if (action === "title") await h.render({ title: "나중에 쓴 제목" });
+      if (action === "content") await h.render({ content: "나중에 쓴 설명" });
       if (action === "type") await h.render({ postType: "FOUND" });
       if (action === "blur") await h.focus(false);
       if (action === "account") await h.session(2);

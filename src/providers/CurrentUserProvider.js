@@ -10,6 +10,7 @@ import {
 
 const CurrentUserContext = createContext(null);
 const IdentityRevisionContext = createContext(null);
+const RESTORE_FOCUS_MS = 500;
 const unavailableStats = { points: null, heldPoints: null, errandsCount: null, postsCount: null };
 const statsFromProfile = profile => ({
   ...unavailableStats,
@@ -17,15 +18,23 @@ const statsFromProfile = profile => ({
   errandsCount: profile?.completedErrandCount ?? null,
   postsCount: profile?.communityPostCount ?? null,
 });
-const initialState = { status: "restoring", profile: null, error: null, previewPointsDelta: 0 };
+const initialState = { status: "restoring", profile: null, error: null };
 
 export function CurrentUserProvider({ children }) {
   const [state, setState] = useState(initialState);
   const generation = useRef(0);
   const active = useRef(false);
   const verified = useRef(null);
+  const restoredAt = useRef(null);
 
-  const refreshProfile = useCallback(async (reset = false) => {
+  const refreshProfile = useCallback(async (reset = false, { onFocus = false } = {}) => {
+    // 복원 직후 마이페이지의 첫 포커스만 같은 응답을 쓴다. 재방문과 수동 갱신은 항상 조회한다.
+    const restored = restoredAt.current;
+    restoredAt.current = null;
+    if (onFocus && !reset && restored !== null && verified.current) {
+      const age = Date.now() - restored;
+      if (age >= 0 && age < RESTORE_FOCUS_MS) return;
+    }
     const requestId = ++generation.current;
     if (reset) {
       verified.current = null;
@@ -41,21 +50,22 @@ export function CurrentUserProvider({ children }) {
         return;
       }
       const profile = await getMyProfile(snapshot.accessToken);
+      const receivedAt = Date.now();
       if (!Number.isSafeInteger(profile?.id) || profile.id <= 0)
         throw new Error("사용자 정보를 확인하지 못했습니다. 다시 시도해주세요.");
+      if (verified.current && profile.id !== verified.current.id)
+        throw new Error("현재 로그인한 회원의 정보를 확인하지 못했습니다. 다시 시도해주세요.");
       const latest = await getSession();
       if (!current() || latest?.identityRevision !== snapshot.identityRevision) return;
+      // 첫 포커스에서 재사용할 수 있는 시간은 프로필이 도착한 시점부터 센다.
+      if (reset) restoredAt.current = receivedAt;
       verified.current = { id: profile.id, identityRevision: latest.identityRevision };
-      const cached = await getCachedUserStats(profile.id, latest.identityRevision);
-      if (current())
-        setState(previous => ({
-          ...previous,
-          status: "authenticated",
-          identityRevision: latest.identityRevision,
-          profile,
-          error: null,
-          previewPointsDelta: cached?.previewPointsDelta ?? previous.previewPointsDelta,
-        }));
+      setState({
+        status: "authenticated",
+        identityRevision: latest.identityRevision,
+        profile,
+        error: null,
+      });
       return profile;
     } catch (error) {
       if (current()) setState(previous => ({ ...previous, error }));
@@ -79,6 +89,7 @@ export function CurrentUserProvider({ children }) {
   }, [refreshProfile]);
 
   const saveProfile = useCallback(async changes => {
+    restoredAt.current = null;
     const owner = verified.current;
     const snapshot = await getSession();
     if (!owner || snapshot?.identityRevision !== owner.identityRevision)
@@ -96,7 +107,22 @@ export function CurrentUserProvider({ children }) {
     return profile;
   }, []);
 
+  // 포인트 화면에서만 사용한다. 로그인 복원과 서버 잔액 갱신은 체험 잔액을 기다리지 않는다.
+  const readPreviewPoints = useCallback(async () => {
+    const owner = verified.current;
+    if (!owner) throw new Error("로그인 정보를 다시 확인해주세요.");
+    const cached = await getCachedUserStats(owner.id, owner.identityRevision, { strict: true });
+    if (
+      !active.current ||
+      verified.current?.identityRevision !== owner.identityRevision ||
+      verified.current?.id !== owner.id
+    )
+      throw new Error("로그인 세션이 변경되었습니다. 다시 확인해주세요.");
+    return cached?.previewPointsDelta ?? 0;
+  }, []);
+
   const updatePreviewPoints = useCallback(async delta => {
+    restoredAt.current = null;
     const owner = verified.current;
     const snapshot = await getSession();
     if (!owner || snapshot?.identityRevision !== owner.identityRevision)
@@ -105,7 +131,6 @@ export function CurrentUserProvider({ children }) {
     const latest = await getSession();
     if (!saved || !active.current || latest?.identityRevision !== owner.identityRevision)
       throw new Error("체험 포인트 저장에 실패했습니다. 다시 시도해주세요.");
-    setState(previous => ({ ...previous, previewPointsDelta: delta }));
   }, []);
 
   const changeCurrentPassword = useCallback(async changes => {
@@ -130,6 +155,7 @@ export function CurrentUserProvider({ children }) {
     [refreshProfile]
   );
   const clearLocalCache = useCallback(async () => {
+    restoredAt.current = null;
     const owner = verified.current;
     const snapshot = await getSession();
     if (!active.current || !owner || snapshot?.identityRevision !== owner.identityRevision)
@@ -143,6 +169,7 @@ export function CurrentUserProvider({ children }) {
         stats: statsFromProfile(state.profile),
         refreshProfile,
         refreshStats,
+        readPreviewPoints,
         updatePreviewPoints,
         saveProfile,
         changeCurrentPassword,

@@ -1,3 +1,4 @@
+/* global test, expect, jest */
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -16,6 +17,7 @@ const hosts = Object.fromEntries(
 );
 const reaction = (root, action) =>
   root.findAllByType("Action").find(node => node.props.label?.startsWith(`${action}, `));
+const CommentList = require("../tests/helpers/comment-list.cjs");
 
 async function detail(currentUserId, check, getCount = async () => ({ count: 3 }), post = {}, api) {
   const replies = [
@@ -23,7 +25,12 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
     { id: 4, authorId: 2, parentId: 2, content: "다른 답글" },
   ];
   const load = createLoader({
-    "react-native": { ...hosts, Platform: { OS: "ios" }, StyleSheet: { create: styles => styles } },
+    "react-native": {
+      ...hosts,
+      FlatList: CommentList,
+      Platform: { OS: "ios" },
+      StyleSheet: { create: styles => styles },
+    },
     "expo-router": { useFocusEffect: effect => React.useEffect(effect, [effect]) },
     "./CommunityUI": { Avatar: "Avatar", Action: "Action", Icon: "Icon", styles: {} },
     "expo-image": { Image: "Image" },
@@ -68,6 +75,33 @@ async function detail(currentUserId, check, getCount = async () => ({ count: 3 }
     if (tree) await act(async () => tree.unmount());
   }
 }
+test("typing in the fixed composer leaves the post and top-level comment list untouched", () =>
+  detail(1, async root => {
+    const list = root.findByType("FlatList");
+    const initialProps = list.props;
+    expect(initialProps.data.map(initialProps.keyExtractor)).toEqual(["1", "2"]);
+    const input = root.findByProps({ accessibilityLabel: "댓글 내용" });
+    for (const draft of ["초", "초아", "초안"]) {
+      await act(async () => input.props.onChangeText(draft));
+      expect(input.props.value).toBe(draft);
+      expect(list.props).toBe(initialProps);
+    }
+    expect(root.findByProps({ label: "댓글 저장" }).props.disabled).toBe(false);
+  }));
+
+test("cancelling a comment edit restores the unsent top-level draft", () =>
+  detail(1, async root => {
+    const press = label => act(async () => root.findByProps({ label }).props.onPress());
+    const input = () => root.findByProps({ accessibilityLabel: "댓글 내용" });
+    await act(async () => input().props.onChangeText("남겨둘 초안"));
+    await press("댓글 더보기");
+    await press("댓글 수정");
+    expect(input().props.value).toBe("내 댓글");
+    await act(async () => input().props.onChangeText("수정할 내용"));
+    await press("댓글 수정 취소");
+    expect(input().props.value).toBe("남겨둘 초안");
+  }));
+
 test("comment_and_reply_manage_controls_belong_only_to_verified_author", () =>
   detail(1, async root => {
     const actions = label =>
@@ -125,8 +159,8 @@ async function feed(authorId, check, options = {}) {
       StyleSheet: { create: x => x },
       Share: { share },
       Platform: { OS: "ios" },
-      BackHandler: { addEventListener: () => ({ remove: () => {} }) },
-      FlatList: props => React.createElement("FlatList", props),
+      BackHandler: { addEventListener: options.onBack ?? (() => ({ remove: () => {} })) },
+      FlatList: CommentList,
     },
     "expo-linking": {
       createURL: (path, { queryParams }) => `haazyrn://${path}?postId=${queryParams.postId}`,
@@ -190,6 +224,8 @@ async function feed(authorId, check, options = {}) {
     await act(async () => {
       tree = create(React.createElement(Component));
     });
+    if (!options.postId && !options.highlights)
+      await act(async () => tree.root.findByType("HomeFeed").props.onCommunityChange("feed"));
     if (options.open !== false)
       await act(async () =>
         tree.root.findByType("FlatList").props.renderItem({ item: post }).props.onOpen(post.id)
@@ -220,6 +256,73 @@ async function feed(authorId, check, options = {}) {
     if (tree) await act(async () => tree.unmount());
   }
 }
+test("home posters do not fetch hidden posts and opening the feed loads once", () =>
+  feed(
+    1,
+    async (root, { listPosts, setFocused }) => {
+      const home = () => root.findByType("HomeFeed").props;
+      expect(home().authenticated).toBe(true);
+      expect(home().community).toBe("highlights");
+      await act(async () => home().onRefresh());
+      await setFocused(false);
+      await setFocused(true);
+      expect(listPosts).not.toHaveBeenCalled();
+      await act(async () => home().onCommunityChange("feed"));
+      expect(home().posts).toHaveLength(1);
+      expect(home().canCompose).toBe(true);
+      expect(listPosts).toHaveBeenCalledTimes(1);
+      await act(async () => home().onRefresh());
+      expect(listPosts).toHaveBeenCalledTimes(2);
+    },
+    { open: false, highlights: true }
+  ));
+
+test("approaching the community section warms the same in-flight feed without blocking posters", async () => {
+  let finish;
+  const listPosts = jest.fn(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      })
+  );
+  await feed(
+    1,
+    async root => {
+      const home = () => root.findByType("HomeFeed").props;
+      await act(async () => home().onCommunityApproach());
+      expect(home().community).toBe("highlights");
+      expect(home().loading).toBe(false);
+      expect(listPosts).toHaveBeenCalledTimes(1);
+      await act(async () => home().onCommunityChange("feed"));
+      expect(home().loading).toBe(true);
+      expect(listPosts.mock.calls[0][1].aborted).toBe(false);
+      await act(async () => finish([{ id: "41", title: "새 글" }]));
+      expect(home().posts[0].id).toBe("41");
+      expect(listPosts).toHaveBeenCalledTimes(1);
+    },
+    { open: false, highlights: true, listPosts }
+  );
+});
+
+test("a denied background refresh cannot reveal the old community list on the next toggle", () =>
+  feed(
+    1,
+    async (root, { listPosts }) => {
+      const home = () => root.findByType("HomeFeed").props;
+      expect(home().posts).toHaveLength(1);
+      await act(async () => home().onCommunityChange("highlights"));
+      listPosts.mockRejectedValueOnce(Object.assign(new Error("권한 없음"), { status: 403 }));
+      await act(async () => home().onCommunityApproach());
+      await act(async () => home().onCommunityChange("feed"));
+      expect(home().posts).toEqual([]);
+      expect(home().hasMore).toBe(false);
+      expect(home().error).toBe("권한 없음");
+      await act(async () => home().onRefresh());
+      expect(home().posts).toHaveLength(1);
+    },
+    { open: false }
+  ));
+
 test("another_authors_post_has_no_edit_or_delete_actions", () =>
   feed(2, root => {
     for (const label of ["게시글 수정", "게시글 삭제"]) {
@@ -286,46 +389,32 @@ test("saving_a_deep_linked_post_reloads_the_feed_once_after_clearing_the_link", 
     { open: false, postId: "10" }
   ));
 
-test.each([false, true])("editor_keeps_default_categories_with_or_without_posts (%s)", hasPosts =>
-  feed(
-    1,
-    async root => {
-      await act(async () => root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
-      const editor = root.findByType("PostEditor");
-      expect(editor.props.categoryId).toBe(4);
-      expect(editor.props.categories.map(category => category.id)).toEqual([4, 1, 2]);
-      if (hasPosts)
-        expect(editor.props.categories.find(category => category.id === 2).name).toBe("서버 분류");
-    },
-    {
-      open: false,
-      listPosts: async () =>
-        hasPosts ? [{ id: "20", title: "글", categoryId: 2, category: "서버 분류" }] : [],
-    }
-  )
+test.each([false, true])(
+  "new posts use the community default regardless of feed categories (%s)",
+  async hasPosts => {
+    const createPost = jest.fn();
+    await feed(
+      1,
+      async root => {
+        await act(async () => root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
+        const editor = root.findByType("PostEditor");
+        expect(editor.props.categories).toBeUndefined();
+        await act(async () => {
+          editor.props.onTitleChange("제목");
+          editor.props.onBodyChange("내용");
+        });
+        await act(async () => root.findByProps({ label: "게시글 저장" }).props.onPress());
+        expect(createPost).toHaveBeenCalledWith("제목", "내용", "token", 4);
+      },
+      {
+        open: false,
+        createPost,
+        listPosts: async () =>
+          hasPosts ? [{ id: "20", title: "글", categoryId: 2, category: "서버 분류" }] : [],
+      }
+    );
+  }
 );
-
-test("refresh keeps categories discovered on an older post page available for writing", async () => {
-  const listPosts = jest
-    .fn()
-    .mockResolvedValueOnce(Array.from({ length: 10 }, (_, index) => ({ id: String(20 - index) })))
-    .mockResolvedValueOnce([{ id: "10", categoryId: 3, category: "서버 분류" }])
-    .mockResolvedValueOnce([]);
-  await feed(
-    1,
-    async root => {
-      const props = () => root.findByType("HomeFeed").props;
-      await act(async () => props().onLoadMore());
-      await act(async () => props().onRefresh());
-      await act(async () => props().onCompose());
-      expect(root.findByType("PostEditor").props.categories).toContainEqual({
-        id: 3,
-        name: "서버 분류",
-      });
-    },
-    { listPosts, open: false }
-  );
-});
 
 test("comment_submission_keeps_open_replies_and_shows_server_nickname", () =>
   detail(1, async root => {
@@ -1320,7 +1409,7 @@ test("an uncertain photo create shows the refreshed list without an old search",
       await act(async () => save());
       await act(async () => save());
       expect(submit).toHaveBeenCalledTimes(1);
-      expect(submit.mock.calls[0][4]).toEqual(photos);
+      expect(submit).toHaveBeenCalledWith("제목", "내용", "token", 4, photos);
       expect(createPost).not.toHaveBeenCalled();
       expect(root.findByType("PostEditor").props.disabled).toBe(true);
       await act(async () => root.findByProps({ label: "게시글 목록에서 확인" }).props.onPress());
@@ -1330,5 +1419,135 @@ test("an uncertain photo create shows the refreshed list without an old search",
       expect(submit).toHaveBeenCalledTimes(1);
     },
     { open: false, listPosts, createPost, createPostWithPhotos: submit }
+  );
+});
+
+test("a feed card reserves its image and activates requests once even while a like is in flight", async () => {
+  const getMyLike = jest.fn(async () => false);
+  const getLikeCount = jest.fn(async () => ({ count: 1 }));
+  const listComments = jest.fn(async () => []);
+  let finish;
+  const likePost = jest.fn(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      })
+  );
+  const load = createLoader({
+    "react-native": { ...hosts, StyleSheet: { create: styles => styles } },
+    "@expo/vector-icons": { Ionicons: "Ionicons" },
+    "./CommunityPhoto": { __esModule: true, default: "CommunityPhoto" },
+    "./CommunityUI": { Action: "Action", Icon: "Icon" },
+    "../mypage/ProfileAvatar": { __esModule: true, default: "ProfileAvatar" },
+    "../../services/api/community/communityApi": {
+      getLikeCount,
+      listComments,
+      getMyLike,
+      likePost,
+    },
+  });
+  const Card = load("src/components/community/PostCard.js").default;
+  const post = { id: "9", title: "제목", body: "내용", imageUrls: ["/community/posts/9/photos/8"] };
+  const card = (near, data = post) =>
+    React.createElement(Card, { post: data, token: "user", near });
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(card(false));
+    });
+    expect(tree.root.findAllByType("CommunityPhoto")).toHaveLength(0);
+    expect(getMyLike).not.toHaveBeenCalled();
+    expect(getLikeCount).not.toHaveBeenCalled();
+    expect(listComments).not.toHaveBeenCalled();
+    const slot = tree.root
+      .findByType("Pressable")
+      .findAllByType("View")
+      .find(node => node.props.style?.aspectRatio === 1);
+    expect(slot).toBeDefined();
+    await act(async () => tree.update(card(true)));
+    expect(tree.root.findByType("CommunityPhoto").props.postId).toBe("9");
+    expect(getMyLike).toHaveBeenCalledTimes(1);
+    expect(getLikeCount).toHaveBeenCalledTimes(1);
+    expect(listComments).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      reaction(tree.root, "좋아요 추가").props.onPress();
+    });
+    const signal = likePost.mock.calls[0][2];
+    await act(async () => tree.update(card(false)));
+    expect(signal.aborted).toBe(false);
+    await act(async () => finish());
+    await act(async () => tree.update(card(true, { ...post, likesCount: 1 })));
+    expect(reaction(tree.root, "좋아요 취소")).toBeDefined();
+    expect(getMyLike).toHaveBeenCalledTimes(1);
+    expect(listComments).toHaveBeenCalledTimes(1);
+    await act(async () => tree.update(card(true, { ...post, likesCount: 4 })));
+    expect(reaction(tree.root, "좋아요 취소").props.label).toBe("좋아요 취소, 4개");
+    await act(async () => tree.update(card(true)));
+    expect(getLikeCount).toHaveBeenCalledTimes(3);
+    expect(reaction(tree.root, "좋아요 취소").props.label).toBe("좋아요 취소, 1개");
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test("an older card count cannot replace a mutation result or another account's count", async () => {
+  const counts = [];
+  const load = createLoader({
+    "react-native": { ...hosts, StyleSheet: { create: styles => styles } },
+    "./CommunityUI": { Action: "Action", Icon: "Icon" },
+    "../../services/api/community/communityApi": {
+      getMyLike: async () => false,
+      likePost: async () => {},
+      getLikeCount: (id, token, signal) => new Promise(resolve => counts.push({ signal, resolve })),
+    },
+  });
+  const Card = load("src/components/community/PostReactions.js").default;
+  const card = token => React.createElement(Card, { post: { id: "8", commentsCount: 0 }, token });
+  let tree;
+  try {
+    await act(async () => {
+      tree = create(card("member"));
+    });
+    await act(async () => {
+      reaction(tree.root, "좋아요 추가").props.onPress();
+    });
+    await act(async () => counts[1].resolve({ count: 12 }));
+    await act(async () => counts[0].resolve({ count: 11 }));
+    expect(reaction(tree.root, "좋아요 취소").props.label).toBe("좋아요 취소, 12개");
+    await act(async () => tree.update(card("next")));
+    await act(async () => tree.update(card("current")));
+    expect(counts[2].signal.aborted).toBe(true);
+    await act(async () => counts[3].resolve({ count: 16 }));
+    await act(async () => counts[2].resolve({ count: 14 }));
+    expect(reaction(tree.root, "좋아요 추가").props.label).toBe("좋아요 추가, 16개");
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test("hardware back closes home search before leaving the feed", async () => {
+  let back;
+  const onBack = (_, callback) => {
+    back = callback;
+    return {
+      remove: () => {
+        back = null;
+      },
+    };
+  };
+  await feed(
+    1,
+    async root => {
+      const props = () => root.findByType("HomeFeed").props;
+      for (const value of ["", "학교"]) {
+        await act(async () => props().onSearchQueryChange(value));
+        await act(async () => {
+          expect(back()).toBe(true);
+        });
+        expect(props().searchQuery).toBeNull();
+        expect(back()).toBe(false);
+      }
+    },
+    { open: false, onBack }
   );
 });

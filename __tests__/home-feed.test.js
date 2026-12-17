@@ -11,6 +11,7 @@ test("home switches community modes, searches, and opens existing detail routes"
   const onOpen = jest.fn();
   const onCompose = jest.fn();
   const onLoadMore = jest.fn();
+  const onCommunityApproach = jest.fn();
   let reduceMotion = false;
   const reduceMotionListeners = new Set();
   function setReduceMotion(enabled) {
@@ -58,6 +59,7 @@ test("home switches community modes, searches, and opens existing detail routes"
     refresh: jest.fn(),
   };
   const mocks = {
+    "../../providers/CurrentUserProvider": { useIdentityRevision: () => 1 },
     "expo-image-picker": {},
     "@services/requestId": {},
     "@services/api/errand/errandApi": {
@@ -157,6 +159,7 @@ test("home switches community modes, searches, and opens existing detail routes"
       onCompose,
       hasMore: true,
       onLoadMore,
+      onCommunityApproach,
       canCompose: true,
       onRefresh() {},
     });
@@ -194,12 +197,30 @@ test("home switches community modes, searches, and opens existing detail routes"
     await act(async () => touchSurface.props.onTouchEndCapture({ nativeEvent: { touches: [] } }));
     await act(async () => jest.advanceTimersByTime(10000));
     expect(hints()[0].props.accessibilityElementsHidden).toBe(false);
-    await act(async () => matching.props.onPress());
+    await act(async () => {
+      matching.props.onPress();
+      matching.props.onPress();
+    });
+    expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/features/random-matching");
     push.mockClear();
 
     expect(root.findByType("FlatList").props.data).toEqual([]);
     expect(root.findByType("FlatList").props.onEndReached).toBeUndefined();
+    const section = root
+      .findAllByType("View")
+      .find(node => node.props.onLayout && node.props.collapsable === false);
+    const scroll = y =>
+      root.findByType("FlatList").props.onScroll({
+        nativeEvent: { contentOffset: { y }, layoutMeasurement: { height: 720 } },
+      });
+    await act(async () => section.props.onLayout({ nativeEvent: { layout: { y: 1460 } } }));
+    await act(async () => scroll(50));
+    expect(onCommunityApproach).not.toHaveBeenCalled();
+    await act(async () => scroll(860));
+    expect(onCommunityApproach).toHaveBeenCalledTimes(1);
+    await act(async () => section.props.onLayout({ nativeEvent: { layout: { y: 480 } } }));
+    expect(onCommunityApproach).toHaveBeenCalledTimes(2);
     expect(root.findByType("ErrandCarousel").props.items.map(item => item.id)).toEqual(["1"]);
     const thumbnail = label => root.findByProps({ accessibilityLabel: label }).findByType("Image");
     expect(thumbnail("책 가져다주세요, 1,000P, 모집중").props.source.uri).toBe(
@@ -252,15 +273,28 @@ test("home switches community modes, searches, and opens existing detail routes"
     const post = root.findByType("FlatList").props.renderItem({ item: posts[0] });
     post.props.onOpen("10");
     expect(onOpen).toHaveBeenCalledWith("10");
+    const near = index =>
+      root.findByType("FlatList").props.renderItem({ item: posts[0], index }).props.near;
+    const visible = root.findByType("FlatList").props.onViewableItemsChanged;
+    expect(near(0)).toBe(true);
+    expect(near(8)).toBe(false);
+    await act(async () => visible({ viewableItems: [{ index: 7 }, { index: 5 }] }));
+    expect(near(4)).toBe(true);
+    expect(near(8)).toBe(true);
+    expect(near(9)).toBe(false);
+    expect(root.findByType("FlatList").props.onViewableItemsChanged).toBe(visible);
     await act(async () =>
       root.findByProps({ accessibilityLabel: "새 게시글 쓰기" }).props.onPress()
     );
     expect(onCompose).toHaveBeenCalledTimes(1);
+    const list = root.findByType("FlatList");
+    const beforeSearch = list.props.contentContainerStyle;
     await act(async () => root.findByProps({ accessibilityLabel: "홈 검색" }).props.onPress());
-    await act(async () => header.props.onLayout({ nativeEvent: { layout: { height: 140 } } }));
-    expect(root.findByType("FlatList").props.contentContainerStyle).toContainEqual({
-      paddingTop: 140,
-    });
+    const search = root.findByProps({ accessibilityLabel: "홈 검색어" });
+    expect(search.parent).toBe(root.findByProps({ accessibilityLabel: "홈 검색 닫기" }).parent);
+    expect(search.props.style.height).toBeLessThanOrEqual(search.parent.props.style.minHeight);
+    expect(list.props.contentContainerStyle).toEqual(beforeSearch);
+    expect(search.props.autoFocus).toBe(true);
     await act(async () =>
       root.findByProps({ accessibilityLabel: "홈 검색어" }).props.onChangeText("진행중인")
     );
@@ -275,6 +309,9 @@ test("home switches community modes, searches, and opens existing detail routes"
       root.findByProps({ accessibilityLabel: "이전 게시글 더 불러오기" }).props.onPress()
     );
     expect(onLoadMore).toHaveBeenCalledTimes(2);
+    await act(async () => root.findByProps({ accessibilityLabel: "홈 검색 닫기" }).props.onPress());
+    expect(root.findAllByProps({ accessibilityLabel: "홈 검색어" })).toHaveLength(0);
+    expect(list.props.contentContainerStyle).toEqual(beforeSearch);
   } finally {
     if (tree) await act(async () => tree.unmount());
     jest.useRealTimers();

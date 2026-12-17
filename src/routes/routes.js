@@ -2,6 +2,7 @@ export const ROUTES = {
   HOME: "/features/(tabs)/home/Home",
   RANDOM_MATCHING: "/features/random-matching",
   LOGIN: "/features/auth/Login",
+  PASSWORD_RESET: "/features/auth/PasswordReset",
   EMAIL_VERIFICATION: "/features/auth/EmailVerification",
   SIGNUP: "/features/auth/Signup",
   GUIDES: "/features/guides",

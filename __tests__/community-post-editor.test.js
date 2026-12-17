@@ -18,9 +18,7 @@ test.each([false, true])(
     let tree;
     try {
       await act(async () => {
-        tree = create(
-          React.createElement(Editor, { editing, title: "", body: "", categories: [] })
-        );
+        tree = create(React.createElement(Editor, { editing, title: "", body: "" }));
       });
       const notice = tree.root
         .findAllByType("Text")

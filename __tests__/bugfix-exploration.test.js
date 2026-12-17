@@ -8,6 +8,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 function loadRoot({ loaded = true, error = null, status = "authenticated", dev = false } = {}) {
   const hideAsync = jest.fn();
+  const useFonts = jest.fn(() => [loaded, error]);
   function Stack(props) {
     return React.createElement("Stack", props, props.children);
   }
@@ -35,12 +36,8 @@ function loadRoot({ loaded = true, error = null, status = "authenticated", dev =
       },
       "expo-splash-screen": { preventAutoHideAsync: () => {}, hideAsync },
       "@expo-google-fonts/archivo-black": {
-        useFonts: () => [loaded, error],
+        useFonts,
         ArchivoBlack_400Regular: "ArchivoBlack_400Regular",
-      },
-      "@expo-google-fonts/oxygen": {
-        Oxygen_400Regular: "Oxygen_400Regular",
-        Oxygen_700Bold: "Oxygen_700Bold",
       },
       "../src/components/AppLoading": { default: "AppLoading", __esModule: true },
       "expo-status-bar": { StatusBar: "StatusBar" },
@@ -48,7 +45,7 @@ function loadRoot({ loaded = true, error = null, status = "authenticated", dev =
     },
     { __DEV__: dev }
   );
-  return { root: load("app/_layout.js"), hideAsync };
+  return { root: load("app/_layout.js"), hideAsync, useFonts };
 }
 
 test.each([
@@ -59,7 +56,7 @@ test.each([
 ])(
   "Expo entry waits for fonts (loaded=%s, error=%s)",
   async (loaded, error, status = "authenticated") => {
-    const { root, hideAsync } = loadRoot({ loaded, error, status });
+    const { root, hideAsync, useFonts } = loadRoot({ loaded, error, status });
     const RootLayout = root.default;
     expect(require("../package.json").main).toBe("expo-router/entry");
     expect(config.expo.plugins).toContain("expo-router");
@@ -67,6 +64,7 @@ test.each([
     await act(async () => {
       tree = create(React.createElement(RootLayout));
     });
+    expect(useFonts).toHaveBeenCalledWith({ ArchivoBlack_400Regular: "ArchivoBlack_400Regular" });
     if (loaded || error) {
       const stack = tree.root.findByType("Provider").findByType("Stack");
       expect(stack.props.initialRouteName).toBe("index");

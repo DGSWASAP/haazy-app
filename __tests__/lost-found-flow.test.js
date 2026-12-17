@@ -29,6 +29,7 @@ const lostItem = (id, extra = {}) => ({
 const categories = [
   { id: 9, name: "지갑" },
   { id: 12, name: "전자기기" },
+  { id: 87, name: "기타" },
 ];
 const photoResponse = { bytes: Uint8Array.of(116, 101, 115, 116), type: "image/jpeg", size: 4 };
 
@@ -86,7 +87,12 @@ async function mount(
               ? null
               : {},
       },
-      "../services/session": { subscribeSession: () => () => {} },
+      "../services/session": {
+        subscribeSession: () => () => {},
+        getSession: async () => ({ accessToken: "token-a", identityRevision: 1 }),
+        withCurrentSession: async (_, apply) => apply(),
+      },
+      ...(api.draftRequest ? { "../api": { request: api.draftRequest } } : {}),
       "react-native": {
         ...Object.fromEntries(
           [
@@ -166,15 +172,21 @@ async function mount(
       "../../services/api/lostFound/lostFoundApi": {
         getLostCategories: async () => categories,
         getLostPhoto: async () => photoResponse,
+        listLostPage: async (...args) => ({
+          items: (await api.listLostItems?.(...args)) ?? [],
+          hasMore: false,
+        }),
         ...api,
       },
       "../../providers/CurrentUserProvider": {
+        useIdentityRevision: () => 1,
         useCurrentUser: () => ({ profile: { id: 1, nickname: "내별명" } }),
       },
       "../../services/session": { getAccessToken: async () => "token-a" },
     },
     {
       window: { alert: alerts },
+      FormData,
       FileReader: class {
         readAsDataURL() {
           this.result = "data:image/jpeg;base64,dGVzdA==";
@@ -307,7 +319,6 @@ test("uncertain lost-item creation preserves draft and blocks another registrati
   );
   try {
     await act(async () => {
-      button(h, "지갑").props.onPress();
       field(h, "제목").props.onChangeText("지갑");
       field(h, "설명").props.onChangeText("검은 지갑");
       field(h, "장소").props.onChangeText("본관");
@@ -326,6 +337,54 @@ test("uncertain lost-item creation preserves draft and blocks another registrati
     await h.dispose();
   }
 });
+
+test.each(["LOST", "FOUND"])(
+  "%s creation applies both reviewed fields and preserves the selected type and location",
+  async type => {
+    const draftRequest = jest.fn(async () => ({
+      title: "검은 지갑",
+      content: "모서리에 흠집이 있어요.",
+    }));
+    const pick = async () => ({
+      canceled: false,
+      assets: [
+        { uri: "file:///wallet.png", mimeType: "image/png", fileSize: 100, width: 10, height: 10 },
+      ],
+    });
+    const h = await mount(
+      "app/features/(tabs)/lost-found/write.js",
+      { draftRequest },
+      {},
+      "light",
+      pick
+    );
+    const press = label => act(async () => button(h, label).props.onPress());
+    try {
+      if (type === "FOUND") await press("습득물");
+      await act(async () => {
+        field(h, "제목").props.onChangeText("직접 쓴 제목");
+        field(h, "설명").props.onChangeText("직접 쓴 설명");
+        field(h, "장소").props.onChangeText("본관");
+      });
+      await press("AI 초안 사진 선택");
+      await press("초안 생성");
+      await press("동의하고 생성");
+      expect(draftRequest.mock.calls[0][2].query.postType).toBe(type);
+      expect(field(h, "제목").props.value).toBe("직접 쓴 제목");
+      expect(field(h, "설명").props.value).toBe("직접 쓴 설명");
+      await press("초안 적용");
+      expect(field(h, "제목").props.value).toBe("검은 지갑");
+      expect(field(h, "설명").props.value).toBe("모서리에 흠집이 있어요.");
+      expect(field(h, "장소").props.value).toBe("본관");
+      expect(
+        button(h, type === "FOUND" ? "습득물" : "분실물").props.accessibilityState.checked
+      ).toBe(true);
+      expect(draftRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
 
 test.each(["LOST", "FOUND"])(
   "%s creation uploads every selected photo and resumes after failure",
@@ -358,7 +417,6 @@ test.each(["LOST", "FOUND"])(
       await act(async () => button(h, "AI 초안 사진 선택").props.onPress());
       await act(async () => {
         if (type === "FOUND") button(h, "습득물").props.onPress();
-        button(h, "지갑").props.onPress();
         field(h, "제목").props.onChangeText("지갑");
         field(h, "설명").props.onChangeText("검은 지갑");
         field(h, "장소").props.onChangeText("본관");
@@ -370,6 +428,7 @@ test.each(["LOST", "FOUND"])(
         ["20", assets[0], "photo-1", "token-a"],
         ["20", assets[1], "photo-2", "token-a"],
       ]);
+      expect(button(h, "사진 첨부 모두 지우기").props.disabled).toBe(true);
       expect(
         texts(h).some(value => typeof value === "string" && value.includes("게시글은 등록"))
       ).toBe(true);
@@ -416,7 +475,9 @@ test.each(createCases)(
     try {
       await act(async () => {
         if (type === "FOUND") button(h, "습득물").props.onPress();
-        button(h, "전자기기").props.onPress();
+        expect(button(h, "전자기기")).toBeUndefined();
+        expect(button(h, "기타")).toBeUndefined();
+        expect(texts(h)).not.toContain("분류");
         field(h, "제목").props.onChangeText("이어폰");
         field(h, "설명").props.onChangeText("흰색 이어폰입니다.");
         field(h, "장소").props.onChangeText("본관 3층");
@@ -443,6 +504,7 @@ test.each(createCases)(
             await act(async () => open.mock.calls.at(-1)[0].onValueChange({}, selection));
           } else {
             const input = h.tree.root.findByType("NativeDateTimePicker");
+            expect(input.props.themeVariant).toBe("light");
             await act(async () => input.props.onValueChange({}, selection));
             const confirm = h.tree.root
               .findAllByType("Text")
@@ -461,7 +523,7 @@ test.each(createCases)(
       expect(createLostItem.mock.calls[0]).toEqual([
         {
           type,
-          categoryId: 12,
+          categoryId: 87,
           title: "이어폰",
           content: "흰색 이어폰입니다.",
           location: "본관 3층",
@@ -474,7 +536,7 @@ test.each(createCases)(
       expect(button(h, "뒤로 가기").props.disabled).toBe(true);
       expect(h.router.back).not.toHaveBeenCalled();
       await act(async () => {
-        response.resolve(lostItem(20, { type, categoryId: 12 }));
+        response.resolve(lostItem(20, { type, categoryId: 87 }));
         await saving;
       });
       if (platform !== "web") {
@@ -998,43 +1060,55 @@ test("lost_list_ignores_a_result_after_blur_and_reloads_on_return", async () => 
   }
 });
 
-test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", async () => {
-  const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", {}, {}, "dark");
-  const flatten = value =>
-    Object.assign({}, ...[value].flat(Infinity).filter(part => part && typeof part === "object"));
-  const luminance = color => {
-    const rgb = color
-      .slice(1)
-      .match(/../g)
-      .map(channel => parseInt(channel, 16) / 255);
-    const linear = rgb.map(value =>
-      value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-    );
-    return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
-  };
-  try {
-    const { Colors } = createLoader()("src/constants/theme/color.js");
-    const pageColor = flatten(
-      h.tree.root.findByType("KeyboardAvoidingView").props.style
-    ).backgroundColor;
-    expect(pageColor).toBe(Colors.dark.background);
-    const background = luminance(pageColor);
-    for (const node of [
-      field(h, "제목"),
-      h.tree.root.findAllByType("Text").find(node => node.props.children === "제목"),
-    ]) {
-      const foreground = luminance(flatten(node.props.style).color);
-      expect(
-        (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
-      ).toBeGreaterThanOrEqual(4.5);
+test.each(["dark", "light"])(
+  "the editor keeps its light surface and text contrast in %s mode",
+  async scheme => {
+    const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", {}, {}, scheme);
+    const flatten = value =>
+      Object.assign({}, ...[value].flat(Infinity).filter(part => part && typeof part === "object"));
+    const luminance = color => {
+      const rgb = color
+        .slice(1)
+        .match(/../g)
+        .map(channel => parseInt(channel, 16) / 255);
+      const linear = rgb.map(value =>
+        value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+      );
+      return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+    };
+    try {
+      const { Colors } = createLoader()("src/constants/theme/color.js");
+      const pageColor = flatten(
+        h.tree.root.findByType("KeyboardAvoidingView").props.style
+      ).backgroundColor;
+      expect(pageColor).toBe(Colors.light.background);
+      const background = luminance(pageColor);
+      for (const node of [
+        field(h, "제목"),
+        h.tree.root.findAllByType("Text").find(node => node.props.children === "제목"),
+      ]) {
+        const foreground = luminance(flatten(node.props.style).color);
+        expect(
+          (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      await h.dispose();
     }
-  } finally {
-    await h.dispose();
   }
-});
+);
 
-test("returning_to_the_same_editor_keeps_unsaved_draft_and_category", async () => {
-  const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", {});
+test("editing preserves category changes and unsaved text across a focus change", async () => {
+  const updateLostItem = jest.fn(async () => lostItem(15));
+  const h = await mount(
+    "src/screens/lostFound/LostItemEditorScreen.js",
+    {
+      getLostItem: async () => lostItem(15),
+      getLostCategories: async () => categories.slice(0, 2),
+      updateLostItem,
+    },
+    { id: "15" }
+  );
   try {
     await act(async () => {
       field(h, "제목").props.onChangeText("저장하지 않은 초안");
@@ -1044,6 +1118,12 @@ test("returning_to_the_same_editor_keeps_unsaved_draft_and_category", async () =
     await h.focus(true);
     expect(field(h, "제목").props.value).toBe("저장하지 않은 초안");
     expect(button(h, "전자기기").props.accessibilityState.checked).toBe(true);
+    await act(async () => button(h, "게시글 저장").props.onPress());
+    expect(updateLostItem).toHaveBeenCalledWith(
+      "15",
+      expect.objectContaining({ categoryId: 12 }),
+      "token-a"
+    );
   } finally {
     await h.dispose();
   }
@@ -1106,7 +1186,6 @@ test.each([
   try {
     await act(async () => {
       if (type === "FOUND") button(h, "습득물").props.onPress();
-      button(h, "지갑").props.onPress();
       field(h, "제목").props.onChangeText("지갑");
       field(h, "설명").props.onChangeText("검은 지갑");
       field(h, "장소").props.onChangeText(
@@ -1118,12 +1197,11 @@ test.each([
     await act(async () => {
       selecting = button(h, "현재 위치 선택").props.onPress();
     });
-    if (result === "english") {
-      expect(systemAddress).toHaveBeenCalledWith(coords);
-    } else {
+    if (result !== "english")
       expect(koreanAddress).toHaveBeenCalledWith(coords.latitude, coords.longitude);
-      expect(systemAddress).not.toHaveBeenCalled();
-    }
+    if (result === "english" || result === "legacy")
+      expect(systemAddress).toHaveBeenCalledWith(coords);
+    else expect(systemAddress).not.toHaveBeenCalled();
     if (result === "timeout") {
       expect(button(h, "게시글 저장").props.disabled).toBe(true);
       await act(async () => jest.advanceTimersByTimeAsync(8000));
@@ -1149,6 +1227,41 @@ test.each([
   } finally {
     await h.dispose();
     jest.useRealTimers();
+  }
+});
+
+test("a manual edit stops a late localized lookup from starting a second geocoder", async () => {
+  const waiting = pending();
+  const reverseGeocodeAsync = jest.fn();
+  const local = jest.fn(() => waiting.promise);
+  const h = await mount("app/features/(tabs)/lost-found/write.js", {}, {}, "light", undefined, {
+    platform: "ios",
+    postAddress: { reverseGeocodeAsync: local },
+    location: {
+      Accuracy: { High: 4 },
+      hasServicesEnabledAsync: async () => true,
+      requestForegroundPermissionsAsync: async () => ({ granted: true }),
+      getCurrentPositionAsync: async () => ({ coords: { latitude: 35.67, longitude: 128.44 } }),
+      reverseGeocodeAsync,
+    },
+  });
+  try {
+    let selecting;
+    await act(async () => {
+      selecting = button(h, "현재 위치 선택").props.onPress();
+    });
+    expect(local).toHaveBeenCalledTimes(1);
+    await act(async () => field(h, "장소").props.onChangeText("직접 입력한 장소"));
+    await act(async () => {
+      waiting.resolve(null);
+      await selecting;
+    });
+    expect(reverseGeocodeAsync).not.toHaveBeenCalled();
+    expect(field(h, "장소").props.value).toBe("직접 입력한 장소");
+    expect(button(h, "게시글 저장").props.disabled).toBe(false);
+  } finally {
+    waiting.resolve(null);
+    await h.dispose();
   }
 });
 
@@ -1245,6 +1358,56 @@ test.each([
       expect(field(h, "장소").props.value).toBe("대구 예시로");
     } finally {
       await h.dispose();
+    }
+  }
+);
+
+test.each(["denied", "blocked", "timeout", "invalid"])(
+  "location %s keeps a manual place, releases save and does not resolve an address",
+  async result => {
+    jest.useFakeTimers();
+    const permission = pending();
+    const getCurrentPositionAsync = jest.fn(async () => ({
+      coords: { latitude: 91, longitude: 128 },
+    }));
+    const reverseGeocodeAsync = jest.fn();
+    const h = await mount("app/features/(tabs)/lost-found/write.js", {}, {}, "light", undefined, {
+      platform: "android",
+      location: {
+        Accuracy: { High: 4 },
+        hasServicesEnabledAsync: async () => true,
+        requestForegroundPermissionsAsync: () =>
+          result === "timeout"
+            ? permission.promise
+            : Promise.resolve({ granted: result === "invalid", canAskAgain: result !== "blocked" }),
+        getCurrentPositionAsync,
+        reverseGeocodeAsync,
+      },
+    });
+    try {
+      await act(async () => field(h, "장소").props.onChangeText("본관 3층"));
+      let selecting;
+      await act(async () => {
+        selecting = button(h, "현재 위치 선택").props.onPress();
+      });
+      if (result === "timeout") {
+        expect(button(h, "게시글 저장").props.disabled).toBe(true);
+        await act(async () => jest.advanceTimersByTimeAsync(30000));
+        expect(button(h, "게시글 저장").props.disabled).toBe(false);
+        await act(async () => permission.resolve({ granted: true }));
+      }
+      await selecting;
+      expect(texts(h).join(" ")).toContain("장소를 직접 입력해주세요.");
+      if (result === "blocked") expect(texts(h).join(" ")).toContain("설정");
+      expect(button(h, "게시글 저장").props.disabled).toBe(false);
+      expect(field(h, "장소").props.value).toBe("본관 3층");
+      expect(field(h, "장소").props.editable).toBe(true);
+      expect(getCurrentPositionAsync).toHaveBeenCalledTimes(result === "invalid" ? 1 : 0);
+      expect(reverseGeocodeAsync).not.toHaveBeenCalled();
+    } finally {
+      permission.resolve({ granted: false });
+      await h.dispose();
+      jest.useRealTimers();
     }
   }
 );
@@ -1388,6 +1551,141 @@ test.each([
   }
 );
 
+test("all board advances the newer cursor first without moving visible rows or duplicating posts", async () => {
+  const stamp = minute => new Date(Date.UTC(2026, 10, 7, 0, minute)).toISOString();
+  const errand = minute => ({
+    id: String(minute),
+    title: "요청",
+    price: 1,
+    createdAt: stamp(minute),
+  });
+  const lost = minute => lostItem(100 + minute, { createdAt: stamp(minute) });
+  const listErrands = jest.fn(async ({ page }) => ({
+    content: page === 0 ? [errand(9), errand(4)] : [errand(2)],
+    number: page,
+    totalPages: 2,
+  }));
+  const listLostPage = jest.fn(async (_, _signal, { page }) => ({
+    items: page === 0 ? [lost(10), lost(8)] : page === 1 ? [lost(8), lost(6), lost(3)] : [lost(1)],
+    hasMore: page < 2,
+  }));
+  const h = await mount("src/screens/lostFound/LostFoundScreen.js", { listErrands, listLostPage });
+  try {
+    const more = () => h.tree.root.findByType("FlatList").props.onEndReached();
+    expect(ids(h)).toEqual(["110", "9", "108"]);
+    await act(async () => {
+      more();
+      more();
+    });
+    expect(ids(h)).toEqual(["110", "9", "108", "106", "4"]);
+    expect(listErrands).toHaveBeenCalledTimes(1);
+    await act(async () => more());
+    expect(ids(h)).toEqual(["110", "9", "108", "106", "4", "103"]);
+    expect(listLostPage).toHaveBeenCalledTimes(2);
+    await act(async () => more());
+    expect(ids(h)).toEqual(["110", "9", "108", "106", "4", "103", "2", "101"]);
+    await act(async () => more());
+    expect(listLostPage.mock.calls.map(([, , options]) => options.page)).toEqual([0, 1, 2]);
+    expect(listErrands.mock.calls.map(([options]) => options.page)).toEqual([0, 1]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("matching cursor dates leave a manual next-page action when automatic loading adds no visible rows", async () => {
+  const same = "2026-12-01T00:00:00Z";
+  const h = await mount("src/screens/lostFound/LostFoundScreen.js", {
+    listErrands: async ({ page }) => ({
+      content: [
+        {
+          id: String(page + 1),
+          title: "심부름",
+          price: 1,
+          createdAt: page ? "2026-11-10T00:00:00Z" : same,
+        },
+      ],
+      number: page,
+      totalPages: 2,
+    }),
+    listLostPage: async (_, _signal, { page }) =>
+      page
+        ? { items: [lostItem(4)], hasMore: false }
+        : { items: [lostItem(3, { createdAt: same })], hasMore: true },
+  });
+  try {
+    const list = () => h.tree.root.findByType("FlatList").props;
+    expect(ids(h)).toEqual(["1", "3"]);
+    await act(async () => list().onEndReached());
+    expect(ids(h)).toEqual(["1", "3"]);
+    expect(list().ListFooterComponent.props.accessibilityLabel).toBe("게시글 더 불러오기");
+    await act(async () => list().ListFooterComponent.props.onPress());
+    expect(ids(h)).toEqual(["1", "3", "2", "4"]);
+    expect(list().ListFooterComponent).toBeNull();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a repeated lost page pauses scrolling until retry, then a denial removes its rows", async () => {
+  const first = { items: [lostItem(21)], hasMore: true };
+  const listLostPage = jest
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ items: [lostItem(22)], hasMore: true })
+    .mockRejectedValueOnce(Object.assign(new Error("권한 없음"), { status: 403 }))
+    .mockResolvedValueOnce({ items: [lostItem(23)], hasMore: false });
+  const h = await mount(
+    "src/screens/lostFound/LostFoundScreen.js",
+    { listLostPage },
+    { board: "lost" }
+  );
+  try {
+    const list = () => h.tree.root.findByType("FlatList").props;
+    await act(async () => list().onEndReached());
+    await act(async () => list().onEndReached());
+    expect(ids(h)).toEqual(["21"]);
+    expect(listLostPage).toHaveBeenCalledTimes(2);
+    await act(async () => list().ListFooterComponent.props.onPress());
+    expect(ids(h)).toEqual(["21", "22"]);
+    await act(async () => list().onEndReached());
+    expect(ids(h)).toEqual([]);
+    await act(async () => button(h, "심부름 목록 다시 불러오기").props.onPress());
+    expect(ids(h)).toEqual(["23"]);
+    expect(listLostPage.mock.calls.map(([, , options]) => options.page)).toEqual([0, 1, 1, 2, 0]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a search aborts pending lost pagination and searches beyond the visible range", async () => {
+  const late = pending();
+  const listLostPage = jest
+    .fn()
+    .mockResolvedValueOnce({ items: [lostItem(1)], hasMore: true })
+    .mockReturnValueOnce(late.promise);
+  const listLostItems = jest.fn(async () => [lostItem(1), lostItem(320)]);
+  const h = await mount(
+    "src/screens/lostFound/LostFoundScreen.js",
+    { listLostPage, listLostItems },
+    { board: "lost" }
+  );
+  try {
+    expect(listLostItems).not.toHaveBeenCalled();
+    await act(async () => {
+      h.tree.root.findByType("FlatList").props.onEndReached();
+    });
+    await h.params({ board: "lost", q: "물건 320" });
+    expect(listLostPage.mock.calls[1][1].aborted).toBe(true);
+    await act(async () => late.resolve({ items: [lostItem(2)], hasMore: false }));
+    expect(ids(h)).toEqual(["320"]);
+    expect(listLostItems).toHaveBeenCalledTimes(1);
+  } finally {
+    late.resolve({ items: [], hasMore: false });
+    await h.dispose();
+  }
+});
+
 test("all board buffers older lost posts until newer errand pages are displayed", async () => {
   const errands = Array.from({ length: 40 }, (_, i) => ({
     id: String(1000 + i),
@@ -1445,6 +1743,31 @@ test("all board orders page boundaries at server microsecond precision", async (
     expect(ids(h)).toEqual(["501"]);
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
     expect(ids(h)).toEqual(["501", "502", "701"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("missing default blocks creation until retry, without choosing an unrelated category", async () => {
+  const getLostCategories = jest
+    .fn()
+    .mockResolvedValueOnce([
+      { id: 8, name: "가방" },
+      { id: 0, name: "기타" },
+    ])
+    .mockResolvedValueOnce(categories);
+  const createLostItem = jest.fn();
+  const h = await mount("app/features/(tabs)/lost-found/write.js", {
+    getLostCategories,
+    createLostItem,
+  });
+  try {
+    expect(button(h, "게시글 저장").props.disabled).toBe(true);
+    expect(texts(h)).toContain("등록에 필요한 기본 분류를 찾지 못했습니다.");
+    expect(button(h, "게시글 저장").props.onPress).toBeUndefined();
+    expect(createLostItem).not.toHaveBeenCalled();
+    await act(async () => button(h, "작성 정보 다시 불러오기").props.onPress());
+    expect(button(h, "게시글 저장").props.disabled).toBe(false);
   } finally {
     await h.dispose();
   }

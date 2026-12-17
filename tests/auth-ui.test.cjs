@@ -121,6 +121,8 @@ function screen(file, options = {}) {
       termsVersion: "v1",
     }) };
     if (name.endsWith("/services/api/auth/auth")) return options.auth || {};
+    if (name.endsWith("/prepareHomePages"))
+      return { scheduleHomePages: options.scheduleHomePages || (() => {}) };
     if (name.endsWith("/services/api/api"))
       return { api: { post: options.post || (async () => ({})) } };
     if (name.endsWith("/session"))
@@ -162,7 +164,11 @@ function screen(file, options = {}) {
           React.createElement(
             React.Fragment,
             null,
-            React.createElement("FlatList", { data: props.posts }),
+            React.createElement("action", {
+              label: "커뮤니티 피드",
+              onPress: () => props.onCommunityChange("feed"),
+            }),
+            React.createElement("FlatList", { data: props.community === "feed" ? props.posts : [] }),
             React.createElement("action", {
               label: "새 게시글 쓰기",
               disabled: !props.canCompose,
@@ -396,7 +402,13 @@ test("community login opens, session refreshes on focus, and Android back handle
   currentUser.status = "authenticated";
   currentUser.profile = { id: 1 };
   await ui.focus(true);
+  assert.deepEqual(loaded, []);
+  await act(async () => ui.tree.root.findByProps({ label: "커뮤니티 피드" }).props.onPress());
   assert.deepEqual(loaded, ["new-session"]);
+  await ui.focus(false);
+  token = "updated-session";
+  await ui.focus(true);
+  assert.deepEqual(loaded, ["new-session", "updated-session"]);
   assert.equal(ui.backHandlers.size, 1);
   await ui.unmount();
   assert.equal(ui.backHandlers.size, 0);
@@ -416,6 +428,19 @@ test("login rejects the old test shortcut and preserves password spaces", async 
   });
   await act(async () => button(ui, "로그인").props.onPress());
   assert.equal(calls[0][1], " Password1! ");
+  await ui.unmount();
+});
+
+test("login opens password recovery with no credentials in the route or old password field", async () => {
+  const ui = screen("features/auth/Login.js");
+  await ui.mount();
+  await act(async () => {
+    field(ui, "이메일").props.onChangeText("student@dgsw.hs.kr");
+    field(ui, "비밀번호").props.onChangeText("mistyped");
+  });
+  await act(async () => inlineButton(ui, "비밀번호 찾기").props.onPress());
+  assert.equal(field(ui, "비밀번호").props.value, "");
+  assert.deepEqual(ui.navigations, [{ method: "push", href: ROUTES.PASSWORD_RESET }]);
   await ui.unmount();
 });
 
@@ -449,16 +474,27 @@ test("signup follows the server name and password constraints", async () => {
 
 for (const token of [null, "valid-session"]) {
   test(`entry page waits for Start before routing according to the session (${token})`, async () => {
+    const preparations = [];
+    const currentUser = { status: "restoring" };
     const ui = screen("index.js", {
-      currentUser: { status: token ? "authenticated" : "anonymous" },
+      currentUser,
+      scheduleHomePages: revision => preparations.push(revision),
     });
     await ui.mount();
     assert.equal(ui.tree.root.findAllByType("Redirect").length, 0);
+    assert.deepEqual(preparations, []);
     await act(async () => ui.tree.root.findByType("Pressable").props.onPress());
+    assert.equal(ui.tree.root.findAllByType("Redirect").length, 0);
+    assert.deepEqual(preparations, []);
+    currentUser.status = token ? "authenticated" : "anonymous";
+    currentUser.identityRevision = 0;
+    await ui.update();
     assert.equal(
       ui.tree.root.findByType("Redirect").props.href,
       token ? ROUTES.HOME : ROUTES.LOGIN
     );
+    await ui.update();
+    assert.deepEqual(preparations, token ? [0] : []);
     await ui.unmount();
   });
 }
@@ -471,6 +507,7 @@ test("verified_account_invalidation_clears_the_mounted_community_screen", async 
     community: { listPosts: async () => [{ id: "1", title: "private" }] },
   });
   await ui.mount();
+  await act(async () => ui.tree.root.findByProps({ label: "커뮤니티 피드" }).props.onPress());
   assert.equal(ui.tree.root.findByType("FlatList").props.data.length, 1);
   currentUser.status = "anonymous";
   currentUser.profile = null;
@@ -489,6 +526,7 @@ test("same_login_token_rotation_preserves_the_community_editor_and_draft", async
     community: { listPosts: async () => [] },
   });
   await ui.mount();
+  await act(async () => ui.tree.root.findByProps({ label: "커뮤니티 피드" }).props.onPress());
   await act(async () => ui.tree.root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
   await act(async () =>
     ui.tree.root.findByType("PostEditor").props.onTitleChange("작성 중인 제목")

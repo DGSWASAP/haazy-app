@@ -1,17 +1,18 @@
+import { Image } from "expo-image";
 import { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SEMANTIC } from "../../constants/theme/color";
 
 const POSTERS = [
-  require("../../../assets/images/home-posters/1.png"),
-  require("../../../assets/images/home-posters/2.png"),
-  require("../../../assets/images/home-posters/3.png"),
-  require("../../../assets/images/home-posters/4.png"),
-  require("../../../assets/images/home-posters/5.png"),
-  require("../../../assets/images/home-posters/6.png"),
-  require("../../../assets/images/home-posters/7.png"),
-  require("../../../assets/images/home-posters/8.png"),
-  require("../../../assets/images/home-posters/9.png"),
+  require("../../../assets/images/home-posters/1.webp"),
+  require("../../../assets/images/home-posters/2.webp"),
+  require("../../../assets/images/home-posters/3.webp"),
+  require("../../../assets/images/home-posters/4.webp"),
+  require("../../../assets/images/home-posters/5.webp"),
+  require("../../../assets/images/home-posters/6.webp"),
+  require("../../../assets/images/home-posters/7.webp"),
+  require("../../../assets/images/home-posters/8.webp"),
+  require("../../../assets/images/home-posters/9.webp"),
 ];
 
 export default function PosterEvent() {
@@ -32,7 +33,7 @@ export default function PosterEvent() {
         >
           <Image
             source={POSTERS[(current + 1) % POSTERS.length]}
-            resizeMode="contain"
+            contentFit="contain"
             style={styles.image}
           />
         </View>
@@ -45,7 +46,7 @@ export default function PosterEvent() {
         >
           <Image
             source={POSTERS[(current + POSTERS.length - 1) % POSTERS.length]}
-            resizeMode="contain"
+            contentFit="contain"
             style={styles.image}
           />
         </View>
@@ -63,7 +64,7 @@ export default function PosterEvent() {
           <Image
             accessibilityLabel={`홍보 포스터 ${current + 1}`}
             source={POSTERS[current]}
-            resizeMode="contain"
+            contentFit="contain"
             style={styles.image}
           />
         </Pressable>

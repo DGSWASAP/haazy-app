@@ -52,8 +52,14 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     getErrandRole,
   };
   const mocks = {
+    "../../providers/CurrentUserProvider": { useIdentityRevision: () => 1 },
     "@components/chat/OpenChatButton": { default: "OpenChatButton", __esModule: true },
-    "../services/session": { subscribeSession: () => () => {} },
+    "../services/session": {
+      subscribeSession: () => () => {},
+      getSession: async () => ({ accessToken: "token", identityRevision: 1 }),
+      withCurrentSession: async (_, apply) => apply(),
+    },
+    ...(api.draftRequest ? { "../api": { request: api.draftRequest } } : {}),
     "react-native": {
       ...Object.fromEntries(
         [
@@ -61,6 +67,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
           "View",
           "Pressable",
           "TextInput",
+          "Modal",
           "ScrollView",
           "Image",
           "KeyboardAvoidingView",
@@ -93,7 +100,11 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     "./chat/SharePostToChat": { __esModule: true, default: "SharePostToChat" },
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
-    "expo-modules-core": { requireOptionalNativeModule: () => ({}) },
+    "expo-modules-core": {
+      requireOptionalNativeModule: name =>
+        name === "PostAddress" ? (api.postAddress ?? null) : {},
+    },
+    "expo-location": api.location ?? {},
     "../../../src/services/api/lostFound/lostFoundApi": {
       listLostItems: api.listLostItems ?? (async () => []),
     },
@@ -121,6 +132,10 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
     "../../services/session": { getAccessToken: async () => "token" },
     "../../services/api/lostFound/lostFoundApi": {
       listLostItems: api.listLostItems ?? (async () => []),
+      listLostPage: async (...args) => ({
+        items: (await api.listLostItems?.(...args)) ?? [],
+        hasMore: false,
+      }),
     },
     "@services/api/errand/errandApi": errandApi,
     "@services/api/mypageApi": {
@@ -136,7 +151,7 @@ async function mount(file, api, initialParams = {}, platform = "ios", globals = 
       useCurrentUser: () => ({ profile: { id: 1, nickname: "내 닉네임" } }),
     },
   };
-  const load = createLoader(mocks, { window: { alert: alerts }, ...globals });
+  const load = createLoader(mocks, { window: { alert: alerts }, FormData, ...globals });
   const Screen = load(file).default;
   let tree;
   await act(async () => {
@@ -207,6 +222,30 @@ test("returning to a photo URL does not render the previously revoked Web object
       tree.unmount();
       second.resolve({ uri: "blob:late" });
     });
+  }
+});
+
+test("explore only reuses recent default pages on focus, never manual refresh or keyword search", async () => {
+  const listErrands = jest.fn(async () => page([errand(12)]));
+  const listLostItems = jest.fn(async () => []);
+  const h = await mount("app/features/(tabs)/lost-found.js", { listErrands, listLostItems });
+  try {
+    expect(listErrands.mock.calls[0][0].reuse).toBe(true);
+    expect(listLostItems.mock.calls[0][2]).toMatchObject({ reuse: true });
+    await act(async () =>
+      h.tree.root.findByType("FlatList").props.refreshControl.props.onRefresh()
+    );
+    await h.params({ q: "분실물" });
+    expect(listErrands.mock.calls.slice(1).map(([options]) => options.reuse)).toEqual([
+      false,
+      false,
+    ]);
+    expect(listLostItems.mock.calls.slice(1).map(([, , options]) => options.reuse)).toEqual([
+      false,
+      false,
+    ]);
+  } finally {
+    await h.dispose();
   }
 });
 
@@ -326,6 +365,45 @@ test("missing_server_time_is_not_reported_as_a_new_errand", async () => {
   });
   try {
     expect(texts(h.tree)).not.toContain("방금 전");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("errand creation applies the reviewed title and description without changing other fields", async () => {
+  const draftRequest = jest.fn(async () => ({
+    title: "배송 부탁드립니다",
+    content: "책을 전달해주세요.",
+  }));
+  const h = await mount("app/features/(tabs)/errands-write.js", { draftRequest });
+  h.launchImageLibraryAsync.mockResolvedValueOnce({
+    canceled: false,
+    assets: [
+      { uri: "file:///book.png", mimeType: "image/png", fileSize: 100, width: 10, height: 10 },
+    ],
+  });
+  const press = label =>
+    act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
+  const input = label => h.tree.root.findByProps({ accessibilityLabel: label }).props;
+  try {
+    await act(async () => {
+      input("제목").onChangeText("기존 제목");
+      input("자세한 설명").onChangeText("기존 설명");
+      input("가격").onChangeText("300");
+      input("장소").onChangeText("본관 2층");
+    });
+    await press("AI 초안 사진 선택");
+    await press("초안 생성");
+    await press("동의하고 생성");
+    expect(draftRequest.mock.calls[0][2].query.postType).toBe("ERRAND");
+    expect(input("제목").value).toBe("기존 제목");
+    expect(input("자세한 설명").value).toBe("기존 설명");
+    await press("초안 적용");
+    expect(input("제목").value).toBe("배송 부탁드립니다");
+    expect(input("자세한 설명").value).toBe("책을 전달해주세요.");
+    expect(input("가격").value).toBe("300");
+    expect(input("장소").value).toBe("본관 2층");
+    expect(draftRequest).toHaveBeenCalledTimes(1);
   } finally {
     await h.dispose();
   }
@@ -523,6 +601,71 @@ test("edit_prefills_existing_errand_and_updates_its_original_category", async ()
   }
 });
 
+test.each(["android", "ios"])(
+  "%s errand uses only the checked Korean place, never the GPS coordinates",
+  async platform => {
+    const coords = { latitude: 35.67, longitude: 128.44, accuracy: 10, altitude: 5 };
+    const createErrand = jest.fn(async () => 15);
+    const location = {
+      Accuracy: { High: 4 },
+      hasServicesEnabledAsync: jest.fn(async () => true),
+      requestForegroundPermissionsAsync: jest.fn(async () => ({ granted: true })),
+      getCurrentPositionAsync: jest.fn(async () => ({ coords })),
+      reverseGeocodeAsync: jest.fn(async () => [
+        { city: "Daegu" },
+        { formattedAddress: "대한민국 대구광역시 달성군 현풍읍 예시로 3" },
+      ]),
+    };
+    const postAddress = {
+      reverseGeocodeAsync: jest.fn(async () => {
+        throw new Error("No local result");
+      }),
+    };
+    const h = await mount(
+      "app/features/(tabs)/errands-write.js",
+      { createErrand, location, postAddress },
+      {},
+      platform
+    );
+    try {
+      expect(location.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+      const fields = h.tree.root.findAllByType("TextInput");
+      await act(async () => {
+        fields[0].props.onChangeText("심부름");
+        fields[1].props.onChangeText("책 가져오기");
+        fields[3].props.onChangeText("100");
+      });
+      await act(async () =>
+        h.tree.root.findByProps({ accessibilityLabel: "현재 위치 선택" }).props.onPress()
+      );
+      expect(location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+      expect(location.getCurrentPositionAsync).toHaveBeenCalledWith({ accuracy: 4 });
+      expect(postAddress.reverseGeocodeAsync).toHaveBeenCalledWith(35.67, 128.44);
+      expect(location.reverseGeocodeAsync).toHaveBeenCalledWith({
+        latitude: 35.67,
+        longitude: 128.44,
+      });
+      const address = "대구광역시 달성군 현풍읍 예시로 3";
+      expect(fields[2].props.value).toBe(address);
+      expect(fields[2].props.editable).toBe(true);
+      await act(async () => fields[2].props.onChangeText(address + " 본관"));
+      await act(async () => card(h.tree, "작성 완료").props.onPress());
+      expect(createErrand).toHaveBeenCalledWith(
+        {
+          categoryId: 1,
+          title: "심부름",
+          content: "책 가져오기",
+          location: address + " 본관",
+          price: 100,
+        },
+        "token"
+      );
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
 test("web errand creation accepts a typed place without requesting coordinates", async () => {
   const createErrand = jest.fn(async () => 15);
   const getCurrentPosition = jest.fn();
@@ -647,6 +790,9 @@ test.each(["ios", "web"])(
       expect(
         h.tree.root.findByProps({ accessibilityLabel: "AI 초안 사진 변경" }).props.disabled
       ).toBe(true);
+      expect(
+        h.tree.root.findByProps({ accessibilityLabel: "사진 첨부 모두 지우기" }).props.disabled
+      ).toBe(true);
       let retry;
       await act(async () => {
         retry = card(h.tree, "작성 완료").props.onPress();
@@ -684,6 +830,42 @@ const workflowOf = (extra = {}) => ({
 });
 const pressLabel = (h, label) =>
   act(async () => h.tree.root.findByProps({ accessibilityLabel: label }).props.onPress());
+
+test.each([false, true])("only uploads the remaining errand photos (clear all: %s)", async all => {
+  const createErrand = jest.fn(async () => 15);
+  const uploadErrandPhoto = jest.fn(async () => ({ id: "5" }));
+  const h = await mount("app/features/(tabs)/errands-write.js", {
+    createErrand,
+    uploadErrandPhoto,
+  });
+  const assets = [1, 2, 3].map(index => ({
+    uri: `file:///${index}.png`,
+    mimeType: "image/png",
+    fileSize: 100,
+    width: 100,
+    height: 100,
+  }));
+  try {
+    h.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets });
+    await pressLabel(h, "AI 초안 사진 선택");
+    await act(async () => {
+      const fields = h.tree.root.findAllByType("TextInput");
+      fields[0].props.onChangeText("제목");
+      fields[1].props.onChangeText("직접 쓴 본문");
+      fields[3].props.onChangeText("20");
+    });
+    await pressLabel(h, "AI에 보낼 사진 2");
+    await pressLabel(h, all ? "사진 첨부 모두 지우기" : "2번 사진 빼기");
+    expect(h.tree.root.findAllByType("TextInput")[1].props.value).toBe("직접 쓴 본문");
+    await act(async () => card(h.tree, "작성 완료").props.onPress());
+    expect(createErrand).toHaveBeenCalledTimes(1);
+    expect(uploadErrandPhoto.mock.calls.map(call => call[1])).toEqual(
+      all ? [] : [assets[0], assets[2]]
+    );
+  } finally {
+    await h.dispose();
+  }
+});
 
 test("applicant_retry_reuses_request_id_and_success_offers_withdrawal", async () => {
   let applied = false;

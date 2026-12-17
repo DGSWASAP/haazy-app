@@ -12,9 +12,12 @@ test("the SDK 58 tab bar opens the chat tab by route key and respects a prevente
   ];
   const emit = jest.fn(() => ({ defaultPrevented: false }));
   const navigateToTab = jest.fn();
+  const prepareChatNavigation = jest.fn();
+  const cancelChatNavigation = jest.fn();
   const load = createLoader({
     "@expo/vector-icons": { Ionicons: "Ionicons" },
     "../constants/images": { IMAGES: {} },
+    "../services/api/chat/chatApi": { prepareChatNavigation, cancelChatNavigation },
   });
   const BottomMenuBar = load("src/components/BottomMenuBar.js").default;
   let tree;
@@ -33,6 +36,9 @@ test("the SDK 58 tab bar opens the chat tab by route key and respects a prevente
     emit.mockReturnValueOnce({ defaultPrevented: true });
     chat.props.onPress();
     expect(navigateToTab).not.toHaveBeenCalled();
+    expect(prepareChatNavigation).not.toHaveBeenCalled();
+    tree.root.findByProps({ accessibilityLabel: "home/Home" }).props.onPress();
+    expect(cancelChatNavigation).not.toHaveBeenCalled();
     chat.props.onPress();
     expect(emit).toHaveBeenLastCalledWith({
       type: "tabPress",
@@ -40,8 +46,27 @@ test("the SDK 58 tab bar opens the chat tab by route key and respects a prevente
       canPreventDefault: true,
     });
     expect(navigateToTab).toHaveBeenCalledWith("chat-key");
+    expect(prepareChatNavigation).toHaveBeenCalledWith();
+    expect(prepareChatNavigation.mock.invocationCallOrder[0]).toBeLessThan(
+      navigateToTab.mock.invocationCallOrder[0]
+    );
     chat.props.onLongPress();
     expect(emit).toHaveBeenLastCalledWith({ type: "tabLongPress", target: "chat-key" });
+    expect(prepareChatNavigation).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      tree.update(
+        React.createElement(BottomMenuBar, {
+          state: { routes: tabs, index: 1 },
+          descriptors: { "home-key": { options: {} }, "chat-key": { options: { title: "채팅" } } },
+          emitter: { emit },
+          navigateToTab,
+        })
+      );
+    });
+    tree.root.findByProps({ accessibilityLabel: "채팅" }).props.onPress();
+    expect(prepareChatNavigation).toHaveBeenCalledTimes(1);
+    tree.root.findByProps({ accessibilityLabel: "home/Home" }).props.onPress();
+    expect(cancelChatNavigation).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => tree.unmount());
   }
@@ -49,7 +74,9 @@ test("the SDK 58 tab bar opens the chat tab by route key and respects a prevente
 
 test("the chat tab opens the selected conversation in a separate room", async () => {
   const push = jest.fn();
+  const prepareChatNavigation = jest.fn();
   const load = createLoader({
+    "../../../src/services/api/chat/chatApi": { prepareChatNavigation },
     "../src/components/SessionGate": { default: ({ children }) => children, __esModule: true },
     "expo-router": { useRouter: () => ({ push }) },
     "../../../src/providers/CurrentUserProvider": {
@@ -70,6 +97,10 @@ test("the chat tab opens the selected conversation in a separate room", async ()
     id: "15",
     name: "Alex",
   });
+  expect(prepareChatNavigation).toHaveBeenCalledWith("15", 1);
+  expect(prepareChatNavigation.mock.invocationCallOrder[0]).toBeLessThan(
+    push.mock.invocationCallOrder[0]
+  );
   expect(push).toHaveBeenCalledWith({
     pathname: ROUTES.CHAT_ROOM,
     params: { conversationId: "15" },

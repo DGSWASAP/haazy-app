@@ -1,6 +1,6 @@
 import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import { STORAGE_KEYS } from "../constants/storageKeys";
-import { withCurrentSession, withSessionStorage } from "./session";
+import { getSession, withCurrentSession, withSessionStorage } from "./session";
 
 /**
  * 안전한 비민감 사용자 활동 수치 캐시 헬퍼 (SWR 패턴)
@@ -112,11 +112,12 @@ function getStorageClient() {
   return cachedStorageClient;
 }
 
-async function getItem(key) {
+async function getItem(key, strict) {
   try {
     const storage = getStorageClient();
     return await storage.getItem(key);
-  } catch {
+  } catch (error) {
+    if (strict && !memoryStore.has(key)) throw error;
     return memoryStore.get(key) || null;
   }
 }
@@ -144,11 +145,15 @@ const cacheKey = ownerId => `${STORAGE_KEYS.USER_STATS_CACHE}.v2.${ownerId}`;
 const validOwner = ownerId => Number.isSafeInteger(ownerId) && ownerId > 0;
 const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : null);
 
-async function readOwned(ownerId) {
-  const raw = await getItem(cacheKey(ownerId));
-  if (!raw) return null;
+async function readOwned(ownerId, strict = false) {
+  const raw = await getItem(cacheKey(ownerId), strict);
+  if (raw == null) return null;
   const cached = JSON.parse(raw);
-  if (cached.version !== 2 || cached.ownerId !== ownerId) return null;
+  const owned = cached?.version === 2 && cached.ownerId === ownerId;
+  const preview = count(cached?.previewPointsDelta);
+  if (strict && (!owned || preview === null))
+    throw new Error("저장된 충전 체험 포인트를 확인할 수 없습니다.");
+  if (!owned) return null;
   return {
     version: 2,
     ownerId,
@@ -157,14 +162,23 @@ async function readOwned(ownerId) {
     heldPoints: count(cached.heldPoints),
     errandsCount: count(cached.errandsCount),
     postsCount: count(cached.postsCount),
-    previewPointsDelta: count(cached.previewPointsDelta) ?? 0,
+    previewPointsDelta: preview ?? 0,
   };
 }
-export async function getCachedUserStats(ownerId, identityRevision) {
+export async function getCachedUserStats(ownerId, identityRevision, { strict = false } = {}) {
   if (!validOwner(ownerId)) return null;
   try {
-    return await withCurrentSession(identityRevision, () => readOwned(ownerId));
-  } catch {
+    // 사용자별 키의 읽기는 세션 쓰기 대기열을 점유하지 않는다. 읽는 동안 바뀐 로그인도 거절한다.
+    const before = await getSession();
+    if (!before || before.identityRevision !== identityRevision)
+      throw new Error("로그인이 변경되었습니다.");
+    const cached = await readOwned(ownerId, strict);
+    const after = await getSession();
+    if (!after || after.identityRevision !== identityRevision)
+      throw new Error("로그인이 변경되었습니다.");
+    return cached;
+  } catch (error) {
+    if (strict) throw error;
     return null;
   }
 }

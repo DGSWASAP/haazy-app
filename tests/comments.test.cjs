@@ -3,16 +3,23 @@ const assert = require("node:assert/strict");
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 const createLoader = require("./helpers/load-module.cjs");
+const CommentList = require("./helpers/comment-list.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 for (const editingReply of [false, true]) {
   test(`deleting a parent resets its composer even if refresh fails (editing=${editingReply})`, async () => {
     let deleted = false;
     const created = [];
+    let showParent;
+    function WindowedList(props) {
+      const [visible, setVisible] = React.useState(true);
+      showParent = setVisible;
+      return React.createElement(CommentList, { ...props, data: visible ? props.data : [] });
+    }
     const load = createLoader({
       "react-native": {
         ActivityIndicator: "ActivityIndicator",
         Pressable: "Pressable",
-        ScrollView: "ScrollView",
+        FlatList: WindowedList,
         StyleSheet: { create: styles => styles },
         Text: "Text",
         TextInput: "Input",
@@ -72,6 +79,14 @@ for (const editingReply of [false, true]) {
         tree.root.findByProps({ accessibilityLabel: "대댓글 내용" }).props.onChangeText("draft")
       );
     }
+    // A row that leaves the render window must restore its draft when it returns.
+    await act(async () => showParent(false));
+    assert.equal(tree.root.findAllByProps({ accessibilityLabel: "대댓글 내용" }).length, 0);
+    await act(async () => showParent(true));
+    assert.equal(
+      tree.root.findByProps({ accessibilityLabel: "대댓글 내용" }).props.value,
+      editingReply ? "reply" : "draft"
+    );
     await act(async () => actions("댓글 더보기")[0].props.onPress());
     await act(async () => actions("댓글 삭제")[0].props.onPress());
     await act(async () => actions("댓글 삭제 확인")[0].props.onPress());

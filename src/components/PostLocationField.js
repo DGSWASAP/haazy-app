@@ -1,11 +1,13 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState, Platform, Pressable, StyleSheet, Text, TextInput } from "react-native";
 import { Colors } from "../constants/theme/color";
+import { formatKoreanAddress } from "../services/koreanAddress";
 import { PostFormField, postForm } from "./PostForm";
 
+const PERMISSION_TIMEOUT_MS = 30000;
 const POSITION_TIMEOUT_MS = 15000;
 const ADDRESS_TIMEOUT_MS = 8000;
 const PERMISSION_ERROR = "위치 권한을 허용하거나 장소를 직접 입력해주세요.";
@@ -26,32 +28,22 @@ async function withTimeout(operation, timeoutMs) {
   }
 }
 
-function cleanAddressPart(value) {
-  return typeof value === "string"
-    ? value
-        .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
-        .replace(/\s+/g, " ")
-        .trim()
-    : "";
-}
-
-async function getKoreanAddress(Location, coords) {
-  const postAddress = requireOptionalNativeModule("PostAddress");
-  const address = postAddress
-    ? await postAddress.reverseGeocodeAsync(coords.latitude, coords.longitude)
-    : (await Location.reverseGeocodeAsync(coords))[0];
-  if (!address) return "";
-
-  const includesHangul = part => /[가-힣]/.test(part);
-  const street = cleanAddressPart(address.street);
-  const hasKoreanStreet = includesHangul(street);
-  const areas = [address.region, address.city, address.subregion, address.district];
-  const parts = areas.map(cleanAddressPart).filter(includesHangul);
-  const name = hasKoreanStreet ? street : cleanAddressPart(address.name);
-  if (includesHangul(name)) parts.push(name);
-  const streetNumber = cleanAddressPart(address.streetNumber);
-  if (hasKoreanStreet && streetNumber) parts.push(streetNumber);
-  return [...new Set(parts)].join(" ").slice(0, 255);
+async function getKoreanAddress(Location, { latitude, longitude }, isCurrent) {
+  try {
+    const postAddress = requireOptionalNativeModule("PostAddress");
+    const address = await postAddress?.reverseGeocodeAsync(latitude, longitude);
+    const label = formatKoreanAddress(address);
+    if (label) return label;
+  } catch {
+    // The localized geocoder can fail even when the device geocoder has a usable result.
+  }
+  if (!isCurrent()) return "";
+  const candidates = await Location.reverseGeocodeAsync({ latitude, longitude });
+  for (const address of candidates) {
+    const label = formatKoreanAddress(address);
+    if (label) return label;
+  }
+  return "";
 }
 
 export default function PostLocationField({
@@ -91,6 +83,8 @@ export default function PostLocationField({
     if (disabled || pending.current || AppState.currentState === "background") return;
     const request = {};
     pending.current = request;
+    const isCurrent = () =>
+      pending.current === request && !isDisabled.current && AppState.currentState !== "background";
     setLocating(true);
     setError("");
     try {
@@ -101,15 +95,22 @@ export default function PostLocationField({
         Location.hasServicesEnabledAsync(),
         POSITION_TIMEOUT_MS
       );
-      if (pending.current !== request) return;
+      if (!isCurrent()) return;
       if (!servicesEnabled) {
         setError("기기의 위치 서비스를 켜거나 장소를 직접 입력해주세요.");
         return;
       }
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (pending.current !== request) return;
+      const permission = await withTimeout(
+        Location.requestForegroundPermissionsAsync(),
+        PERMISSION_TIMEOUT_MS
+      );
+      if (!isCurrent()) return;
       if (!permission.granted) {
-        setError(PERMISSION_ERROR);
+        setError(
+          permission.canAskAgain === false
+            ? "기기 설정에서 위치 권한을 허용하거나 장소를 직접 입력해주세요."
+            : PERMISSION_ERROR
+        );
         return;
       }
 
@@ -117,12 +118,7 @@ export default function PostLocationField({
         Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
         POSITION_TIMEOUT_MS
       );
-      if (
-        pending.current !== request ||
-        isDisabled.current ||
-        AppState.currentState === "background"
-      )
-        return;
+      if (!isCurrent()) return;
       const { latitude, longitude } = coords;
       if (
         !Number.isFinite(latitude) ||
@@ -133,15 +129,11 @@ export default function PostLocationField({
         throw new Error("Invalid location coordinates");
 
       request.geocoding = true;
-      const label = await withTimeout(getKoreanAddress(Location, coords), ADDRESS_TIMEOUT_MS).catch(
-        () => ""
-      );
-      if (
-        pending.current !== request ||
-        isDisabled.current ||
-        AppState.currentState === "background"
-      )
-        return;
+      const label = await withTimeout(
+        getKoreanAddress(Location, coords, isCurrent),
+        ADDRESS_TIMEOUT_MS
+      ).catch(() => "");
+      if (!isCurrent()) return;
       if (label) onChange(label);
       else {
         if (LEGACY_COORDINATE_LABEL.test(value)) onChange("");
@@ -198,7 +190,9 @@ export default function PostLocationField({
             {locating ? "현재 위치 확인 중…" : "현재 위치 선택"}
           </Text>
         </Pressable>
-      ) : null}
+      ) : (
+        <Text style={{ color: palette.textSecondary }}>웹에서는 장소를 직접 입력해주세요.</Text>
+      )}
       {error ? (
         <Text accessibilityRole="alert" style={{ color: palette.textPrimary }}>
           {error}

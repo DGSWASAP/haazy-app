@@ -55,12 +55,155 @@ test("room pages retain older rooms on refresh and retry a failed next page with
   }
 });
 
+test.each([{ status: 401 }, { status: 403 }, { code: "SESSION_CHANGED" }])(
+  "refresh keeps unchanged rooms and clears them on access loss %j",
+  async denied => {
+    let unread = false;
+    let error;
+    const pages = jest.fn(async ({ page }) => {
+      if (error) throw Object.assign(new Error("다시 시도"), error);
+      return { content: [{ ...room(15 + page), unread }], page, hasNext: page === 0 };
+    });
+    const h = await mount("src/screens/chat/ConversationListScreen.js", {
+      fetchConversationPage: pages,
+    });
+    const rows = () => h.tree.root.findByType("FlatList").props.data;
+    try {
+      const initial = rows();
+      await h.tick();
+      expect(pages).toHaveBeenCalledTimes(2);
+      expect(rows()).toBe(initial);
+      unread = true;
+      await act(async () => h.sockets[0].onUpdate("15"));
+      const updated = rows();
+      expect(updated[0].unread).toBe(true);
+      expect(updated).not.toBe(initial);
+      error = { status: 503 };
+      await h.tick();
+      expect(rows()).toBe(updated);
+      expect(h.sockets[0].close).not.toHaveBeenCalled();
+      error = denied;
+      await act(async () =>
+        h.tree.root.findByProps({ accessibilityLabel: "대화 더 불러오기" }).props.onPress()
+      );
+      expect(rows()).toEqual([]);
+      expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+      error = null;
+      await act(async () =>
+        h.tree.root.findByProps({ accessibilityLabel: "채팅방 다시 불러오기" }).props.onPress()
+      );
+      expect(pages.mock.calls.at(-1)[0].page).toBe(0);
+      expect(h.sockets[1].setRooms).toHaveBeenCalledWith(["15"]);
+      expect(rows()).toEqual(updated);
+      expect(rows()).not.toBe(updated);
+    } finally {
+      await h.dispose();
+    }
+  }
+);
+
+test("denied room access drops a queued socket refresh and waits for a new request", async () => {
+  const waiting = pending();
+  const fetchConversations = jest
+    .fn(async () => [room(16)])
+    .mockResolvedValueOnce([room(15)])
+    .mockImplementationOnce(async () => {
+      await waiting.promise;
+      throw Object.assign(new Error("권한 없음"), { status: 403 });
+    });
+  const h = await mount("src/screens/chat/ConversationListScreen.js", { fetchConversations });
+  const rows = () => h.tree.root.findByType("FlatList").props.data;
+  try {
+    let request;
+    await act(async () => {
+      request = h.sockets[0].onUpdate("15");
+      await h.sockets[0].onUpdate("15");
+    });
+    expect(fetchConversations).toHaveBeenCalledTimes(2);
+    expect(rows()[0].id).toBe("15");
+    await act(async () => {
+      waiting.resolve();
+      await request;
+    });
+    expect(rows()).toEqual([]);
+    expect(fetchConversations).toHaveBeenCalledTimes(2);
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "채팅방 다시 불러오기" }).props.onPress()
+    );
+    expect(rows().map(row => row.id)).toEqual(["16"]);
+    expect(h.sockets[1].setRooms).toHaveBeenCalledWith(["16"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("room sync keeps an unchanged list and still applies a sender change at the same revision", async () => {
+  const message = { id: "51", senderId: "9", text: "인사", revision: 1, senderAvailable: true };
+  const getChatRoom = jest.fn(async () => ({
+    ...room(15),
+    kind: "DIRECT",
+    members: [{ id: "9", nickname: "이웃", available: true, lastReadMessageId: "50" }],
+  }));
+  const syncChatMessages = jest.fn(async ({ afterId }) => ({
+    messages: afterId === "0" ? [message] : [],
+    nextCursor: "51",
+    hasMore: false,
+  }));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", { getChatRoom, syncChatMessages });
+  try {
+    const list = () => h.tree.root.findByType("FlatList").props.data;
+    const first = list();
+    await h.tick();
+    await act(async () => h.sockets[0].onUpdate("15", { ...message }));
+    expect(getChatRoom).toHaveBeenCalledTimes(3);
+    expect(syncChatMessages).toHaveBeenCalledTimes(3);
+    expect(list()).toBe(first);
+    await act(async () => h.sockets[0].onUpdate("15", { ...message, senderAvailable: false }));
+    expect(list()).not.toBe(first);
+    expect(list()[0].senderAvailable).toBe(false);
+    await act(async () => h.sockets[0].onUpdate("15", { ...message, id: "53" }));
+    await act(async () => h.sockets[0].onUpdate("15", { ...message, id: "52" }));
+    expect(list().map(row => row.id)).toEqual(["53", "52", "51"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("group read receipts follow the last active recipient and disappear without recipients", async () => {
+  const self = { id: "8", lastReadMessageId: "0" };
+  const first = { id: "9", available: true, lastReadMessageId: "51" };
+  const second = { id: "10", available: null, lastReadMessageId: "50" };
+  let members = [self, first, second];
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => ({ ...room(15), kind: "GROUP", members }),
+    syncChatMessages: async ({ afterId }) => ({
+      messages: afterId === "0" ? [{ id: "51", text: "안녕", senderId: "8", revision: 0 }] : [],
+      nextCursor: "51",
+      hasMore: false,
+    }),
+  });
+  try {
+    const isRead = () => h.tree.root.findByType("FlatList").props.data[0].isRead;
+    expect(isRead()).toBe(false);
+    members = [self, first, { ...second, available: false }];
+    await h.tick();
+    expect(isRead()).toBe(true);
+    members = [self];
+    await h.tick();
+    expect(isRead()).toBe(false);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("photo acknowledgement and deletion are merged once and an older live event cannot restore the image", async () => {
   const photo = {
     id: "42",
     chatRoomId: "15",
     kind: "PHOTO",
     senderId: "8",
+    createdAt: new Date().toISOString(),
     revision: 1,
     photo: { deletedAt: null },
     text: "사진",
@@ -100,6 +243,53 @@ test("photo acknowledgement and deletion are merged once and an older live event
     const latest = h.tree.root.findByType("FlatList").props.data[0];
     expect(latest.revision).toBe(2);
     expect(latest.photo.deletedAt).toBeTruthy();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("the room refuses stale, foreign, edited and duplicate photo deletion requests", async () => {
+  const fresh = {
+    id: "50",
+    chatRoomId: "15",
+    kind: "PHOTO",
+    senderId: "8",
+    revision: 1,
+    createdAt: new Date().toISOString(),
+    photo: { deletedAt: null },
+  };
+  const deletion = pending();
+  const remove = jest.fn((_, id) => (id === "50" ? deletion.promise : Promise.resolve(fresh)));
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => room(15),
+    syncChatMessages: async ({ afterId }) => ({
+      messages:
+        afterId === "0"
+          ? [
+              { ...fresh, id: "46", senderId: "9" },
+              { ...fresh, id: "47", createdAt: new Date(Date.now() - 300000).toISOString() },
+              { ...fresh, id: "48", kind: "TEXT", text: "텍스트" },
+              { ...fresh, id: "49", photo: { deletedAt: "2026-12-02T00:00:00Z" } },
+              fresh,
+            ]
+          : [],
+      nextCursor: "50",
+      hasMore: false,
+    }),
+    deleteChatPhoto: remove,
+  });
+  try {
+    const destroy = id => h.tree.root.findByProps({ photoOwnerId: "8" }).props.onDeletePhoto(id);
+    for (const id of ["45", "46", "47", "48", "49"]) expect(await destroy(id)).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    const first = destroy("50");
+    expect(await destroy("50")).toBe(false);
+    expect(remove).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      deletion.resolve({ ...fresh, revision: 2, photo: { deletedAt: new Date().toISOString() } });
+      expect(await first).toBe(true);
+    });
+    expect(await destroy("50")).toBe(false);
   } finally {
     await h.dispose();
   }
@@ -307,6 +497,103 @@ async function showMessages(harness, ...ids) {
     list.props.onViewableItemsChanged({ viewableItems });
   });
 }
+
+test("the chat uses Seoul dates, per-message times and the actual member in a group", async () => {
+  const sender = { senderId: "9", senderAvailable: true };
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    getChatRoom: async () => ({
+      ...room(15),
+      kind: "GROUP",
+      members: [
+        { id: "8", nickname: "나", available: true },
+        { id: "9", nickname: "별", avatarId: "heart", available: true },
+        { id: "10", nickname: "별", avatarId: "star", available: true },
+        { id: "11", nickname: "이전 이름", avatarId: "clover", available: false },
+      ],
+    }),
+    syncChatMessages: async () => ({
+      messages: [
+        { id: "1", ...sender, text: "어제", createdAt: "2026-12-16T14:59:59.999999Z" },
+        { id: "2", ...sender, kind: "PHOTO", text: "사진", createdAt: "2026-12-17T00:00:00" },
+        { id: "3", ...sender, text: "자정 후", createdAt: "2026-12-16T07:01:00-08:00" },
+        { id: "4", senderId: "8", text: "정오", createdAt: "2026-12-17T12:15:00+09:00" },
+        {
+          id: "5",
+          senderId: "11",
+          senderNickname: "이전 이름",
+          senderAvatarId: "clover",
+          text: "안녕",
+          createdAt: "2026-12-17T13:41:00",
+        },
+        { id: "6", text: "기록", senderUsername: "private@example.invalid" },
+      ],
+      nextCursor: "6",
+      hasMore: false,
+    }),
+  });
+  try {
+    const texts = () => h.tree.root.findAllByType("Text").map(node => node.props.children);
+    const count = text => texts().filter(value => value === text).length;
+    expect(count("2026년 12월 16일 수요일")).toBe(1);
+    expect(count("2026년 12월 17일 목요일")).toBe(1);
+    for (const label of ["오후 11:59", "오전 12:00", "오전 12:01", "오후 12:15", "오후 01:41"])
+      expect(count(label)).toBe(1);
+    expect(count("별 · 회원 번호 9")).toBe(2);
+    expect(count("♥")).toBe(2);
+    expect(count("탈퇴한 사용자")).toBe(1);
+    const labels = h.tree.root
+      .findAllByType("Pressable")
+      .map(node => node.props.accessibilityLabel);
+    expect([...texts(), ...labels].join(" ")).not.toMatch(/이전 이름|private@|opaque-|♣/);
+    const avatars = h.tree.root.findAllByProps({
+      accessibilityLabel: "별 · 회원 번호 9 프로필 사진",
+    });
+    await act(async () => avatars[0].props.onPress());
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/features/public-profile",
+      params: { userId: "9" },
+    });
+    const list = () => h.tree.root.findByType("FlatList");
+    const input = () => h.tree.root.findByType("TextInput");
+    await act(async () => input().props.onChangeText("작성 중"));
+    await act(async () =>
+      h.sockets[0].onUpdate("15", {
+        id: "7",
+        senderId: "10",
+        senderAvatarId: "clover",
+        text: "내일",
+        createdAt: "2026-12-17T15:00:00Z",
+      })
+    );
+    expect(count("2026년 12월 18일 금요일")).toBe(1);
+    expect(count("♣")).toBe(1);
+    expect(input().props.value).toBe("작성 중");
+    expect(list().props.data.map(list().props.keyExtractor)).toEqual([
+      "7",
+      "6",
+      "5",
+      "4",
+      "3",
+      "2",
+      "1",
+    ]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("chat dates ignore invalid and absent times and respect the Seoul year boundary", () => {
+  const { chatLabels } = createLoader()("src/services/chatLabels.js");
+  for (const invalid of [null, "", "invalid", "2026-02-29T00:00:00", "2026-04-30T24:01:00"])
+    expect(chatLabels(invalid)).toBeNull();
+  const local = chatLabels("2027-01-01 00:00");
+  expect(local).toEqual({
+    date: "2027년 1월 1일 금요일",
+    shortDate: "1월 1일",
+    time: "오전 12:00",
+  });
+  expect(chatLabels("2026-12-31T15:00:00.000000001Z")).toEqual(local);
+});
 
 test.each(["DIRECT", "ERRAND", "LOST_ITEM"])(
   "%s chat header and received message identity navigate to the matching public profile",
@@ -539,6 +826,118 @@ test("room events refresh the authoritative list and the socket closes offscreen
   } finally {
     await h.dispose();
   }
+});
+
+async function withRoomUpdates(api, check) {
+  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
+  let h;
+  try {
+    h = await mount("src/screens/chat/ConversationListScreen.js", api);
+    await check({
+      ...h,
+      list: () => h.tree.root.findByType("FlatList").props,
+      update: () => act(async () => h.sockets[0].onUpdate("15")),
+      advance: ms => act(async () => jest.advanceTimersByTimeAsync(ms)),
+    });
+  } finally {
+    await h?.dispose();
+    jest.useRealTimers();
+  }
+}
+
+test("the first room change is immediate and a burst keeps the latest server preview", async () => {
+  let version = 0;
+  const fetchConversations = jest.fn(async () => [
+    { ...room(15), lastMessage: `새 소식 ${version}` },
+  ]);
+  await withRoomUpdates({ fetchConversations }, async ({ list, update, advance }) => {
+    version++;
+    await update();
+    expect(list().data[0].lastMessage).toBe("새 소식 1");
+    for (let i = 0; i < 14; i++) {
+      await advance(10);
+      version++;
+      await update();
+    }
+    expect(fetchConversations).toHaveBeenCalledTimes(2);
+    await advance(10);
+    expect(list().data[0].lastMessage).toBe("새 소식 15");
+    await advance(500);
+    expect(fetchConversations).toHaveBeenCalledTimes(3);
+  });
+});
+
+test.each(["manual", "poll", "reconnect"])(
+  "a full %s refresh covers the pending room updates without an extra request",
+  async mode => {
+    const fetchConversations = jest.fn(async () => [room(15)]);
+    await withRoomUpdates({ fetchConversations }, async h => {
+      await h.update();
+      await h.update();
+      if (mode === "manual") await act(async () => h.list().onRefresh());
+      else if (mode === "poll") await h.tick();
+      else await act(async () => h.sockets[0].onReady());
+      expect(fetchConversations).toHaveBeenCalledTimes(3);
+      await h.advance(500);
+      expect(fetchConversations).toHaveBeenCalledTimes(3);
+    });
+  }
+);
+
+test("a slow room read finishes before exactly one queued update", async () => {
+  const slow = pending();
+  const fetchConversations = jest
+    .fn()
+    .mockResolvedValueOnce([room(15)])
+    .mockReturnValueOnce(slow.promise)
+    .mockResolvedValue([{ ...room(15), unread: true }]);
+  await withRoomUpdates({ fetchConversations }, async h => {
+    await act(async () => {
+      void h.sockets[0].onUpdate("15");
+    });
+    await h.update();
+    await h.advance(500);
+    await h.update();
+    expect(fetchConversations).toHaveBeenCalledTimes(2);
+    await act(async () => slow.resolve([room(15)]));
+    expect(h.list().data[0].unread).toBe(true);
+    await h.advance(500);
+    expect(fetchConversations).toHaveBeenCalledTimes(3);
+  });
+});
+
+test("appending a page keeps the queued update for the already visible rooms", async () => {
+  const pages = jest.fn(async ({ page }) => ({
+    content: [room(15 + page)],
+    page,
+    hasNext: page === 0,
+  }));
+  await withRoomUpdates({ fetchConversationPage: pages }, async h => {
+    await h.update();
+    await h.update();
+    await act(async () =>
+      h.tree.root.findByProps({ accessibilityLabel: "대화 더 불러오기" }).props.onPress()
+    );
+    await h.advance(300);
+    expect(pages.mock.calls.map(([args]) => args.page)).toEqual([0, 0, 1, 0, 1]);
+    expect(h.list().data.map(item => item.id)).toEqual(["15", "16"]);
+  });
+});
+
+test("a scheduled room read never follows the user to a new foreground session", async () => {
+  const fetchConversations = jest.fn(async () => [room(15)]);
+  await withRoomUpdates({ fetchConversations }, async h => {
+    await h.update();
+    await h.update();
+    await h.state("background");
+    await h.state("active");
+    await h.update();
+    await h.advance(300);
+    expect(fetchConversations).toHaveBeenCalledTimes(3);
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+    await act(async () => h.sockets[1].onUpdate("15"));
+    expect(fetchConversations).toHaveBeenCalledTimes(4);
+  });
 });
 
 test("a_rooms_late_messages_cannot_replace_another_rooms_history", async () => {
@@ -778,6 +1177,7 @@ test("room_merges_sent_and_synced_messages_once_and_marks_only_visible_incoming_
       ["42", "other"],
     ]);
     members = [{ id: 9, lastReadMessageId: 43 }];
+    expect(h.sockets[0].batchReadReceipts).toBe(true);
     expect(h.sockets[0].setRooms).toHaveBeenLastCalledWith(["15"]);
     expect(h.intervals.size).toBe(1);
     await act(async () => h.sockets[0].onReady());
@@ -895,6 +1295,276 @@ test("live messages display immediately and do not advance the REST catch-up cur
       "실시간",
       "누락분",
     ]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+const range = (first, last) =>
+  Array.from({ length: last - first + 1 }, (_, i) => ({
+    id: String(first + i),
+    text: "대화 " + (first + i),
+    senderId: "9",
+    revision: 1,
+  }));
+
+async function openHistory(api = {}) {
+  const syncChatMessages = jest.fn(async ({ afterId }) =>
+    afterId === "0"
+      ? { messages: range(1, 3), nextCursor: "3", hasMore: true }
+      : { messages: [], nextCursor: afterId, hasMore: false }
+  );
+  const fetchChatHistoryPage = jest.fn(async ({ beforeId }) => {
+    if (!beforeId) return range(6, 8);
+    return beforeId === "6" ? range(3, 5) : range(1, 2);
+  });
+  const markChatRead = jest.fn(async () => {});
+  const h = await mount("src/screens/chat/ChatRoomScreen.js", {
+    CHAT_HISTORY_PAGE_SIZE: 3,
+    getChatRoom: async () => room(15),
+    syncChatMessages,
+    fetchChatHistoryPage,
+    markChatRead,
+    ...api,
+  });
+  const list = () => h.tree.root.findByType("FlatList").props;
+  const ids = () =>
+    list()
+      .data.map(m => m.id)
+      .join(",");
+  return { ...h, list, ids, syncChatMessages, fetchChatHistoryPage, markChatRead };
+}
+
+test("long rooms open at the latest page, walk back once per page and keep the forward cursor", async () => {
+  const h = await openHistory();
+  try {
+    expect(h.ids()).toBe("8,7,6");
+    expect(h.fetchChatHistoryPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: "15",
+        accessToken: "token",
+        signal: expect.any(AbortSignal),
+      })
+    );
+    expect(h.markChatRead).not.toHaveBeenCalled();
+    const input = h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
+    await act(async () => input.props.onChangeText("작성 중"));
+    const more = h.list().onEndReached;
+    await act(async () => {
+      more();
+      more();
+    });
+    expect(h.ids()).toBe("8,7,6,5,4,3");
+    await act(async () => h.list().onEndReached());
+    expect(h.ids()).toBe("8,7,6,5,4,3,2,1");
+    expect(h.fetchChatHistoryPage.mock.calls.map(([q]) => q.beforeId)).toEqual([
+      undefined,
+      "6",
+      "3",
+    ]);
+    expect(h.list().onEndReached).toBeUndefined();
+    expect(input.props.value).toBe("작성 중");
+    expect(h.markChatRead).not.toHaveBeenCalled();
+    await showMessages(h, "8");
+    expect(h.syncChatMessages).toHaveBeenCalledTimes(1);
+    expect(h.markChatRead).toHaveBeenCalledWith("15", "8", expect.any(AbortSignal), "token");
+    await h.tick();
+    expect(h.syncChatMessages.mock.lastCall[0].afterId).toBe("8");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("overlapping first and last pages are combined without a duplicate or previous-page request", async () => {
+  const h = await openHistory({ fetchChatHistoryPage: async () => range(3, 5) });
+  try {
+    expect(h.ids()).toBe("5,4,3,2,1");
+    expect(h.list().onEndReached).toBeUndefined();
+    await h.tick();
+    expect(h.syncChatMessages.mock.lastCall[0].afterId).toBe("5");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a full final history page stops at the first confirmed ID without an empty fetch", async () => {
+  const fetchChatHistoryPage = jest.fn(async ({ beforeId }) =>
+    beforeId ? range(1, 3) : range(4, 6)
+  );
+  const h = await openHistory({ fetchChatHistoryPage });
+  try {
+    await act(async () => h.list().onEndReached());
+    expect(h.ids()).toBe("6,5,4,3,2,1");
+    expect(h.list().onEndReached).toBeUndefined();
+    expect(fetchChatHistoryPage).toHaveBeenCalledTimes(2);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a photo event received before the tail cannot reappear via a reconnect lookup", async () => {
+  const initial = pending();
+  const lookupChatMessages = jest.fn(async () => []);
+  const h = await openHistory({ fetchChatHistoryPage: () => initial.promise, lookupChatMessages });
+  try {
+    const photo = {
+      id: "1",
+      senderId: "9",
+      kind: "PHOTO",
+      revision: 2,
+      photo: { deletedAt: "2026-12-12T10:00:00Z" },
+      text: "삭제된 사진",
+    };
+    await act(async () => h.sockets[0].onUpdate("15", photo));
+    await act(async () => initial.resolve(range(6, 8)));
+    expect(h.ids()).toBe("8,7,6");
+    await act(async () => h.sockets[0].onReady());
+    expect(lookupChatMessages).not.toHaveBeenCalled();
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a different identity cannot request the previous account's older history", async () => {
+  const getSession = jest.fn(async () => ({ accessToken: "token", identityRevision: 1 }));
+  const h = await openHistory({ getSession });
+  try {
+    getSession.mockResolvedValue({ accessToken: "next", identityRevision: 2 });
+    await act(async () => h.list().onEndReached());
+    expect(h.fetchChatHistoryPage).toHaveBeenCalledTimes(1);
+    expect(h.ids()).toBe("");
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("history failure keeps the draft and retries the same boundary, denial removes the room", async () => {
+  const h = await openHistory();
+  try {
+    const input = h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
+    await act(async () => input.props.onChangeText("임시 글"));
+    h.fetchChatHistoryPage.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => h.list().onEndReached());
+    expect(h.ids()).toBe("8,7,6");
+    expect(input.props.value).toBe("임시 글");
+    expect(h.list().onEndReached).toBeUndefined();
+    const retry = h.tree.root.findByProps({ accessibilityLabel: "이전 메시지 다시 불러오기" });
+    await act(async () => retry.props.onPress());
+    expect(h.ids()).toBe("8,7,6,5,4,3");
+    expect(h.fetchChatHistoryPage.mock.calls.map(([q]) => q.beforeId)).toEqual([
+      undefined,
+      "6",
+      "6",
+    ]);
+    h.fetchChatHistoryPage.mockRejectedValueOnce(
+      Object.assign(new Error("권한 없음"), { status: 403 })
+    );
+    await act(async () => h.list().onEndReached());
+    expect(h.ids()).toBe("");
+    expect(h.list().onEndReached).toBeUndefined();
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a live change to a hidden photo cannot insert an isolated row or undo its deletion", async () => {
+  const h = await openHistory();
+  try {
+    const old = {
+      id: "5",
+      senderId: "9",
+      kind: "PHOTO",
+      revision: 1,
+      photo: { url: "old" },
+      text: "사진",
+    };
+    const deleted = {
+      ...old,
+      revision: 2,
+      text: "삭제된 사진",
+      photo: { deletedAt: "2026-12-12T10:00:00Z" },
+    };
+    const result = pending();
+    h.fetchChatHistoryPage.mockReturnValueOnce(result.promise);
+    await act(async () => {
+      void h.list().onEndReached();
+    });
+    await act(async () => h.sockets[0].onUpdate("15", deleted));
+    await act(async () => h.sockets[0].onUpdate("15", old));
+    expect(h.ids()).toBe("8,7,6");
+    await act(async () => h.sockets[0].onUpdate("15", range(9, 9)[0]));
+    expect(h.ids()).toBe("9,8,7,6");
+    await act(async () => result.resolve([...range(3, 4), old]));
+    expect(h.ids()).toBe("9,8,7,6,5,4,3");
+    expect(h.list().data.find(m => m.id === "5")).toMatchObject({
+      revision: 2,
+      text: "삭제된 사진",
+    });
+    expect(h.syncChatMessages.mock.lastCall[0].afterId).toBe("8");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a history page completed after blur is discarded and may be retried on focus", async () => {
+  const h = await openHistory();
+  try {
+    const result = pending();
+    h.fetchChatHistoryPage.mockReturnValueOnce(result.promise);
+    await act(async () => {
+      void h.list().onEndReached();
+    });
+    const signal = h.fetchChatHistoryPage.mock.lastCall[0].signal;
+    await h.focus(false);
+    expect(signal.aborted).toBe(true);
+    await act(async () => result.resolve(range(3, 5)));
+    expect(h.ids()).toBe("8,7,6");
+    await h.focus(true);
+    await act(async () => h.list().onEndReached());
+    expect(h.ids()).toBe("8,7,6,5,4,3");
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("visible receipts coalesce behind an in-flight read without refetching the room or skipping a newer row", async () => {
+  const first = pending();
+  const getChatRoom = jest.fn(async () => room(15));
+  const markChatRead = jest.fn(async () => {}).mockReturnValueOnce(first.promise);
+  const h = await openHistory({ getChatRoom, markChatRead });
+  try {
+    await showMessages(h, "6");
+    await showMessages(h, "7");
+    await showMessages(h, "8");
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["6"]);
+    await act(async () => first.resolve());
+    expect(markChatRead.mock.calls.map(([, id]) => id)).toEqual(["6", "8"]);
+    expect(getChatRoom).toHaveBeenCalledTimes(1);
+    expect(h.syncChatMessages).toHaveBeenCalledTimes(1);
+    await act(async () => h.sockets[0].onReady());
+    expect(h.syncChatMessages.mock.lastCall[0].afterId).toBe("8");
+    expect(getChatRoom).toHaveBeenCalledTimes(2);
+    expect(markChatRead).toHaveBeenCalledTimes(2);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("a receipt rejected by the server clears the visible room and any queued read", async () => {
+  const markChatRead = jest.fn(async () => {
+    throw Object.assign(new Error("권한 없음"), { status: 403 });
+  });
+  const h = await openHistory({ markChatRead });
+  try {
+    await showMessages(h, "8");
+    expect(h.ids()).toBe("");
+    expect(markChatRead).toHaveBeenCalledTimes(1);
+    expect(h.sockets[0].close).toHaveBeenCalledTimes(1);
+    expect(h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" }).props.editable).toBe(
+      false
+    );
   } finally {
     await h.dispose();
   }

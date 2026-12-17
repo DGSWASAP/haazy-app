@@ -42,7 +42,8 @@ export default StyleSheet.create({
   meta: { color: "#666666", fontSize: 12 },
   title: { fontSize: 18, lineHeight: 26, color: "#171717", fontWeight: "700", marginBottom: 12 },
   body: { fontSize: 16, lineHeight: 22, color: "#202020", marginBottom: 40 },
-  comments: { gap: 20, marginTop: 12 },
+  comments: { marginTop: 12 },
+  commentGap: { height: 20 },
   comment: { marginRight: 28 },
   reply: { marginLeft: 32, marginTop: 16 },
   bubble: {

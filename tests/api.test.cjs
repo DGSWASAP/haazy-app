@@ -365,6 +365,74 @@ const cases = [
     { accessToken: "token", refreshToken: "b".repeat(43), expiresIn: 3600 },
   ],
 ];
+test("school password recovery uses the public OTP steps and never saves a session", async () => {
+  const local = harness();
+  local.storage.set("userToken", "unchanged");
+  const api = local.load("src/services/api/auth/passwordReset.js");
+  const email = "student@dgsw.hs.kr";
+  const code = "012345";
+  const resetToken = "x".repeat(43);
+  const newPassword = " Example1! ";
+  const { signal } = new AbortController();
+  local.setReply(202, null);
+  await api.sendPasswordReset(" Student@DGSW.HS.KR ", signal);
+  local.setReply(200, { resetToken, expiresIn: 300 });
+  const proof = await api.verifyPasswordReset(email, code, signal);
+  assert.equal(proof.resetToken, resetToken);
+  assert.ok(proof.expiresAt > Date.now());
+  local.setReply(204, null);
+  await api.completePasswordReset(email, proof.resetToken, newPassword, signal);
+  assert.deepEqual([...local.storage], [["userToken", "unchanged"]]);
+  assert.equal(local.calls.length, 3);
+  const steps = [
+    ["send", { email }],
+    ["verify", { email, code }],
+    ["complete", { email, resetToken, newPassword }],
+  ];
+  for (const [index, [step, fields]] of steps.entries()) {
+    const { url, options } = local.calls[index];
+    assert.equal(url, spec.servers[0].url + "/auth/user/password-reset/otp/" + step);
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.redirect, "error");
+    assert.deepEqual(JSON.parse(options.body), fields);
+  }
+});
+
+test("password recovery validates the school address, code, proof, password and expiry", async () => {
+  const local = harness();
+  const api = local.load("src/services/api/auth/passwordReset.js");
+  const email = "student@dgsw.hs.kr";
+  const resetToken = "x".repeat(43);
+  for (const bad of [
+    undefined,
+    "a@gmail.com",
+    " @dgsw.hs.kr",
+    "a@dgsw.hs.kr.example",
+    "a".repeat(250) + "@dgsw.hs.kr",
+  ])
+    await assert.rejects(api.sendPasswordReset(bad));
+  for (const bad of [123456, "12345", " 123456", "abcdef"])
+    await assert.rejects(api.verifyPasswordReset(email, bad));
+  for (const bad of ["short", "a".repeat(20), "a1!" + "한".repeat(24), "Example1!\ud800"])
+    await assert.rejects(api.completePasswordReset(email, resetToken, bad));
+  await assert.rejects(api.completePasswordReset(email, "wrong", "Example1!"));
+  assert.equal(local.calls.length, 0);
+  for (const reply of [
+    null,
+    {},
+    { resetToken: "wrong", expiresIn: 300 },
+    ...[0, -1, 301, "300", 1.5].map(expiresIn => ({ resetToken, expiresIn })),
+  ]) {
+    local.setReply(200, reply);
+    await assert.rejects(api.verifyPasswordReset(email, "012345"));
+  }
+  local.setReply(200, { error: true });
+  await assert.rejects(api.completePasswordReset(email, resetToken, "Example1!"));
+  await assert.rejects(api.sendPasswordReset(email));
+  assert.equal(local.storage.size, 0);
+});
+
 test("implemented APIs match deployed methods, authentication and request fields", async () => {
   const covered = new Set();
   h.storage.set("userToken", "token");
@@ -547,6 +615,47 @@ test("notice preference reads a boolean and PATCH changes only noticeEnabled", a
     ["GET /api/users/me/notification-settings", "PATCH /api/users/me/notification-settings"]
   );
   assert.deepEqual(JSON.parse(h.calls[1].options.body), { noticeEnabled: false });
+});
+
+test("notification updates require confirmation of sent fields, including false", async () => {
+  const h = harness();
+  await h.load("src/services/session.js").saveSession({ accessToken: "fixture-token" });
+  const { updateNotificationPreferences } = h.load("src/services/api/settings/settingsApi.js");
+  const reply = { pushEnabled: true, chatEnabled: false, errandEnabled: true };
+  for (const expected of [{ noticeEnabled: false }, { pushEnabled: false, chatEnabled: false }]) {
+    h.setReply(200, reply);
+    await assert.rejects(updateNotificationPreferences(expected), { code: "UNCONFIRMED_PATCH" });
+  }
+  h.setReply(200, reply);
+  assert.deepEqual({ ...(await updateNotificationPreferences({ chatEnabled: false })) }, reply);
+  h.setReply(403, { code: "FORBIDDEN" });
+  await assert.rejects(updateNotificationPreferences({ chatEnabled: true }), { status: 403 });
+});
+
+test("profile changes must be confirmed before applying display defaults", async () => {
+  const h = harness();
+  await h.load("src/services/session.js").saveSession({ accessToken: "fixture-token" });
+  const { updateProfile } = h.load("src/services/api/mypageApi.js");
+  const initial = { id: 1, email: "example@example.invalid", nickname: "이전 이름" };
+  for (const changes of [
+    { nickname: "다른 이름" },
+    { avatarId: "default" },
+    { introduction: "" },
+  ]) {
+    h.setReply(200, initial);
+    await assert.rejects(updateProfile(changes), { code: "UNCONFIRMED_PATCH" });
+  }
+  h.setReply(200, { ...initial, nickname: "새 이름", introduction: "", avatarId: "heart" });
+  const result = await updateProfile({ nickname: " 새 이름 ", introduction: "  " });
+  assert.equal(result.nickname, "새 이름");
+  assert.equal(result.introduction, "");
+  assert.equal(result.avatarId, "heart");
+  assert.deepEqual(JSON.parse(h.calls.at(-1).options.body), {
+    nickname: "새 이름",
+    introduction: "",
+  });
+  h.setReply(400, { code: "VALIDATION_FAILED" });
+  await assert.rejects(updateProfile({ nickname: "다른 이름" }), { status: 400 });
 });
 
 test("HTTP handling: empty responses, validation errors, HTML, cancellation, expired session", async () => {

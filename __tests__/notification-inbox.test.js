@@ -1,3 +1,4 @@
+/* global expect, jest, test */
 const React = require("react");
 const { act, create } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -13,6 +14,7 @@ const notify = (id, extra) => ({
 
 async function mount(file, api, invitations = {}, globals) {
   const push = jest.fn();
+  const router = { push };
   const load = createLoader(
     {
       "react-native": {
@@ -28,7 +30,7 @@ async function mount(file, api, invitations = {}, globals) {
       },
       "@expo/vector-icons": { Ionicons: "Ionicons" },
       "expo-router": {
-        useRouter: () => ({ push }),
+        useRouter: () => router,
         useFocusEffect: callback => React.useEffect(callback, [callback]),
       },
       "../../components/mypage/SubPageHeader": { default: "Header", __esModule: true },
@@ -443,6 +445,166 @@ test("automatic refresh resets shifted offsets without losing notifications or r
     expect(visible()).toEqual(
       feed.map(entry => (entry.readAt ? entry.title : `${entry.title}, 읽지 않음`))
     );
+  } finally {
+    await h.close();
+  }
+});
+
+test("polling reuses unchanged rows and updates changed read markers, dates and targets", async () => {
+  const formats = jest.fn();
+  let offset = -540;
+  class LocalDate extends Date {
+    getTimezoneOffset() {
+      return offset;
+    }
+    toLocaleString(locale) {
+      formats(locale);
+      return this.toISOString();
+    }
+  }
+  const rows = [
+    notify("7", { source: "NOTICE", type: "NOTICE", title: "모임", targetId: "91" }),
+    notify("7", { type: "CHAT_MESSAGE", targetId: "11" }),
+    notify("9", {
+      type: "CHAT_INVITATION",
+      title: "스터디",
+      targetId: "99",
+      invitationStatus: "PENDING",
+    }),
+  ];
+  let poll;
+  const h = await mount(
+    "NotificationInboxScreen",
+    {
+      listNotifications: async () => ({
+        content: rows.map(row => ({ ...row })),
+        page: 0,
+        hasNext: false,
+      }),
+      markNotificationRead: jest.fn(),
+      notificationTarget: row => ({ id: row.targetId }),
+    },
+    {},
+    {
+      Date: LocalDate,
+      setInterval: (callback, delay) => {
+        expect(delay).toBe(10000);
+        poll = callback;
+        return 1;
+      },
+      clearInterval: jest.fn(),
+    }
+  );
+  try {
+    const original = h.byLabel("모임, 읽지 않음").props.onPress;
+    const chat = h.byLabel("새 채팅 메시지, 읽지 않음").props.onPress;
+    expect(formats).toHaveBeenCalledTimes(3);
+    await act(async () => poll());
+    expect(h.byLabel("모임, 읽지 않음").props.onPress).toBe(original);
+
+    rows[0].targetId = "92";
+    rows[2].invitationStatus = "DECLINED";
+    await act(async () => poll());
+    expect(h.byLabel("새 채팅 메시지, 읽지 않음").props.onPress).toBe(chat);
+    expect(h.tree.root.findAllByProps({ accessibilityLabel: "초대 수락" })).toHaveLength(0);
+    expect(formats).toHaveBeenCalledTimes(3);
+    await act(async () => h.byLabel("모임, 읽지 않음").props.onPress());
+    expect(h.push).toHaveBeenLastCalledWith({ id: "92" });
+
+    rows[1].readAt = rows[1].createdAt;
+    rows[1].createdAt = "2026-12-01T00:00:00Z";
+    await act(async () => poll());
+    expect(h.byLabel("새 채팅 메시지")).toBeDefined();
+    expect(formats).toHaveBeenCalledTimes(4);
+    offset = 0;
+    await act(async () => poll());
+    expect(formats).toHaveBeenCalledTimes(7);
+  } finally {
+    await h.close();
+  }
+});
+
+test.each([{ status: 401 }, { status: 403 }, { code: "SESSION_CHANGED" }])(
+  "polling retains rows after a temporary error and clears private previews on %p",
+  async failure => {
+    const invitation = notify("13", {
+      type: "CHAT_INVITATION",
+      targetId: "22",
+      title: "첫 모임",
+      invitationStatus: "PENDING",
+      readAt: "2026-12-05T01:00:00Z",
+    });
+    const listNotifications = jest
+      .fn()
+      .mockResolvedValueOnce({ content: [invitation], page: 0, hasNext: false })
+      .mockRejectedValueOnce({ status: 503 })
+      .mockRejectedValueOnce({ ...failure, message: "다시 확인해주세요." })
+      .mockResolvedValueOnce({ content: [], page: 0, hasNext: false });
+    let poll;
+    const h = await mount(
+      "NotificationInboxScreen",
+      { listNotifications },
+      { getChatInvitation: async () => ({ roomName: "첫 모임", members: [] }) },
+      {
+        setInterval: callback => {
+          poll = callback;
+          return 1;
+        },
+        clearInterval: jest.fn(),
+      }
+    );
+    try {
+      await act(async () => h.byLabel("첫 모임").props.onPress());
+      await act(async () => poll());
+      expect(h.byLabel("첫 모임")).toBeDefined();
+      expect(h.tree.root.findAllByType("Modal")).toHaveLength(1);
+      await act(async () => poll());
+      expect(h.tree.root.findAllByProps({ accessibilityLabel: "첫 모임" })).toHaveLength(0);
+      expect(h.tree.root.findAllByType("Modal")).toHaveLength(0);
+      expect(h.tree.root.findByProps({ accessibilityRole: "alert" }).props.children).toBe(
+        "다시 확인해주세요."
+      );
+      await act(async () => poll());
+      expect(h.tree.root.findAllByProps({ accessibilityRole: "alert" })).toHaveLength(0);
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+test("a late failure from a superseded poll does not clear a successful pull to refresh", async () => {
+  const first = notify("1", { type: "CHAT_MESSAGE", targetId: "10" });
+  const fresh = notify("1", { type: "NOTICE", source: "NOTICE", title: "새 공지", targetId: "42" });
+  let poll, rejectStale;
+  const listNotifications = jest
+    .fn()
+    .mockResolvedValueOnce({ page: 0, hasNext: false, content: [first] })
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectStale = reject;
+        })
+    )
+    .mockResolvedValueOnce({ page: 0, hasNext: false, content: [fresh] });
+  const h = await mount(
+    "NotificationInboxScreen",
+    { listNotifications },
+    {},
+    {
+      setInterval: callback => {
+        poll = callback;
+        return 1;
+      },
+      clearInterval: jest.fn(),
+    }
+  );
+  try {
+    await act(async () => poll());
+    const refresh = h.tree.root.findByType("ScrollView").props.refreshControl;
+    await act(async () => refresh.props.onRefresh());
+    await act(async () => rejectStale({ status: 403 }));
+    expect(h.byLabel("새 공지, 읽지 않음")).toBeDefined();
+    expect(h.tree.root.findAllByProps({ accessibilityRole: "alert" })).toHaveLength(0);
   } finally {
     await h.close();
   }

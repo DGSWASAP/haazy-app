@@ -1,8 +1,9 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  AppState,
   Platform,
   Pressable,
   ScrollView,
@@ -21,16 +22,38 @@ export default function ChatMessageMenu({
   text,
   onReport,
   onDelete,
+  deleteUntil,
   onSave,
   onClose,
 }) {
   const [height, setHeight] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [busyAction, setBusyAction] = useState(null);
+  const busy = busyAction !== null;
   const [error, setError] = useState("");
   const pending = useRef(false);
   const saveRequest = useRef(null);
   useEffect(() => () => saveRequest.current?.abort(), []);
+  useEffect(() => {
+    if (!deleteUntil) return;
+    let timer;
+    const refresh = () => {
+      clearTimeout(timer);
+      const remaining = deleteUntil - Date.now();
+      if (remaining <= 0) setExpired(true);
+      else timer = setTimeout(refresh, remaining);
+    };
+    refresh();
+    const subscription = AppState?.addEventListener("change", state => {
+      if (state === "active") refresh();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription?.remove();
+    };
+  }, [deleteUntil]);
+  const canDelete = Boolean(onDelete && deleteUntil && !expired);
   const width = Math.min(220, anchor.frameWidth - EDGE * 2);
   const maxHeight = anchor.frameHeight - EDGE * 2;
   const maxTop = anchor.frameHeight - EDGE - height;
@@ -68,7 +91,7 @@ export default function ChatMessageMenu({
     pending.current = true;
     const controller = new AbortController();
     saveRequest.current = controller;
-    setBusy(true);
+    setBusyAction("save");
     setError("");
     try {
       await onSave(controller.signal);
@@ -81,14 +104,18 @@ export default function ChatMessageMenu({
     } finally {
       saveRequest.current = null;
       pending.current = false;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setBusyAction(null);
     }
   };
 
   const remove = async () => {
-    if (pending.current) return;
+    if (pending.current || !canDelete) return;
+    if (Date.now() >= deleteUntil) {
+      setExpired(true);
+      return;
+    }
     pending.current = true;
-    setBusy(true);
+    setBusyAction("delete");
     setError("");
     try {
       if ((await onDelete()) !== true)
@@ -98,7 +125,7 @@ export default function ChatMessageMenu({
       setError(error.message || "사진 삭제에 실패했습니다.");
     } finally {
       pending.current = false;
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -119,7 +146,9 @@ export default function ChatMessageMenu({
         style={[styles.menu, { width, top, left, opacity: height ? 1 : 0 }]}
       >
         <ScrollView style={{ maxHeight }} keyboardShouldPersistTaps="handled">
-          {confirmDelete && onDelete ? (
+          {busyAction === "delete" ? (
+            <Text style={styles.note}>사진을 삭제하고 있어요.</Text>
+          ) : confirmDelete && canDelete ? (
             <>
               <Text style={styles.note}>
                 이 사진을 삭제할까요? 대화에 삭제된 사진으로 표시됩니다.
@@ -160,7 +189,7 @@ export default function ChatMessageMenu({
                   onPress={onReport}
                 />
               ) : null}
-              {onDelete ? (
+              {canDelete ? (
                 <MenuItem
                   title="사진 삭제"
                   icon="trash-outline"
@@ -171,7 +200,11 @@ export default function ChatMessageMenu({
               ) : null}
             </>
           )}
-          {error ? (
+          {confirmDelete && expired && !busy && !error ? (
+            <Text accessibilityRole="alert" style={styles.note}>
+              전송 후 5분이 지나 사진을 삭제할 수 없습니다.
+            </Text>
+          ) : error ? (
             <Text accessibilityRole="alert" style={styles.note}>
               {error}
             </Text>

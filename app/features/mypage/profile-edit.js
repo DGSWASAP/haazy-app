@@ -98,10 +98,15 @@ function ProfileForm({ profile, saveProfile }) {
           },
         },
       ]);
-    } catch {
+    } catch (error) {
       if (current()) {
-        setNotice("프로필 저장에 실패했습니다. 다시 시도해주세요.");
-        Alert.alert("저장 실패", "프로필 저장에 실패했습니다. 다시 시도해주세요.");
+        const unconfirmed =
+          error?.code === "UNCONFIRMED_PATCH" || (error?.status >= 200 && error.status < 300);
+        const message = unconfirmed
+          ? "저장 결과를 확인하지 못했습니다. 입력한 내용을 확인하고 다시 저장해주세요."
+          : "프로필 저장에 실패했습니다. 다시 시도해주세요.";
+        setNotice(message);
+        Alert.alert(unconfirmed ? "저장 확인" : "저장 실패", message);
       }
     } finally {
       pending.current = false;

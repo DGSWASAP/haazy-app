@@ -171,6 +171,47 @@ test("photo lookup uses the documented IDs and rejects an unrelated message", as
   await assert.rejects(() => h.api.lookupChatMessages("15", ["42"]), /다른 메시지/);
 });
 
+test("recent and previous history use the documented bounded query with exact IDs", async () => {
+  const params = swagger.paths["/api/chat/rooms/{chatRoomId}/messages"].get.parameters;
+  for (const name of ["limit", "beforeId"]) assert.ok(params.some(p => p.name === name));
+  const h = harness();
+  const args = { conversationId: "15", signal: new AbortController().signal };
+  h.reply(Array.from({ length: 100 }, (_, i) => ({ ...message, id: i + 1 })));
+  const page = await h.api.fetchChatHistoryPage(args);
+  assert.equal(page.length, 100);
+  assert.equal(page[99].id, "100");
+  assert.equal(h.calls[0].options.headers.Authorization, "Bearer signed-in-token");
+  const url = new URL(h.calls[0].url);
+  assert.equal(url.pathname, "/api/chat/rooms/15/messages");
+  assert.equal(url.search, "?limit=100");
+  const beforeId = "9223372036854775807";
+  h.replyRaw('[{"id":9223372036854775806,"chatRoomId":15,"content":"이전 메시지"}]');
+  const previous = await h.api.fetchChatHistoryPage({ ...args, beforeId });
+  assert.equal(previous[0].id, "9223372036854775806");
+  assert.equal(new URL(h.calls[1].url).searchParams.get("beforeId"), beforeId);
+  h.reply([]);
+  assert.equal((await h.api.fetchChatHistoryPage({ ...args, beforeId: "1" })).length, 0);
+  for (const value of ["0", "11/12", "-1", "9223372036854775808"])
+    await assert.rejects(h.api.fetchChatHistoryPage({ ...args, beforeId: value }));
+  assert.equal(h.calls.length, 3);
+});
+
+test("history rejects wrong rooms, order, duplicates, oversized and out-of-range pages", async () => {
+  const h = harness();
+  for (const rows of [
+    { content: [message] },
+    [{ ...message, chatRoomId: 16 }],
+    [message, message],
+    [message, { ...message, id: 41 }],
+    [{ ...message, id: 222 }],
+    [{ ...message, id: 223 }],
+    Array.from({ length: 101 }, (_, i) => ({ ...message, id: i + 1 })),
+  ]) {
+    h.reply(rows);
+    await assert.rejects(h.api.fetchChatHistoryPage({ conversationId: "15", beforeId: "222" }));
+  }
+});
+
 test("message_sync_checks_progress_and_read_sends_an_integer_position", async () => {
   const h = harness();
   const args = { conversationId: "15", afterId: "41" };

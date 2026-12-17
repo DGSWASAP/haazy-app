@@ -1,5 +1,17 @@
 # Swagger API 연동
 
+## 학교 이메일 비밀번호 찾기
+
+로그인 화면의 **비밀번호 찾기**는 학교 이메일로만 요청할 수 있다. 서버의 `PasswordResetController`에서 확인한 공개 요청 세 가지를 사용한다. 아래 과거 배포 명세의 집계와 구분한다.
+
+| 단계 | POST 경로 | 본문 | 성공 응답 |
+| --- | --- | --- | --- |
+| 코드 요청 | `/auth/user/password-reset/otp/send` | `email` | 202, 응답 본문 없음 |
+| 코드 확인 | `/auth/user/password-reset/otp/verify` | `email`, `code` | `resetToken`, `expiresIn`(초) |
+| 새 비밀번호 설정 | `/auth/user/password-reset/otp/complete` | `email`, `resetToken`, `newPassword` | 204, 응답 본문 없음 |
+
+최근에 받은 숫자 6자리 코드를 10분 안에 입력한다. 재전송은 요청이 접수된 지 60초 후에 가능하다. 코드를 확인한 뒤에는 서버가 보낸 유효 시간 안에 변경을 마쳐야 한다. 일회용 토큰은 화면에서만 유지하고 주소·저장소·로그인 세션에 기록하지 않는다. 변경이 끝나면 새 비밀번호로 직접 로그인한다.
+
 ## 최신 구현·명세 (2026-12-02)
 
 배포 명세는 최종 확인 시 85개 경로·116개 operation이다. 공지 게시판의 5개 API를 포함해 이번에 27개 API를 앱에 연결했다. 최신 snapshot은 `tests/fixtures/openapi.json`, 구현·검증·제외 범위와 서버 설정 요청은 [계정·소통 API 연결](features/account-communication-api.md)에 정리했다. 아래 기록의 과거 미연결 표는 현재 상태를 뜻하지 않는다.
@@ -27,6 +39,8 @@
 네이티브는 SecureStore의 단일 세션 레코드에 accessToken·refreshToken·만료 시각을 저장하고 기존 accessToken 키를 이전한다. 만료 직전/401에서 `/auth/user/refresh` 호출을 공유하며 토큰 쌍을 교체하고 원 요청을 한 번만 재시도한다. 무효 refreshToken의 401은 해당 세션을 정리하며 403·네트워크 실패는 세션을 보존한다. `/auth/user/logout`은 최신 refreshToken으로 현재 기기를 종료하며 원격 실패와 로컬 종료를 구분한다. 두 endpoint에는 Bearer를 보내지 않는다.
 
 Web은 기존 localStorage accessToken을 유지한다. refreshToken은 현재 탭 메모리에만 두고 자동 갱신하지 않는다. 제품 지원 범위는 Android/iOS이며 Web export는 회귀 검사다. HttpOnly 쿠키 인증은 별도 서버 계약이 필요하다.
+
+리프레시 토큰 없이 액세스 토큰만 복원한 세션은 서버의 `RefreshSessionController`에 정의된 `POST /auth/user/logout/current`를 사용한다. 로그아웃 시점의 액세스 토큰을 Bearer로 보내며 요청 본문은 없다. 이 경우 원격 응답을 기다리지 않고 해당 로컬 세션을 정리한다. 서버가 현재 세션을 종료하면 204를 반환한다. 인증 만료나 통신 실패 시 서버 종료 미확인을 안내하고 액세스 토큰을 재시도용으로 저장하지 않는다. 새 계정으로 바뀐 경우 이전 응답으로 새 세션을 정리하지 않는다.
 
 ## 모듈과 실제 연결 범위
 

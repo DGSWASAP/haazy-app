@@ -335,6 +335,59 @@ for (const platform of ["web", "ios"]) {
   });
 }
 
+test("explore reads a single page per demand with the same size and normalized ids", async () => {
+  const h = harness();
+  h.reply(Array.from({ length: 100 }, (_, index) => ({ ...item, id: index + 1 })));
+  const first = await h.api.listLostPage("token");
+  assert.equal(first.items[0].id, "1");
+  assert.equal(first.hasMore, true);
+  assert.equal(h.calls.length, 1);
+  h.reply([{ ...item, id: 101 }]);
+  const next = await h.api.listLostPage("token", undefined, { page: 1 });
+  assert.equal(next.hasMore, false);
+  assert.equal(next.items[0].id, "101");
+  assert.deepEqual(
+    h.calls.map(({ query }) => [query.page, query.size]),
+    [
+      [0, 100],
+      [1, 100],
+    ]
+  );
+});
+
+test("home stops at three distinct active lost items but search still sees later pages", async () => {
+  const calls = [];
+  const pages = [
+    Array.from({ length: 100 }, (_, i) => ({
+      ...item,
+      id: i + 1,
+      type: i < 4 ? "LOST" : "FOUND",
+      status: i === 0 ? "COMPLETED" : i === 1 ? "CLOSED" : "SEARCHING",
+    })),
+    Array.from({ length: 100 }, (_, i) => ({ ...item, id: 100 + i })),
+    [{ ...item, id: 200, title: "맨 끝 검색 결과" }],
+  ];
+  const load = createLoader({
+    "../api": {
+      request: async (_path, _token, { query }) => {
+        calls.push(query.page);
+        return pages[query.page];
+      },
+    },
+  });
+  const { listLostItems } = load("src/services/api/lostFound/lostFoundApi.js");
+  const preview = await listLostItems("token", undefined, { preview: true });
+  assert.deepEqual(calls, [0, 1]);
+  assert.deepEqual(
+    Array.from(preview, row => row.id),
+    ["3", "4", "100"]
+  );
+  const complete = await listLostItems("token");
+  assert.equal(complete.length, 200);
+  assert.equal(complete.at(-1).title, "맨 끝 검색 결과");
+  assert.deepEqual(calls, [0, 1, 0, 1, 2]);
+});
+
 test("lost listing loads every server page before filtering and deduplicates moving entries", async () => {
   const pages = [
     Array.from({ length: 100 }, (_, index) => ({ ...item, id: index + 1 })),

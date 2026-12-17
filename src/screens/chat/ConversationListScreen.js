@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { CHAT_REFRESH_INTERVAL_MS, fetchConversationPage } from "../../services/api/chat/chatApi";
 import { getAccessToken } from "../../services/session";
@@ -23,6 +23,9 @@ import useForegroundEffect from "../../hooks/useForegroundEffect";
 import ConversationRow from "../../components/chat/ConversationRow";
 import ChatManagementForm from "./ChatManagementForm";
 import NotificationInboxButton from "./NotificationInboxButton";
+import { retainRoomList } from "./chatDisplay";
+
+const ROOM_UPDATE_INTERVAL_MS = 150;
 
 export default function ConversationListScreen({ onSelectConversation }) {
   const router = useRouter();
@@ -51,16 +54,36 @@ export default function ConversationListScreen({ onSelectConversation }) {
   const onCreationUncertain = useCallback(() => setRequiresListReview(true), []);
 
   const loadConversations = useCallback(async function loadConversations({
+    opening = false,
     showLoader = false,
     force = false,
     queue = false,
     append = false,
+    fromEvent = false,
   } = {}) {
     const scope = foreground.current;
     if (!scope) return false;
-    if (scope.pending && !force) {
-      if (queue) scope.needsRefresh = true;
+    if ((scope.pending && !force) || (fromEvent && scope.eventTimer != null)) {
+      if (queue || fromEvent) scope.needsRefresh = true;
       return false;
+    }
+    function flushUpdates() {
+      if (
+        foreground.current === scope &&
+        scope.needsRefresh &&
+        !scope.pending &&
+        scope.eventTimer == null
+      )
+        void loadConversations({ fromEvent: true });
+    }
+    // 첫 알림은 즉시 반영하고 이어지는 알림은 현재 조회와 짧은 대기 구간이 끝나면 모아서 확인한다.
+    // 다음 페이지 조회는 이미 표시한 방의 변경을 확인하지 않으므로 예약을 유지한다.
+    if (!append) scope.needsRefresh = false;
+    if (fromEvent) {
+      scope.eventTimer = setTimeout(() => {
+        scope.eventTimer = null;
+        flushUpdates();
+      }, ROOM_UPDATE_INTERVAL_MS);
     }
     scope.pending?.abort();
     const controller = new AbortController();
@@ -74,13 +97,20 @@ export default function ConversationListScreen({ onSelectConversation }) {
       const collected = append ? [...cachedRooms.current] : [];
       let lastPage;
       for (let page = start; page < end; page += 1) {
-        lastPage = await fetchConversationPage({ accessToken, page, signal: controller.signal });
+        lastPage = await fetchConversationPage({
+          accessToken,
+          page,
+          signal: controller.signal,
+          opening,
+        });
         if (controller.signal.aborted) return false;
         collected.push(...lastPage.content);
         if (!lastPage.hasNext) break;
       }
       if (controller.signal.aborted) return false;
-      const data = [...new Map(collected.map(room => [room.id, room])).values()];
+      const data = retainRoomList(cachedRooms.current, [
+        ...new Map(collected.map(room => [room.id, room])).values(),
+      ]);
       loadedPages.current = lastPage.page + 1;
       cachedRooms.current = data;
       setConversations(data);
@@ -88,11 +118,11 @@ export default function ConversationListScreen({ onSelectConversation }) {
       setRetryAppend(false);
       setError(null);
       if (!scope.socket) {
-        const refresh = () => {
-          if (foreground.current === scope) return loadConversations({ queue: true });
+        const refresh = (fromEvent = false) => {
+          if (foreground.current === scope) return loadConversations({ queue: true, fromEvent });
         };
         scope.socket = watchChatRooms({
-          onUpdate: refresh,
+          onUpdate: () => refresh(true),
           onReady() {
             if (foreground.current !== scope) return;
             setLiveError(null);
@@ -107,18 +137,27 @@ export default function ConversationListScreen({ onSelectConversation }) {
       return true;
     } catch (error) {
       if (!controller.signal.aborted) {
+        const denied =
+          error.status === 401 || error.status === 403 || error.code === "SESSION_CHANGED";
+        if (denied) {
+          scope.socket?.close();
+          scope.socket = null;
+          scope.needsRefresh = false;
+          cachedRooms.current = [];
+          loadedPages.current = 1;
+          setConversations(cachedRooms.current);
+          setHasMore(false);
+          setLiveError(null);
+        }
         setError(error.message);
-        setRetryAppend(append);
+        setRetryAppend(append && !denied);
       }
       return false;
     } finally {
       if (!controller.signal.aborted) {
         scope.pending = null;
         setIsLoading(false);
-        if (scope.needsRefresh) {
-          scope.needsRefresh = false;
-          void loadConversations();
-        }
+        flushUpdates();
       }
     }
   }, []);
@@ -141,10 +180,11 @@ export default function ConversationListScreen({ onSelectConversation }) {
       const scope = { socket: null, pending: null, needsRefresh: false };
       foreground.current = scope;
       setLiveError(null);
-      loadConversations({ showLoader: true });
+      loadConversations({ showLoader: true, opening: true });
       const interval = setInterval(() => loadConversations(), CHAT_REFRESH_INTERVAL_MS);
       return () => {
         clearInterval(interval);
+        clearTimeout(scope.eventTimer);
         foreground.current = null;
         scope.pending?.abort();
         scope.socket?.close();

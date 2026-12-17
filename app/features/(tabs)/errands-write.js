@@ -202,7 +202,10 @@ function ErrandForm({ id, userId }) {
                 disabled={busy || created || uncertain}
                 maxPhotos={MAX_ERRAND_PHOTOS}
                 onPhotosChange={selectPhotos}
-                onFillBody={setDescription}
+                onApply={draft => {
+                  setTitle(draft.title);
+                  setDescription(draft.content);
+                }}
               />
             </View>
           ) : null}

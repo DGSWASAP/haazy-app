@@ -101,6 +101,7 @@ test("web photo display downloads bytes with the current session before displayi
     {
       "../../constants/api": { BASE_URL: origin },
       "../session": {
+        subscribeSession: () => () => {},
         getSession: async () => ({
           accessToken: "session-token",
           revision: 1,

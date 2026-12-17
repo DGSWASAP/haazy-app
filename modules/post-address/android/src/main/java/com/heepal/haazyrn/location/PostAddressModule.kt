@@ -30,7 +30,8 @@ class PostAddressModule : Module() {
         "district" to address.subLocality,
         "street" to address.thoroughfare,
         "streetNumber" to address.subThoroughfare,
-        "name" to address.featureName
+        "name" to address.featureName,
+        "formattedAddress" to address.getAddressLine(0)
       ).filterValues { it != null }
     }
   }

@@ -1,6 +1,6 @@
 import { SEMANTIC } from "@constants/theme/color";
 import SubPageHeader from "@components/mypage/SubPageHeader";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { createUser, deleteUser, getUser, updateUser } from "@services/api/admin/adminApi";
 import { getSession, subscribeSession } from "@services/session";
 import { useCurrentUser } from "@/providers/CurrentUserProvider";

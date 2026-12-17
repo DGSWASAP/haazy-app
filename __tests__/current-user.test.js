@@ -30,6 +30,7 @@ async function mount({
   let snapshot = { accessToken: "a", revision: 1, identityRevision: 1 };
   let listener;
   const readCache = jest.fn(async () => cacheValue);
+  const writePreview = jest.fn(async () => true);
   const load = createLoader({
     "../services/session": {
       getSession: async () => snapshot,
@@ -49,7 +50,7 @@ async function mount({
       getCachedUserStats: readCache,
       clearCachedUserStats: async () => {},
       clearDisplayCache,
-      setPreviewPointsDelta: async () => true,
+      setPreviewPointsDelta: writePreview,
     },
   });
   const { CurrentUserProvider, useCurrentUser, useIdentityRevision } = load(
@@ -80,6 +81,7 @@ async function mount({
   });
   return {
     readCache,
+    writePreview,
     get value() {
       return value;
     },
@@ -94,6 +96,56 @@ async function mount({
     },
   };
 }
+
+test.each([
+  [0, 1],
+  [499, 1],
+  [500, 2],
+  [-1, 2],
+])(
+  "only one immediate profile focus reuses the restore response (age %i)",
+  async (age, expected) => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(5000);
+    const getProfile = jest.fn(async () => profile(1));
+    const h = await mount({ getProfile });
+    try {
+      now.mockReturnValue(5000 + age);
+      const focus = () => h.value.refreshProfile(false, { onFocus: true });
+      await act(focus);
+      expect(getProfile).toHaveBeenCalledTimes(expected);
+      await act(focus);
+      expect(getProfile).toHaveBeenCalledTimes(expected + 1);
+    } finally {
+      now.mockRestore();
+      await h.dispose();
+    }
+  }
+);
+
+test("manual reads, retries and a different account never reuse the previous restore", async () => {
+  const now = jest.spyOn(Date, "now").mockReturnValue(5000);
+  const getProfile = jest.fn(async token => profile(token === "a" ? 1 : 2));
+  const h = await mount({ getProfile });
+  try {
+    await act(async () => h.value.refreshProfile());
+    await act(async () => h.value.refreshProfile(false, { onFocus: true }));
+    expect(getProfile).toHaveBeenCalledTimes(3);
+    getProfile.mockRejectedValueOnce(new Error("오프라인"));
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    expect(h.value.status).toBe("restoring");
+    expect(h.value.profile).toBeNull();
+    await act(async () => h.value.refreshProfile(true));
+    await act(async () => h.value.refreshProfile(false, { onFocus: true }));
+    expect(h.value.profile.id).toBe(2);
+    expect(getProfile.mock.calls.map(([token]) => token)).toEqual(["a", "a", "a", "b", "b"]);
+    await act(async () => h.value.updatePreviewPoints(50));
+    await act(async () => h.value.refreshProfile(false, { onFocus: true }));
+    expect(getProfile).toHaveBeenCalledTimes(6);
+  } finally {
+    now.mockRestore();
+    await h.dispose();
+  }
+});
 
 test("cache_clear_uses_verified_owner_and_rejects_after_logout", async () => {
   const clearDisplayCache = jest.fn().mockResolvedValue(undefined);
@@ -120,14 +172,15 @@ test("cache_is_opened_only_after_valid_identity_and_never_supplies_unverified_st
     expect(h.readCache).not.toHaveBeenCalled();
     await act(async () => request.resolve(profile(1)));
     expect(h.value.profile.nickname).toBe("별명1");
-    expect(h.readCache).toHaveBeenCalledWith(1, 1);
+    expect(h.readCache).not.toHaveBeenCalled();
+    await expect(h.value.readPreviewPoints()).resolves.toBe(500);
+    expect(h.readCache).toHaveBeenCalledWith(1, 1, { strict: true });
     expect(h.value.stats).toEqual({
       points: null,
       heldPoints: null,
       errandsCount: null,
       postsCount: null,
     });
-    expect(h.value.previewPointsDelta).toBe(500);
   } finally {
     await h.dispose();
   }
@@ -151,6 +204,31 @@ test("invalid_profile_cannot_open_cache_and_error_can_be_retried", async () => {
   }
 });
 
+test("a refresh keeps the verified member and stats until the login changes", async () => {
+  let next = { ...profile(1), pointBalance: 80 };
+  const h = await mount({ getProfile: async () => next });
+  try {
+    next = { ...profile(2), pointBalance: 120 };
+    await act(async () => h.value.refreshProfile());
+    expect(h.value.profile.id).toBe(1);
+    expect(h.value.stats.points).toBe(80);
+    expect(h.value.error).toBeTruthy();
+    expect(h.readCache).not.toHaveBeenCalledWith(2, 1);
+
+    next = { ...profile(1), pointBalance: 0 };
+    await act(async () => h.value.refreshProfile());
+    expect(h.value.stats.points).toBe(0);
+    expect(h.value.error).toBeNull();
+
+    next = { ...profile(2), pointBalance: 120 };
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    expect(h.value.profile.id).toBe(2);
+    expect(h.value.stats.points).toBe(120);
+  } finally {
+    await h.dispose();
+  }
+});
+
 test("late_account_a_profile_cannot_replace_account_b_and_logout_clears_visible_identity", async () => {
   const first = pending();
   const h = await mount({
@@ -161,11 +239,13 @@ test("late_account_a_profile_cannot_replace_account_b_and_logout_clears_visible_
     expect(h.value.profile.nickname).toBe("별명2");
     await act(async () => first.resolve(profile(1)));
     expect(h.value.profile.nickname).toBe("별명2");
+    expect(h.readCache).not.toHaveBeenCalled();
+    await expect(h.value.readPreviewPoints()).resolves.toBe(0);
     expect(h.readCache.mock.calls.map(([id]) => id)).toEqual([2]);
     await h.change(null, "logout");
     expect(h.value.status).toBe("anonymous");
     expect(h.value.profile).toBeNull();
-    expect(h.value.previewPointsDelta).toBe(0);
+    await expect(h.value.readPreviewPoints()).rejects.toThrow(/로그인/);
   } finally {
     await h.dispose();
   }
@@ -203,14 +283,31 @@ test("successful_profile_patch_updates_shared_state_without_relying_on_another_g
   }
 });
 
-test("initial_preview_restoration_finishes_before_charge_controls_can_mount", async () => {
+test("home and profile refresh do not wait for the point preview", async () => {
   const cached = pending();
   const h = await mount({ cacheValue: cached.promise });
   try {
-    expect(h.value.status).toBe("restoring");
-    await act(async () => cached.resolve({ previewPointsDelta: 500 }));
     expect(h.value.status).toBe("authenticated");
-    expect(h.value.previewPointsDelta).toBe(500);
+    await act(async () => h.value.refreshProfile());
+    expect(h.readCache).not.toHaveBeenCalled();
+    const reading = h.value.readPreviewPoints();
+    cached.resolve({ previewPointsDelta: 500 });
+    await expect(reading).resolves.toBe(500);
+  } finally {
+    cached.resolve(null);
+    await h.dispose();
+  }
+});
+
+test("a preview requested before the same account signs in again cannot complete", async () => {
+  const cached = pending();
+  const h = await mount({ cacheValue: cached.promise });
+  try {
+    const reading = h.value.readPreviewPoints();
+    await h.change({ accessToken: "b", revision: 2, identityRevision: 2 });
+    cached.resolve({ previewPointsDelta: 500 });
+    await expect(reading).rejects.toThrow(/로그인/);
+    expect(h.value.profile.id).toBe(1);
   } finally {
     cached.resolve(null);
     await h.dispose();
@@ -284,7 +381,7 @@ test("server balance including zero is authoritative and never includes local pr
   });
   try {
     expect(h.value.stats.points).toBe(3800);
-    expect(h.value.previewPointsDelta).toBe(700);
+    await expect(h.value.readPreviewPoints()).resolves.toBe(700);
     balance = 0;
     await act(async () => h.value.refreshStats());
     expect(h.value.stats.points).toBe(0);
@@ -331,7 +428,7 @@ test("updating preview points does not rerender identity subscribers or refetch 
     identityRender.mockClear();
     getProfile.mockClear();
     for (const amount of [10, 20, 30]) await act(async () => h.value.updatePreviewPoints(amount));
-    expect(h.value.previewPointsDelta).toBe(30);
+    expect(h.writePreview).toHaveBeenLastCalledWith(1, 30, 1);
     expect(getProfile).toHaveBeenCalledTimes(0);
     expect(identityRender).toHaveBeenCalledTimes(0);
     await h.change({ accessToken: "b", identityRevision: 2, revision: 2 });

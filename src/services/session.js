@@ -5,6 +5,7 @@ const EXPIRY_KEY = "haazyTokenExpiresAt";
 const REFRESH_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const listeners = new Set();
 let storageTask = Promise.resolve();
+let mobileRead;
 let expiryTimer;
 let revision = 0;
 let identityRevision = 0;
@@ -25,6 +26,8 @@ function scheduleExpiry(expiry) {
   expiryTimer?.unref?.();
 }
 export function withSessionStorage(task) {
+  // A queued write must separate callers even while the previous read is in flight.
+  mobileRead = undefined;
   const result = storageTask.then(task, task);
   storageTask = result.catch(() => {});
   return result;
@@ -210,19 +213,29 @@ async function storeSession(tokens, previousRecord, previousAccessToken) {
   notify(accessToken, previousAccessToken ? "refresh" : "login");
   return accessToken;
 }
-export function getSession(expectedToken) {
-  return withSessionStorage(async () => {
-    const current = await loadSession();
-    if (
-      expectedToken !== undefined &&
-      expectedToken !== current?.accessToken &&
-      !previousAccessTokens.has(expectedToken)
-    )
-      return null;
-    if (!current) return null;
-    const { pendingLogouts: _pending, ...snapshot } = current;
-    return snapshot;
-  });
+function readSession() {
+  // Another tab can replace localStorage without using our queue.
+  if (Platform.OS === "web") return withSessionStorage(loadSession);
+  if (mobileRead) return mobileRead;
+  const pending = withSessionStorage(loadSession);
+  mobileRead = pending;
+  const release = () => {
+    if (mobileRead === pending) mobileRead = undefined;
+  };
+  pending.then(release, release);
+  return pending;
+}
+export async function getSession(expectedToken) {
+  const current = await readSession();
+  if (
+    expectedToken !== undefined &&
+    expectedToken !== current?.accessToken &&
+    !previousAccessTokens.has(expectedToken)
+  )
+    return null;
+  if (!current) return null;
+  const { pendingLogouts: _pending, ...snapshot } = current;
+  return snapshot;
 }
 export function saveSession(tokens, signal) {
   return withSessionStorage(async () => {

@@ -13,6 +13,7 @@ const deferred = () => {
 
 async function screen(check) {
   let focused = true;
+  const states = new Set();
   const pending = deferred(),
     alerts = jest.fn();
   const changePassword = jest.fn(() => pending.promise);
@@ -34,6 +35,14 @@ async function screen(check) {
       ),
       StyleSheet: { create: value => value },
       Platform: { OS: "ios", select: values => values.ios || values.default },
+      AppState: {
+        currentState: "active",
+        addEventListener(type, handler) {
+          expect(type).toBe("change");
+          states.add(handler);
+          return { remove: () => states.delete(handler) };
+        },
+      },
       Alert: { alert: alerts },
     },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView" },
@@ -76,14 +85,17 @@ async function screen(check) {
       inputs()[1].props.onChangeText(" NewPass2! ");
       inputs()[2].props.onChangeText(" NewPass2! ");
     });
-    const submit = () =>
+    const button = accessibilityLabel =>
       tree.root
         .findAllByType("Pressable")
-        .find(node => node.props.onPress && node.props.disabled !== undefined);
+        .find(node => node.props.accessibilityLabel === accessibilityLabel);
+    const submit = () => button("비밀번호 변경 저장");
     await check({
       root: () => tree.root,
       inputs,
       submit,
+      button,
+      states,
       pending,
       changePassword,
       alerts,
@@ -192,4 +204,48 @@ test("logout_confirmation_from_old_focus_does_not_end_the_current_session", () =
     await focus(true);
     await act(async () => confirm.onPress());
     expect(logout).not.toHaveBeenCalled();
+  }));
+
+test("each password has its own control and cancelling clears the values and subscriptions", () =>
+  screen(async ({ inputs, button, states, root, changePassword }) => {
+    const names = ["현재 비밀번호", "새 비밀번호", "새 비밀번호 확인"];
+    const masked = () => inputs().map(field => field.props.secureTextEntry);
+    expect(inputs().map(field => field.props.accessibilityLabel)).toEqual(names);
+    expect(masked()).toEqual([true, true, true]);
+    expect(states.size).toBe(0);
+    await act(async () => button("새 비밀번호 표시").props.onPress());
+    expect(masked()).toEqual([true, false, true]);
+    expect(states.size).toBe(1);
+    await act(async () => button("새 비밀번호 숨기기").props.onPress());
+    expect(masked()).toEqual([true, true, true]);
+    await act(async () => button("현재 비밀번호 표시").props.onPress());
+    await act(async () => button("새 비밀번호 확인 표시").props.onPress());
+    expect(masked()).toEqual([false, true, false]);
+    await act(async () => states.forEach(fn => fn("inactive")));
+    expect(masked()).toEqual([true, true, true]);
+    await act(async () => button("새 비밀번호 확인 표시").props.onPress());
+    await act(async () => root().findByType("Modal").props.onRequestClose());
+    expect(inputs().map(field => field.props.value)).toEqual(["", "", ""]);
+    expect(states.size).toBe(0);
+    expect(changePassword).not.toHaveBeenCalled();
+    await act(async () =>
+      button("비밀번호 변경, 현재 비밀번호 확인 후 새 비밀번호로 변경").props.onPress()
+    );
+    expect(masked()).toEqual([true, true, true]);
+  }));
+
+test("the pending request locks the controls and failure keeps only the masked draft", () =>
+  screen(async ({ inputs, button, submit, states, pending }) => {
+    await act(async () => button("현재 비밀번호 표시").props.onPress());
+    expect(states.size).toBe(1);
+    await act(async () => {
+      submit().props.onPress();
+    });
+    expect(inputs().every(field => field.props.secureTextEntry)).toBe(true);
+    expect(states.size).toBe(0);
+    expect(button("현재 비밀번호 표시").props.disabled).toBe(true);
+    await act(async () => pending.reject(new Error("offline")));
+    expect(button("현재 비밀번호 표시").props.disabled).toBe(false);
+    expect(inputs()[0].props.value).toBe(" Current1! ");
+    expect(inputs()[0].props.secureTextEntry).toBe(true);
   }));

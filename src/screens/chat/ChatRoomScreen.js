@@ -1,13 +1,17 @@
 import { useLocalSearchParams } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import ChatScreen from "./ChatScreen";
+import { readByEveryone, roomForDisplay, sameChatMessage, withReadReceipts } from "./chatDisplay";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
+import { ReadScope } from "../../hooks/useScopedRead";
 import { useCurrentUser } from "../../providers/CurrentUserProvider";
 import {
+  CHAT_HISTORY_PAGE_SIZE,
   CHAT_LOOKUP_LIMIT,
   CHAT_REFRESH_INTERVAL_MS,
   compareChatIds,
   createChatMessage,
+  fetchChatHistoryPage,
   getChatApiConfigError,
   getChatRoom,
   lookupChatMessages,
@@ -17,6 +21,7 @@ import {
 import { watchChatRooms } from "../../services/api/chat/chatRealtime";
 import { deleteChatPhoto, sendChatPhoto } from "../../services/api/chat/chatPhotoApi";
 import { getSession } from "../../services/session";
+import { photoDeleteDeadline } from "../../services/chatPhotoDeletion";
 
 export default function ChatRoomScreen() {
   const params = useLocalSearchParams();
@@ -28,12 +33,13 @@ export default function ChatRoomScreen() {
       : null;
 
   return (
-    <ChatRoom
-      key={JSON.stringify([identityRevision, userId, conversationId])}
-      identityRevision={identityRevision}
-      conversationId={conversationId}
-      userId={userId}
-    />
+    <ReadScope key={JSON.stringify([identityRevision, userId, conversationId])}>
+      <ChatRoom
+        identityRevision={identityRevision}
+        conversationId={conversationId}
+        userId={userId}
+      />
+    </ReadScope>
   );
 }
 
@@ -43,6 +49,8 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [liveError, setLiveError] = useState("");
+  const [historyStatus, setHistoryStatus] = useState(null);
+  const history = useRef(null);
   const foreground = useRef(null);
   const cursor = useRef("0");
   const readCursor = useRef("0");
@@ -51,33 +59,84 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
   const configError = getChatApiConfigError();
 
   const mergeMessages = useCallback(
-    incoming => {
+    (incoming, oldestId) => {
+      if (oldestId) {
+        for (const id of photoIds.current) {
+          if (compareChatIds(id, oldestId) < 0) photoIds.current.delete(id);
+        }
+      }
       for (const message of incoming) {
         if (message.kind === "PHOTO") photoIds.current.add(message.id);
       }
       setMessages(previous => {
-        const byId = new Map(previous.map(message => [message.id, message]));
+        // A live revision may have arrived before we knew where the recent window starts.
+        const visible = oldestId
+          ? previous.filter(message => compareChatIds(message.id, oldestId) >= 0)
+          : previous;
+        const byId = new Map(visible.map(message => [message.id, message]));
         for (const message of incoming) {
-          if ((byId.get(message.id)?.revision ?? -1) > message.revision) continue;
-          byId.set(message.id, {
+          const existing = byId.get(message.id);
+          if ((existing?.revision ?? -1) > message.revision) continue;
+          const next = {
             ...message,
+            isRead: false,
             from:
               message.senderId == null ? "unknown" : message.senderId === userId ? "user" : "other",
-          });
+          };
+          if (!sameChatMessage(existing, next)) byId.set(message.id, next);
         }
-        return [...byId.values()].sort((left, right) => compareChatIds(left.id, right.id));
+        if (byId.size === previous.length && previous.every(item => item === byId.get(item.id)))
+          return previous;
+        const next = [...byId.values()];
+        // Map은 기존 순서를 유지하므로 가장 최근의 새 메시지 한 건에는 재정렬이 필요 없다.
+        if (incoming.length === 1 && compareChatIds(incoming[0].id, previous.at(-1)?.id ?? "0") > 0)
+          return next;
+        return next.sort((left, right) => compareChatIds(left.id, right.id));
       });
     },
     [userId]
   );
 
-  const loadMessages = useCallback(
-    async function loadMessages({ showLoading = true, queue = false } = {}) {
-      const scope = foreground.current;
-      if (!scope) return;
+  const setOlderBoundary = useCallback((beforeId, firstId) => {
+    history.current = beforeId ? { beforeId, firstId } : null;
+    setHistoryStatus(beforeId ? "ready" : null);
+  }, []);
+
+  const confirmVisible = useCallback(
+    async (scope, accessToken) => {
+      scope.needsRead = false;
+      const viewed = viewedCursor.current;
+      // A live message can appear before REST has filled any gap before it.
+      if (
+        compareChatIds(viewed, readCursor.current) <= 0 ||
+        compareChatIds(viewed, cursor.current) > 0
+      )
+        return;
       const { signal } = scope.controller;
+      await markChatRead(conversationId, viewed, signal, accessToken);
+      if (!signal.aborted) readCursor.current = viewed;
+    },
+    [conversationId]
+  );
+
+  const loadMessages = useCallback(
+    async function loadMessages({
+      showLoading = true,
+      queue = false,
+      older = false,
+      readOnly = false,
+    } = {}) {
+      const scope = foreground.current;
+      if (!scope || (readOnly && !scope.permission)) return;
+      const { signal } = scope.controller;
+      if (older) {
+        if (!scope.permission || !history.current || scope.loadOlder) return;
+        scope.loadOlder = true;
+        setHistoryStatus("loading");
+      }
       if (scope.loading) {
         if (queue) scope.needsSync = true;
+        if (readOnly) scope.needsRead = true;
         return;
       }
       if (configError || !conversationId || !userId) {
@@ -88,6 +147,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
         return;
       }
       scope.loading = true;
+      const loadingOlder = scope.loadOlder;
       if (showLoading) setIsLoading(true);
       let roomVerified = false;
       try {
@@ -98,14 +158,45 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
             code: "SESSION_CHANGED",
           });
         const { accessToken } = session;
+        if (readOnly) {
+          // Visibility alone does not invalidate room details or the message history.
+          await confirmVisible(scope, accessToken);
+          return;
+        }
+        if (loadingOlder) {
+          // Serialize with room checks and /sync. Older rows never advance either read cursor.
+          const updates = new Map();
+          scope.historyUpdates = updates;
+          const { beforeId, firstId } = history.current;
+          const previous = await fetchChatHistoryPage({
+            conversationId,
+            beforeId,
+            accessToken,
+            signal,
+          });
+          if (signal.aborted) return;
+          if (previous.length) {
+            mergeMessages(
+              previous.map(message => {
+                const live = updates.get(message.id);
+                return live && live.revision > message.revision ? live : message;
+              })
+            );
+          }
+          const hasEarlier =
+            previous.length === CHAT_HISTORY_PAGE_SIZE && previous[0].id !== firstId;
+          setOlderBoundary(hasEarlier ? previous[0].id : null, firstId);
+          return;
+        }
         const currentRoom = await getChatRoom(conversationId, accessToken, signal);
         if (signal.aborted) return;
         roomVerified = true;
         scope.permission ??= { accessToken };
-        setRoom(currentRoom);
+        setRoom(previous => roomForDisplay(previous, currentRoom));
         if (!scope.socket) {
           scope.socket = watchChatRooms({
             accessToken,
+            batchReadReceipts: true,
             onReady() {
               if (signal.aborted) return;
               scope.socketReady = true;
@@ -115,7 +206,16 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
             },
             onUpdate(id, message) {
               if (signal.aborted || !scope.permission || id !== conversationId) return;
-              if (message) mergeMessages([message]);
+              if (message) {
+                if (!history.current || compareChatIds(message.id, history.current.beforeId) >= 0) {
+                  mergeMessages([message]);
+                } else {
+                  // Keep concurrent deletions only for the duration of this history request.
+                  const updates = scope.historyUpdates;
+                  if (updates && (updates.get(message.id)?.revision ?? -1) < message.revision)
+                    updates.set(message.id, message);
+                }
+              }
               return loadMessages({ showLoading: false, queue: true });
             },
             onUnavailable() {
@@ -138,20 +238,35 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
             signal,
           });
           if (signal.aborted) return;
+          if (
+            cursor.current === "0" &&
+            page.hasMore &&
+            page.messages.length === CHAT_HISTORY_PAGE_SIZE
+          ) {
+            // Only long rooms need a tail snapshot. /sync resumes from its last confirmed ID.
+            roomVerified = false;
+            const recent = await fetchChatHistoryPage({ conversationId, accessToken, signal });
+            if (signal.aborted) return;
+            roomVerified = true;
+            const last = recent.at(-1)?.id;
+            if (
+              recent.length !== CHAT_HISTORY_PAGE_SIZE ||
+              compareChatIds(last, page.nextCursor) <= 0
+            )
+              throw new Error("최근 메시지의 범위를 확인하지 못했습니다.");
+            const overlap = recent.some(message => message.id === page.nextCursor);
+            const before = overlap ? null : recent[0].id;
+            mergeMessages(overlap ? [...page.messages, ...recent] : recent, before);
+            setOlderBoundary(before, page.messages[0].id);
+            cursor.current = last;
+            break;
+          }
           if (page.messages.length) mergeMessages(page.messages);
           cursor.current = page.nextCursor;
         } while (page.hasMore);
 
-        const viewed = viewedCursor.current;
-        // A live message can appear before REST has filled any gap before it.
-        if (
-          compareChatIds(viewed, readCursor.current) > 0 &&
-          compareChatIds(viewed, cursor.current) <= 0
-        ) {
-          await markChatRead(conversationId, viewed, signal, accessToken);
-          if (signal.aborted) return;
-          readCursor.current = viewed;
-        }
+        await confirmVisible(scope, accessToken);
+        if (signal.aborted) return;
         if (scope.refreshPhotos) {
           scope.refreshPhotos = false;
           const ids = [...photoIds.current];
@@ -182,6 +297,10 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
           scope.socket?.close();
           scope.socket = null;
           scope.socketReady = false;
+          scope.needsSync = false;
+          scope.needsRead = false;
+          scope.loadOlder = false;
+          setOlderBoundary(null);
           cursor.current = "0";
           readCursor.current = "0";
           viewedCursor.current = "0";
@@ -189,20 +308,40 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
           setRoom(null);
           setMessages([]);
           setLiveError("");
+        } else if (loadingOlder) {
+          setHistoryStatus("error");
+          return;
         }
         setErrorMessage(error.message || "대화를 동기화하지 못했습니다.");
       } finally {
         if (!signal.aborted) {
           scope.loading = false;
           setIsLoading(false);
-          if (scope.needsSync) {
+          if (loadingOlder) {
+            scope.loadOlder = false;
+            scope.historyUpdates = null;
+          }
+          if (scope.loadOlder) {
+            void loadMessages({ showLoading: false });
+          } else if (scope.needsSync) {
             scope.needsSync = false;
             void loadMessages({ showLoading: false });
+          } else if (scope.needsRead) {
+            scope.needsRead = false;
+            void loadMessages({ showLoading: false, readOnly: true });
           }
         }
       }
     },
-    [conversationId, configError, identityRevision, mergeMessages, userId]
+    [
+      conversationId,
+      configError,
+      identityRevision,
+      mergeMessages,
+      setOlderBoundary,
+      userId,
+      confirmVisible,
+    ]
   );
 
   const onViewableItemsChanged = useCallback(
@@ -219,7 +358,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
         compareChatIds(nextViewed, readCursor.current) > 0 &&
         compareChatIds(nextViewed, cursor.current) <= 0
       ) {
-        void loadMessages({ showLoading: false, queue: true });
+        void loadMessages({ showLoading: false, readOnly: true });
       }
     },
     [loadMessages]
@@ -232,13 +371,17 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
         controller,
         socket: null,
         socketReady: false,
+        needsRead: false,
+        loadOlder: false,
         loading: false,
         needsSync: false,
         refreshPhotos: photoIds.current.size > 0,
+        deleting: new Set(),
         permission: null,
       };
       foreground.current = scope;
       setLiveError("");
+      setHistoryStatus(history.current ? "ready" : null);
       loadMessages();
       const interval =
         conversationId && userId && !configError
@@ -285,36 +428,40 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
   async function removePhoto(messageId) {
     const scope = foreground.current,
       permission = scope?.permission;
-    if (!permission) return false;
+    if (!permission || scope.deleting.has(messageId)) return false;
+    const photo = messages.find(item => item.id === messageId);
+    if (!photoDeleteDeadline(photo, userId, conversationId)) return false;
     const { signal } = scope.controller;
-    const message = await deleteChatPhoto(
-      conversationId,
-      messageId,
-      signal,
-      permission.accessToken
-    );
-    if (signal.aborted || scope.permission !== permission) return false;
-    mergeMessages([message]);
-    return true;
+    scope.deleting.add(messageId);
+    try {
+      const message = await deleteChatPhoto(
+        conversationId,
+        messageId,
+        signal,
+        permission.accessToken
+      );
+      if (signal.aborted || scope.permission !== permission) return false;
+      mergeMessages([message]);
+      return true;
+    } finally {
+      scope.deleting.delete(messageId);
+    }
   }
 
   const otherMembers =
     room?.members.filter(member => String(member.id) !== userId && member.available !== false) ||
     [];
-  const displayedMessages = messages.map(message => ({
-    ...message,
-    isRead:
-      message.from === "user" &&
-      otherMembers.length > 0 &&
-      otherMembers.every(
-        member => compareChatIds(String(member.lastReadMessageId ?? 0), message.id) >= 0
-      ),
-  }));
+  const readThrough = readByEveryone(otherMembers);
+  const displayedMessages = useMemo(
+    () => withReadReceipts(messages, readThrough),
+    [messages, readThrough]
+  );
 
   return (
     <ChatScreen
       conversationId={conversationId}
       conversationName={room?.name || "채팅방"}
+      members={room?.members}
       partnerId={
         room?.kind !== "GROUP" && otherMembers.length === 1 && otherMembers[0].available === true
           ? otherMembers[0].id
@@ -323,6 +470,8 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
       initialMessages={displayedMessages}
       onViewableItemsChanged={onViewableItemsChanged}
       isLoading={isLoading}
+      historyStatus={historyStatus}
+      onLoadOlder={() => loadMessages({ showLoading: false, older: true })}
       errorMessage={errorMessage || liveError}
       onRetry={errorMessage ? () => loadMessages() : undefined}
       onSendMessage={room ? sendMessage : undefined}

@@ -6,6 +6,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 test("click advances posters and HYPE selects the visible poster without submitting a vote", async () => {
   const load = createLoader({
+    "expo-image": { Image: "PosterImage" },
     "react-native": {
       View: "View",
       Text: "Text",
@@ -33,13 +34,23 @@ test("click advances posters and HYPE selects the visible poster without submitt
     await act(async () => next.props.onPress());
     expect(hype().props.accessibilityState.selected).toBe(false);
     expect(root.findByProps({ accessibilityLabel: "홍보 포스터 4" }).props.source).toContain(
-      "4.png"
+      "4.webp"
     );
     await act(async () => hype().props.onPress());
     expect(hype().props.accessibilityState.selected).toBe(true);
     for (let i = 0; i < 9; i++) {
       await act(async () => next.props.onPress());
       expect(activeDot()).toBe((4 + i) % 9);
+      const index = activeDot();
+      const images = root.findAllByType("PosterImage");
+      expect(images.map(image => image.props.contentFit)).toEqual([
+        "contain",
+        "contain",
+        "contain",
+      ]);
+      expect(images.map(image => image.props.source.split("/").pop())).toEqual(
+        [(index + 1) % 9, (index + 8) % 9, index].map(n => n + 1 + ".webp")
+      );
     }
     expect(hype().props.accessibilityState.selected).toBe(true);
     expect(next.props.accessibilityHint).toBe("현재 4번 포스터, 총 9장");
@@ -51,6 +62,7 @@ test("click advances posters and HYPE selects the visible poster without submitt
 test("home notice card opens the existing notice board", async () => {
   const push = jest.fn();
   const load = createLoader({
+    "expo-image": { Image: "PosterImage" },
     "react-native": {
       View: "View",
       Text: "Text",

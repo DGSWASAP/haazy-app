@@ -1,14 +1,17 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
 import { getErrandStatusLabel } from "../../constants/errands";
 import { getLostStatusLabel } from "../../constants/lostFound";
 import { SEMANTIC } from "../../constants/theme/color";
 import useHomePreviews from "../../hooks/useHomePreviews";
+import { POST_VISIBILITY, usePostWindow } from "../../hooks/usePostWindow";
 import { ROUTES } from "../../routes/routes";
 import { IMAGES } from "../../constants/images";
+import { useIdentityRevision } from "../../providers/CurrentUserProvider";
 import { getErrandPhotos } from "../../services/api/errand/errandApi";
+import { openBoardDetail } from "../../services/boardNavigation";
 import { ErrandPhoto } from "../errand/ErrandPhoto";
 import LostPhoto from "../lostFound/LostPhoto";
 import PostCard from "../community/PostCard";
@@ -22,6 +25,7 @@ const COMMUNITY_MODES = [
   { value: "highlights", label: "공지·홍보 포스터", icon: "globe-outline" },
   { value: "feed", label: "커뮤니티 피드", icon: "location-outline" },
 ];
+const COMMUNITY_LEAD = 240;
 
 export default function HomeFeed({
   posts,
@@ -31,6 +35,7 @@ export default function HomeFeed({
   onCountsChange,
   community,
   onCommunityChange,
+  onCommunityApproach,
   searchQuery,
   onSearchQueryChange,
   loading,
@@ -48,13 +53,24 @@ export default function HomeFeed({
   onLogin,
 }) {
   const router = useRouter();
+  const openingMatching = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      openingMatching.current = false;
+    }, [])
+  );
+  const identityRevision = useIdentityRevision();
   const list = useRef(null);
-  const previews = useHomePreviews();
+  const communityTop = useRef(null);
+  const viewportHeight = useRef(0);
   const [headerHeight, setHeaderHeight] = useState(HOME_HEADER_HEIGHT);
   const searching = searchQuery !== null;
   const keyword = searchQuery?.trim().toLowerCase() ?? "";
+  // 검색창만 열었을 때는 미리보기를 다시 로드해 목록 높이를 바꾸지 않는다.
+  const previews = useHomePreviews(Boolean(keyword));
   const matches = (...values) => values.join(" ").toLowerCase().includes(keyword);
   const canLoadMore = community === "feed" && hasMore && !loading && !loadingMore && !error;
+  const { onViewableItemsChanged, isNear } = usePostWindow();
   const activeErrands = previews.errands.items.filter(
     item =>
       [
@@ -77,8 +93,21 @@ export default function HomeFeed({
   const filteredPosts = keyword
     ? posts.filter(post => matches(post.title, post.body, post.name))
     : posts;
-  const openErrand = id => router.push({ pathname: ROUTES.ERRAND_DETAIL, params: { id } });
+  const openErrand = id => openBoardDetail(router, "errand", id, identityRevision);
   const refresh = () => Promise.all([onRefresh(), previews.refresh()]);
+
+  function approachCommunity(offset) {
+    if (
+      !onCommunityApproach ||
+      communityTop.current === null ||
+      previews.errands.loading ||
+      previews.lost.loading
+    )
+      return;
+    const bottom = offset + viewportHeight.current;
+    const lead = offset > 0 ? COMMUNITY_LEAD : 0;
+    if (bottom + lead >= headerHeight + communityTop.current) onCommunityApproach();
+  }
 
   const header = (
     <>
@@ -159,13 +188,21 @@ export default function HomeFeed({
                   />
                 )
               }
-              onPress={() =>
-                router.push({ pathname: ROUTES.LOST_FOUND_DETAIL, params: { id: item.id } })
-              }
+              onPress={() => openBoardDetail(router, "lost", item.id, identityRevision)}
             />
           );
         })}
       </View>
+      {/* Mount the measurement point after the preview placeholders have settled. */}
+      {!previews.errands.loading && !previews.lost.loading && (
+        <View
+          collapsable={false}
+          onLayout={({ nativeEvent }) => {
+            communityTop.current = nativeEvent.layout.y;
+            approachCommunity(0);
+          }}
+        />
+      )}
       <View style={styles.community}>
         <View style={styles.communityHeading}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>
@@ -212,10 +249,28 @@ export default function HomeFeed({
             options={HOME_VIEW_OPTIONS}
             value="home"
             onChange={next => {
-              onSearchQueryChange(null);
-              if (next === "matching") router.push(ROUTES.RANDOM_MATCHING);
+              if (next === "home") return onSearchQueryChange(null);
+              if (openingMatching.current) return;
+              openingMatching.current = true;
+              router.push(ROUTES.RANDOM_MATCHING);
             }}
           />
+          {searching && (
+            <TextInput
+              accessibilityLabel="홈 검색어"
+              placeholder="글 검색"
+              placeholderTextColor={SEMANTIC.textSecondary}
+              autoFocus={searchQuery === ""}
+              value={searchQuery}
+              onChangeText={value => {
+                onSearchQueryChange(value);
+                onCommunityChange("feed");
+                list.current?.scrollToOffset({ offset: 0, animated: false });
+              }}
+              style={styles.searchInput}
+              returnKeyType="search"
+            />
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={searching ? "홈 검색 닫기" : "홈 검색"}
@@ -223,7 +278,7 @@ export default function HomeFeed({
             onPress={() => {
               onSearchQueryChange(searching ? null : "");
             }}
-            style={styles.searchButton}
+            style={[styles.headerButton, styles.searchButton]}
           >
             <Ionicons
               name={searching ? "close-outline" : "search-outline"}
@@ -242,33 +297,17 @@ export default function HomeFeed({
             <Text style={styles.body}>로그인하고 친구들의 이야기를 만나보세요</Text>
           </Pressable>
         )}
-        {searching && (
-          <View style={styles.search}>
-            <Ionicons name="search-outline" size={18} color={SEMANTIC.textSecondary} />
-            <TextInput
-              accessibilityLabel="홈 검색어"
-              placeholder="홈에 불러온 글 검색"
-              placeholderTextColor={SEMANTIC.textSecondary}
-              autoFocus={searchQuery === ""}
-              value={searchQuery}
-              onChangeText={value => {
-                onSearchQueryChange(value);
-                onCommunityChange("feed");
-                list.current?.scrollToOffset({ offset: 0, animated: false });
-              }}
-              style={styles.searchInput}
-              returnKeyType="search"
-            />
-          </View>
-        )}
       </View>
       <FlatList
         ref={list}
         data={community === "feed" ? filteredPosts : []}
+        viewabilityConfig={POST_VISIBILITY}
+        onViewableItemsChanged={onViewableItemsChanged}
         keyExtractor={item => item.id}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <PostCard
             post={item}
+            near={isNear(index)}
             token={token}
             liked={likedPosts?.get(item.id)}
             onOpen={onOpen}
@@ -309,7 +348,15 @@ export default function HomeFeed({
         refreshing={Boolean(loading || previews.errands.loading || previews.lost.loading)}
         progressViewOffset={headerHeight}
         onRefresh={refresh}
-        onScroll={statusHint.reset}
+        onLayout={({ nativeEvent }) => {
+          viewportHeight.current = nativeEvent.layout.height;
+          approachCommunity(0);
+        }}
+        onScroll={({ nativeEvent }) => {
+          statusHint.reset();
+          viewportHeight.current = nativeEvent.layoutMeasurement.height;
+          approachCommunity(nativeEvent.contentOffset.y);
+        }}
         scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}

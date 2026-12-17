@@ -1,5 +1,5 @@
 import { SEMANTIC } from "../../constants/theme/color";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export const BLUE = "#608EFF";
@@ -80,18 +80,6 @@ export const styles = StyleSheet.create({
     right: 0,
     transform: [{ rotate: "12deg" }],
   },
-  filters: { flexDirection: "row", gap: 8, paddingVertical: 22 },
-  chip: {
-    paddingHorizontal: 17,
-    paddingVertical: 10,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: "#E9ECF1",
-  },
-  chipActive: { backgroundColor: "#282B33", borderColor: "#282B33" },
-  chipText: { color: "#7C8392", fontSize: 13, fontWeight: "600" },
-  chipTextActive: { color: "white" },
   sectionTitle: { fontSize: 15, fontWeight: "700", color: "#292E39" },
   sort: { flexDirection: "row", gap: 5 },
   card: {

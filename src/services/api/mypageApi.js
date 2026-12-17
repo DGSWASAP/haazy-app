@@ -1,11 +1,12 @@
 import { getValidAccessToken, request } from "./api";
 import { listPosts } from "./community/communityApi";
 import { getErrandRole, normalizeErrand } from "./errand/errandApi";
-import { REGEX } from "../../constants/regex";
+import { newPasswordError } from "../../constants/password";
 import { AVATAR_PRESETS } from "../../constants/profile";
 import { isPageRequest, matchesPage } from "./pagination";
 import { positiveId } from "./id";
 import { integerJson } from "./integerJson";
+import { confirmPatch } from "./patchResult";
 
 /**
  * 1. 마이페이지 내 정보 조회 (GET /api/users/me)
@@ -77,7 +78,8 @@ export async function updateProfile({ name, nickname, avatarId, introduction } =
     body.avatarId = avatarId;
   }
   if (!Object.keys(body).length) throw new Error("수정할 값을 입력해주세요.");
-  return normalizeProfile(await request("/api/users/me", token, { method: "PATCH", body }));
+  const saved = await request("/api/users/me", token, { method: "PATCH", body });
+  return normalizeProfile(confirmPatch(body, saved));
 }
 
 export async function getPublicProfile(userId, { page = 0, size = 20 } = {}, token, signal) {
@@ -106,24 +108,8 @@ export async function getPublicProfile(userId, { page = 0, size = 20 } = {}, tok
 export async function changePassword({ currentPassword, newPassword }, token) {
   if (typeof currentPassword !== "string" || !currentPassword || currentPassword.length > 72)
     throw new Error("현재 비밀번호를 1~72자로 입력해주세요.");
-  let bytes = Infinity;
-  if (typeof newPassword === "string") {
-    try {
-      bytes = encodeURIComponent(newPassword).replace(/%[0-9A-F]{2}/g, "x").length;
-    } catch {
-      // 잘못된 서로게이트 문자는 UTF-8 비밀번호로 전송하지 않는다.
-    }
-  }
-  if (
-    typeof newPassword !== "string" ||
-    newPassword.length < 8 ||
-    newPassword.length > 72 ||
-    !REGEX.PASSWORD.test(newPassword) ||
-    bytes > 72
-  )
-    throw new Error(
-      "새 비밀번호는 영문·숫자·특수문자를 포함한 8~72자이며 UTF-8 72바이트 이하여야 합니다."
-    );
+  const error = newPasswordError(newPassword);
+  if (error) throw new Error(error);
   return request("/api/users/me/password", token, {
     method: "PATCH",
     body: { currentPassword, newPassword },
@@ -234,9 +220,11 @@ async function myErrandItems(path, requestedOnly, { page = 0, size = 20 }, token
 export async function getMyPosts(token, signal) {
   const accessToken = token ?? (await getValidAccessToken());
   const profile = await getMyProfile(accessToken, signal);
+  // Both endpoints exclude hidden posts. Only use the count from this request.
+  let expected = profile.communityPostCount;
+  if (expected === 0) return [];
   const mine = new Map();
   const seen = new Set();
-  // shortcut: 작성자 필터 API가 없어 전체 페이지를 조회한다, 게시글 증가 시 서버의 본인 글 조회로 전환한다.
   for (let page = 0; ; page += 1) {
     const posts = await listPosts(accessToken, signal, { page, size: 100 });
     let added = 0;
@@ -247,6 +235,13 @@ export async function getMyPosts(token, signal) {
     }
     if (posts.length < 100) break;
     if (!added) throw new Error("게시글 페이지가 진행되지 않습니다. 다시 조회해주세요.");
+    if (mine.size === expected) {
+      const current = await getMyProfile(accessToken, signal);
+      if (current.id !== profile.id) throw new Error("로그인 정보를 다시 확인해주세요.");
+      if (current.communityPostCount === expected) break;
+      // The list changed during pagination. Finish the scan without another shortcut.
+      expected = null;
+    }
   }
   return [...mine.values()];
 }

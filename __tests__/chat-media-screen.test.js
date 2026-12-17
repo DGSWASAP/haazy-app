@@ -3,7 +3,7 @@ const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-async function mount(props = {}, platform = "web", metrics) {
+async function mount(props = {}, platform = "web", metrics, globals = {}) {
   let photo = null,
     sequence = 0,
     messages = props.initialMessages || [];
@@ -16,9 +16,11 @@ async function mount(props = {}, platform = "web", metrics) {
     photo = null;
   });
   const timing = jest.fn(() => ({ start: jest.fn() }));
+  const appState = { addEventListener: jest.fn(() => ({ remove: jest.fn() })) };
   const load = createLoader(
     {
       "react-native": {
+        AppState: appState,
         AccessibilityInfo: {
           isReduceMotionEnabled: async () => false,
           addEventListener: () => ({ remove() {} }),
@@ -112,7 +114,7 @@ async function mount(props = {}, platform = "web", metrics) {
         }),
       },
     },
-    { navigator: { clipboard: { writeText } } }
+    { navigator: { clipboard: { writeText } }, ...globals }
   );
   const Component = load("src/screens/chat/ChatScreen.js").default;
   let tree;
@@ -135,6 +137,7 @@ async function mount(props = {}, platform = "web", metrics) {
   });
   return {
     tree,
+    appState,
     router,
     saveChatPhoto,
     timing,
@@ -155,6 +158,49 @@ async function mount(props = {}, platform = "web", metrics) {
     },
   };
 }
+
+test.each(["web", "android"])(
+  "검색 중 대화와 입력 글이 겹치지 않고 초안을 유지한다 (%s)",
+  async platform => {
+    const h = await mount(
+      {
+        initialMessages: [{ id: "41", from: "other", text: "이전 메시지", kind: "TEXT" }],
+        onSendMessage: jest.fn(),
+      },
+      platform
+    );
+    try {
+      const composer = () => h.tree.root.findByProps({ accessibilityLabel: "메시지 입력" });
+      const button = accessibilityLabel => h.tree.root.findByProps({ accessibilityLabel }).props;
+      const scroll = y =>
+        act(async () =>
+          h.tree.root.findByType("FlatList").props.onScroll({
+            nativeEvent: { contentOffset: { y } },
+          })
+        );
+      const backdrop = () =>
+        Object.assign({}, ...composer().parent.parent.props.style).backgroundColor;
+      await act(async () => composer().props.onChangeText("초안"));
+      await act(async () => button("대화 내용 검색 열기").onPress());
+      await act(async () => button("대화 내용 검색").onChangeText("이전"));
+      await scroll(320);
+      expect(backdrop()).toBeTruthy();
+      expect(composer().props.value).toBe("초안");
+      await h.messages([
+        { id: "41", from: "other", text: "이전 메시지", kind: "TEXT" },
+        { id: "42", from: "other", text: "새 메시지", kind: "TEXT" },
+      ]);
+      await act(async () => button("대화 검색 닫기").onPress());
+      expect(button("새 메시지 보기")).toBeTruthy();
+      await scroll(0);
+      expect(backdrop()).toBeUndefined();
+      expect(composer().props.value).toBe("초안");
+      expect(h.tree.root.findAllByProps({ accessibilityLabel: "대화 내용 검색" })).toHaveLength(0);
+    } finally {
+      await h.close();
+    }
+  }
+);
 
 test("photos send alone, failed sends keep the asset and UUID, and the text stays for a separate send", async () => {
   const send = jest.fn().mockRejectedValueOnce(new Error("전송 실패")).mockResolvedValue(true);
@@ -335,12 +381,103 @@ test.each(["android", "ios"])(
   }
 );
 
+const ownPhoto = {
+  id: "42",
+  chatRoomId: "15",
+  senderId: "8",
+  from: "user",
+  kind: "PHOTO",
+  photo: { deletedAt: null },
+};
+
+test("only current, confirmed own photos in this room can show delete", async () => {
+  const createdAt = new Date().toISOString();
+  const messages = [
+    { ...ownPhoto, createdAt, senderId: "9" },
+    { ...ownPhoto, createdAt, chatRoomId: "16" },
+    { ...ownPhoto, createdAt, senderId: null },
+    { ...ownPhoto, createdAt: new Date(Date.now() - 300000).toISOString() },
+    { ...ownPhoto, createdAt: new Date(Date.now() + 60000).toISOString() },
+    { ...ownPhoto, createdAt: "2026-02-30T00:00" },
+    { ...ownPhoto },
+    { ...ownPhoto, createdAt, senderId: "9", from: "other" },
+    { ...ownPhoto, createdAt, kind: "TEXT", text: "내 글" },
+  ].map((message, index) => ({ ...message, id: String(index + 1) }));
+  const remove = jest.fn();
+  const h = await mount({ initialMessages: messages, onDeletePhoto: remove });
+  try {
+    const action = label =>
+      h.tree.root.findAllByType("Pressable").find(node => node.props.accessibilityLabel === label);
+    for (const message of messages) {
+      await act(async () =>
+        h.tree.root.findByProps({ testID: "message-" + message.id }).props.onLongPress()
+      );
+      expect(action("사진 삭제")).toBeUndefined();
+      expect(action(message.kind === "PHOTO" ? "사진 저장하기" : "복사")).toBeDefined();
+      if (message.from === "other") expect(action("메시지 신고")).toBeDefined();
+      await act(async () => action("메시지 메뉴 닫기").props.onPress());
+    }
+    expect(remove).not.toHaveBeenCalled();
+  } finally {
+    await h.close();
+  }
+});
+
+test.each(["timer", "resume", "confirm"])(
+  "a photo confirmation expires at five minutes on %s",
+  async trigger => {
+    let now = Date.parse("2026-12-16T15:04:59.999Z");
+    const clock = {
+      Date: class extends Date {
+        static now() {
+          return now;
+        }
+      },
+      setTimeout: jest.fn(),
+      clearTimeout: jest.fn(),
+    };
+    const remove = jest.fn();
+    const h = await mount(
+      {
+        initialMessages: [{ ...ownPhoto, createdAt: "2026-12-17T00:00:00.000000" }],
+        onDeletePhoto: remove,
+      },
+      "android",
+      null,
+      clock
+    );
+    try {
+      const action = label =>
+        h.tree.root
+          .findAllByType("Pressable")
+          .find(node => node.props.accessibilityLabel === label);
+      await act(async () => h.tree.root.findByProps({ testID: "message-42" }).props.onLongPress());
+      await act(async () => action("사진 삭제").props.onPress());
+      const confirm = action("사진 삭제 확인").props.onPress;
+      expect(clock.setTimeout).toHaveBeenCalledWith(expect.any(Function), 1);
+      now += 1;
+      await act(async () => {
+        if (trigger === "timer") clock.setTimeout.mock.calls.at(-1)[0]();
+        if (trigger === "resume") h.appState.addEventListener.mock.calls.at(-1)[1]("active");
+        if (trigger === "confirm") await confirm();
+      });
+      expect(action("사진 삭제 확인")).toBeUndefined();
+      expect(action("사진 삭제")).toBeUndefined();
+      expect(action("사진 저장하기")).toBeDefined();
+      await act(async () => confirm());
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  }
+);
+
 test("the photo dropdown requires confirmation and server success to delete a live photo", async () => {
   const remove = jest.fn().mockRejectedValueOnce(new Error("삭제 실패")).mockResolvedValue(true);
   const h = await mount({
     onDeletePhoto: remove,
     initialMessages: [
-      { id: "42", from: "user", kind: "PHOTO", photo: { deletedAt: null } },
+      { ...ownPhoto, createdAt: new Date().toISOString() },
       { id: "43", from: "user", kind: "PHOTO", photo: { deletedAt: "2026-12-03" } },
     ],
   });
@@ -386,6 +523,21 @@ test("holding a message keeps its smaller scale until release and a photo tap op
     expect(photo.props.preview).toBe(true);
     await act(async () => photo.props.onClose());
     expect(h.tree.root.findByType("ChatPhoto").props.preview).toBe(false);
+  } finally {
+    await h.close();
+  }
+});
+
+test("the smaller text window returns to the default once a photo can be scrolled back to", async () => {
+  const first = { id: "1", from: "user", text: "안녕" };
+  const h = await mount({ initialMessages: [first] });
+  const windowSize = () => h.tree.root.findByType("FlatList").props.windowSize;
+  try {
+    expect(windowSize()).toBe(7);
+    await h.messages([first, { id: "2", from: "other", kind: "PHOTO", photo: {} }]);
+    expect(windowSize()).toBeUndefined();
+    await h.messages([first, { id: "3", from: "user", attachment: { uri: "file:///photo.jpg" } }]);
+    expect(windowSize()).toBeUndefined();
   } finally {
     await h.close();
   }

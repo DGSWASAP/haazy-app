@@ -1,3 +1,4 @@
+/* global test, expect, jest, afterEach */
 const React = require("react");
 const { create, act } = require("react-test-renderer");
 const createLoader = require("../tests/helpers/load-module.cjs");
@@ -33,8 +34,12 @@ function screenLoader(apiMocks, { token = "token-a", platform = "ios", confirm }
           React.createElement(
             "FlatList",
             props,
-            props.data.map(item =>
-              React.createElement(React.Fragment, { key: item.id }, props.renderItem({ item }))
+            props.data.map((item, index) =>
+              React.createElement(
+                React.Fragment,
+                { key: item.id },
+                props.renderItem({ item, index })
+              )
             )
           ),
         StyleSheet: { create: styles => styles },
@@ -155,6 +160,23 @@ test("profile_rejection_preserves_draft_without_success_or_navigation", async ()
   expect(router.navigate).not.toHaveBeenCalled();
   expect(alerts.mock.calls.some(([title]) => title === "저장 완료")).toBe(false);
 });
+
+test.each([{ code: "UNCONFIRMED_PATCH" }, { status: 200 }])(
+  "an unconfirmed profile save retains the draft for another try (%p)",
+  async failure => {
+    const update = jest.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce({});
+    const { renderer, alerts, router } = await mountProfileEditor(update);
+    await editNickname(renderer);
+    await act(async () => saveButton(renderer).props.onPress());
+    expect(alerts).toHaveBeenCalledWith("저장 확인", expect.stringContaining("저장 결과"));
+    expect(renderer.root.findByProps({ placeholder: "닉네임 입력" }).props.value).toBe("새별명");
+    expect(router.back).not.toHaveBeenCalled();
+    expect(saveButton(renderer).props.disabled).toBe(false);
+    await act(async () => saveButton(renderer).props.onPress());
+    expect(update).toHaveBeenLastCalledWith({ nickname: "새별명" }, "token-a");
+    expect(alerts.mock.calls.at(-1)[0]).toBe("저장 완료");
+  }
+);
 
 test("profile_pending_then_network_failure_restores_save_button", async () => {
   let rejectSave;
@@ -324,6 +346,26 @@ async function mountMyPosts(deletePost, options) {
 }
 
 const postIds = renderer => renderer.root.findByType("FlatList").props.data.map(post => post.id);
+
+test("personal posts start reactions near the viewport and keep them active while mounted", async () => {
+  const { renderer, load } = await mountMyPosts(jest.fn(), {
+    select: false,
+    getPosts: async () =>
+      Array.from({ length: 8 }, (_, i) => ({ id: String(i + 1), title: "글", body: "내용" })),
+  });
+  const Reactions = load("src/components/community/PostReactions.js").default;
+  const activeIds = () =>
+    renderer.root
+      .findAllByType(Reactions)
+      .filter(node => node.props.token)
+      .map(node => node.props.post.id);
+  expect(activeIds()).toEqual(["1", "2"]);
+  const visible = renderer.root.findByType("FlatList").props.onViewableItemsChanged;
+  await act(async () => visible({ viewableItems: [{ index: 5 }] }));
+  expect(activeIds()).toEqual(["1", "2", "5", "6", "7"]);
+  await act(async () => visible({ viewableItems: [] }));
+  expect(activeIds()).toEqual(["1", "2", "5", "6", "7"]);
+});
 const deleteButton = renderer =>
   renderer.root.findAllByProps({ accessibilityLabel: "게시글 삭제" })[0];
 const confirmDeletion = alerts =>
