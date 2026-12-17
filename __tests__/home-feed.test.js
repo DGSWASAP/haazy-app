@@ -283,11 +283,14 @@ test("home switches community modes, searches, and opens existing detail routes"
       root.findByProps({ accessibilityLabel: "새 게시글 쓰기" }).props.onPress()
     );
     expect(onCompose).toHaveBeenCalledTimes(1);
+    const list = root.findByType("FlatList");
+    const beforeSearch = list.props.contentContainerStyle;
     await act(async () => root.findByProps({ accessibilityLabel: "홈 검색" }).props.onPress());
-    await act(async () => header.props.onLayout({ nativeEvent: { layout: { height: 140 } } }));
-    expect(root.findByType("FlatList").props.contentContainerStyle).toContainEqual({
-      paddingTop: 140,
-    });
+    const search = root.findByProps({ accessibilityLabel: "홈 검색어" });
+    expect(search.parent).toBe(root.findByProps({ accessibilityLabel: "홈 검색 닫기" }).parent);
+    expect(search.props.style.height).toBeLessThanOrEqual(search.parent.props.style.minHeight);
+    expect(list.props.contentContainerStyle).toEqual(beforeSearch);
+    expect(search.props.autoFocus).toBe(true);
     await act(async () =>
       root.findByProps({ accessibilityLabel: "홈 검색어" }).props.onChangeText("진행중인")
     );
@@ -302,6 +305,9 @@ test("home switches community modes, searches, and opens existing detail routes"
       root.findByProps({ accessibilityLabel: "이전 게시글 더 불러오기" }).props.onPress()
     );
     expect(onLoadMore).toHaveBeenCalledTimes(2);
+    await act(async () => root.findByProps({ accessibilityLabel: "홈 검색 닫기" }).props.onPress());
+    expect(root.findAllByProps({ accessibilityLabel: "홈 검색어" })).toHaveLength(0);
+    expect(list.props.contentContainerStyle).toEqual(beforeSearch);
   } finally {
     if (tree) await act(async () => tree.unmount());
     jest.useRealTimers();

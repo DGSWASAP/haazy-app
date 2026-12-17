@@ -59,8 +59,9 @@ export default function HomeFeed({
   const viewportHeight = useRef(0);
   const [headerHeight, setHeaderHeight] = useState(HOME_HEADER_HEIGHT);
   const searching = searchQuery !== null;
-  const previews = useHomePreviews(searching);
   const keyword = searchQuery?.trim().toLowerCase() ?? "";
+  // 검색창만 열었을 때는 미리보기를 다시 로드해 목록 높이를 바꾸지 않는다.
+  const previews = useHomePreviews(Boolean(keyword));
   const matches = (...values) => values.join(" ").toLowerCase().includes(keyword);
   const canLoadMore = community === "feed" && hasMore && !loading && !loadingMore && !error;
   const { onViewableItemsChanged, isNear } = usePostWindow();
@@ -246,6 +247,22 @@ export default function HomeFeed({
               if (next === "matching") router.push(ROUTES.RANDOM_MATCHING);
             }}
           />
+          {searching && (
+            <TextInput
+              accessibilityLabel="홈 검색어"
+              placeholder="글 검색"
+              placeholderTextColor={SEMANTIC.textSecondary}
+              autoFocus={searchQuery === ""}
+              value={searchQuery}
+              onChangeText={value => {
+                onSearchQueryChange(value);
+                onCommunityChange("feed");
+                list.current?.scrollToOffset({ offset: 0, animated: false });
+              }}
+              style={styles.searchInput}
+              returnKeyType="search"
+            />
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={searching ? "홈 검색 닫기" : "홈 검색"}
@@ -271,25 +288,6 @@ export default function HomeFeed({
           >
             <Text style={styles.body}>로그인하고 친구들의 이야기를 만나보세요</Text>
           </Pressable>
-        )}
-        {searching && (
-          <View style={styles.search}>
-            <Ionicons name="search-outline" size={18} color={SEMANTIC.textSecondary} />
-            <TextInput
-              accessibilityLabel="홈 검색어"
-              placeholder="홈에 불러온 글 검색"
-              placeholderTextColor={SEMANTIC.textSecondary}
-              autoFocus={searchQuery === ""}
-              value={searchQuery}
-              onChangeText={value => {
-                onSearchQueryChange(value);
-                onCommunityChange("feed");
-                list.current?.scrollToOffset({ offset: 0, animated: false });
-              }}
-              style={styles.searchInput}
-              returnKeyType="search"
-            />
-          </View>
         )}
       </View>
       <FlatList

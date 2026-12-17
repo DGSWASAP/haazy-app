@@ -159,7 +159,7 @@ async function feed(authorId, check, options = {}) {
       StyleSheet: { create: x => x },
       Share: { share },
       Platform: { OS: "ios" },
-      BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+      BackHandler: { addEventListener: options.onBack ?? (() => ({ remove: () => {} })) },
       FlatList: CommentList,
     },
     "expo-linking": {
@@ -1537,4 +1537,31 @@ test("an older card count cannot replace a mutation result or another account's 
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
+});
+
+test("hardware back closes home search before leaving the feed", async () => {
+  let back;
+  const onBack = (_, callback) => {
+    back = callback;
+    return {
+      remove: () => {
+        back = null;
+      },
+    };
+  };
+  await feed(
+    1,
+    async root => {
+      const props = () => root.findByType("HomeFeed").props;
+      for (const value of ["", "학교"]) {
+        await act(async () => props().onSearchQueryChange(value));
+        await act(async () => {
+          expect(back()).toBe(true);
+        });
+        expect(props().searchQuery).toBeNull();
+        expect(back()).toBe(false);
+      }
+    },
+    { open: false, onBack }
+  );
 });
