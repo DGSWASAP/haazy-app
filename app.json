@@ -16,6 +16,7 @@
       }
     },
     "android": {
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#F9F8F3",
         "foregroundImage": "./assets/images/app-logo-adaptive.png"
