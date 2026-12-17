@@ -14,6 +14,9 @@ export default StyleSheet.create({
   },
   headerOverlay: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 2 },
   header: {
+    width: "100%",
+    maxWidth: 600,
+    alignSelf: "center",
     paddingHorizontal: 24,
     minHeight: HOME_HEADER_HEIGHT,
     flexDirection: "row",
@@ -51,14 +54,16 @@ export default StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.85)",
   },
-  searchButton: {
+  headerButton: {
     width: 44,
     height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  searchButton: {
     borderWidth: 1,
     borderColor: SEMANTIC.surfaceElevated,
     borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
   },
   searchInput: {
     flex: 1,

@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { BackHandler, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
   Easing,
   interpolate,
@@ -13,6 +13,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
+import homeStyles, { HOME_HEADER_HEIGHT } from "../../src/components/home/styles";
 import { HOME_VIEW_OPTIONS, HomeToggle } from "../../src/components/home/HomeUI";
 import {
   machineBodyWithChuteSvg,
@@ -300,6 +301,10 @@ function RandomDrawScreen({
 }) {
   const s = value => value * scale;
   const isDrawing = machineState !== "idle";
+  // 헤더는 홈과 같은 안전 영역에 고정하고 뽑기 확대 시에만 화면 밖으로 이동한다.
+  const headerMotion = useAnimatedStyle(() => ({
+    transform: [{ translateY: -cameraProgress.get() * HOME_HEADER_HEIGHT }],
+  }));
   const cameraPanStyle = useAnimatedStyle(() => {
     const progress = cameraProgress.get();
     const zoom = 1 + progress * 0.72;
@@ -367,6 +372,26 @@ function RandomDrawScreen({
 
   return (
     <View style={styles.root}>
+      <Animated.View pointerEvents="box-none" style={[homeStyles.headerOverlay, headerMotion]}>
+        <View pointerEvents="box-none" style={homeStyles.header}>
+          <HomeToggle
+            glass
+            options={HOME_VIEW_OPTIONS}
+            value="matching"
+            onChange={value => {
+              if (value === "home") onHome();
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="마이페이지"
+            onPress={onProfile}
+            style={homeStyles.headerButton}
+          >
+            <Ionicons name="person-circle-outline" size={30} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      </Animated.View>
       <View style={[styles.canvas, { width: s(CANVAS_WIDTH), height: s(CANVAS_HEIGHT) }]}>
         <Animated.View
           pointerEvents="box-none"
@@ -376,30 +401,6 @@ function RandomDrawScreen({
             pointerEvents="box-none"
             style={[StyleSheet.absoluteFillObject, cameraScaleStyle]}
           >
-            <View style={{ position: "absolute", left: s(38), top: s(82) }}>
-              <HomeToggle
-                glass
-                options={HOME_VIEW_OPTIONS}
-                value="matching"
-                onChange={value => {
-                  if (value === "home") onHome();
-                }}
-              />
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="마이페이지"
-              onPress={onProfile}
-              style={[
-                styles.profileButton,
-                { left: s(334), top: s(86), width: s(40), height: s(40) },
-              ]}
-            >
-              <View pointerEvents="none" style={{ position: "absolute", left: s(5), top: s(4) }}>
-                <Ionicons name="person-circle-outline" size={s(30)} color="#FFFFFF" />
-              </View>
-            </Pressable>
-
             <Text
               style={[
                 styles.headline,
@@ -1385,7 +1386,35 @@ function RandomMatchingScreen() {
     });
   }, [draw, leverRotation, machineState, reduceMotion]);
 
-  const goHome = useCallback(() => router.navigate(ROUTES.HOME), [router]);
+  const navigation = useNavigation();
+  const leaving = useRef(false);
+  const goHome = useCallback(() => {
+    if (leaving.current) return;
+    leaving.current = true;
+    // 다른 탭이나 딥링크에서 열린 경우에는 이전 화면을 홈으로 간주하지 않는다.
+    const { routes, index } = navigation.getState();
+    const previous = routes[index - 1];
+    const tabs = previous?.state;
+    const tab = tabs?.routes[tabs.index]?.name ?? previous?.params?.screen;
+    if (previous?.name === "(tabs)" && tab === "home/Home" && router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(ROUTES.HOME);
+    }
+  }, [navigation, router]);
+
+  useFocusEffect(
+    useCallback(() => {
+      leaving.current = false;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (leaving.current) return true;
+        if (router.canGoBack()) return false;
+        goHome();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [goHome, router])
+  );
   const goProfile = useCallback(() => router.navigate(ROUTES.MY_PAGE), [router]);
 
   const openDetails = useCallback(() => {
@@ -1482,7 +1511,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: "#000D1E",
   },
-  profileButton: { position: "absolute", alignItems: "center", justifyContent: "center" },
   headline: {
     position: "absolute",
     color: "#FFFFFF",
