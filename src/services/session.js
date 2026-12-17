@@ -1,3 +1,4 @@
+import { eraseVault } from "./chatVault";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { STORAGE_KEYS } from "../constants/storageKeys";
@@ -86,6 +87,7 @@ async function removeSession(logouts = []) {
   clearTimeout(expiryTimer);
   await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]);
   if (Platform.OS !== "web") {
+    await eraseVault().catch(() => {});
     if (logouts.length)
       await write(
         STORAGE_KEYS.SESSION,
@@ -197,9 +199,12 @@ async function storeSession(tokens, previousRecord, previousAccessToken) {
         accessToken,
         refreshToken,
         expiresAt,
+        ...(previousAccessToken &&
+          previousRecord?.chatBinding && { chatBinding: previousRecord.chatBinding }),
         ...(logouts.size && { pendingLogouts: [...logouts] }),
       })
     );
+    if (!previousAccessToken && previousRecord?.chatBinding) await eraseVault().catch(() => {});
     // 새 레코드가 있으면 legacy 키는 더 이상 읽지 않는다.
     await Promise.all([remove(STORAGE_KEYS.ACCESS_TOKEN), remove(EXPIRY_KEY)]).catch(() => {});
   }
@@ -234,7 +239,7 @@ export async function getSession(expectedToken) {
   )
     return null;
   if (!current) return null;
-  const { pendingLogouts: _pending, ...snapshot } = current;
+  const { pendingLogouts: _pending, chatBinding: _binding, ...snapshot } = current;
   return snapshot;
 }
 export function saveSession(tokens, signal) {
@@ -302,4 +307,17 @@ export function withCurrentSession(expectedIdentityRevision, task) {
 }
 export async function getAccessToken() {
   return (await getSession())?.accessToken || null;
+}
+
+// Bind only a server-confirmed profile. Rotation keeps this opaque ID, login never does.
+export function withChatBinding(identity, task) {
+  return withSessionStorage(async () => {
+    const record = await loadSession();
+    if (!record || record.identityRevision !== identity || Platform.OS === "web") return;
+    const update = async binding => {
+      const { revision: _revision, identityRevision: _identity, ...stored } = record;
+      await write(STORAGE_KEYS.SESSION, JSON.stringify({ ...stored, chatBinding: binding }));
+    };
+    return task(record.chatBinding, update);
+  });
 }

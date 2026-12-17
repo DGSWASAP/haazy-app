@@ -134,6 +134,7 @@ function screen(file, options = {}) {
     if (name.endsWith("/communityApi")) return options.community;
     if (name.endsWith("/CurrentUserProvider"))
       return { useCurrentUser: () => options.currentUser || { status: "anonymous" } };
+    if (name.endsWith("/offlineChat")) return {};
     if (name.endsWith("/SessionGate"))
       return evaluate("src/components/SessionGate.js", requireMock);
     if (name.endsWith("/useColorScheme")) return { useColorScheme: () => "light" };

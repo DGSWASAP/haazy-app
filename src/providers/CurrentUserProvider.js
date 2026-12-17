@@ -1,3 +1,12 @@
+import {
+  clearChatHistory,
+  networkFailure,
+  resetChatOwner,
+  refreshSavedRooms,
+  subscribeChatState,
+  supportsHistory,
+  verifyChatOwner,
+} from "../services/offlineChat";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { changePassword, getMyProfile, updateProfile } from "../services/api/mypageApi";
 import { getSession, subscribeSession } from "../services/session";
@@ -23,6 +32,8 @@ const initialState = { status: "restoring", profile: null, error: null };
 export function CurrentUserProvider({ children }) {
   const [state, setState] = useState(initialState);
   const generation = useRef(0);
+  const disconnected = useRef(false);
+  const recovery = useRef(null);
   const active = useRef(false);
   const verified = useRef(null);
   const restoredAt = useRef(null);
@@ -41,8 +52,9 @@ export function CurrentUserProvider({ children }) {
       setState(initialState);
     }
     const current = () => active.current && requestId === generation.current;
+    let snapshot;
     try {
-      const snapshot = await getSession();
+      snapshot = await getSession();
       if (!current()) return;
       if (!snapshot) {
         verified.current = null;
@@ -53,10 +65,25 @@ export function CurrentUserProvider({ children }) {
       const receivedAt = Date.now();
       if (!Number.isSafeInteger(profile?.id) || profile.id <= 0)
         throw new Error("사용자 정보를 확인하지 못했습니다. 다시 시도해주세요.");
+      if (!current()) return;
       if (verified.current && profile.id !== verified.current.id)
-        throw new Error("현재 로그인한 회원의 정보를 확인하지 못했습니다. 다시 시도해주세요.");
+        throw Object.assign(
+          new Error("현재 로그인한 회원의 정보를 확인하지 못했습니다. 다시 시도해주세요."),
+          { status: 403 }
+        );
       const latest = await getSession();
       if (!current() || latest?.identityRevision !== snapshot.identityRevision) return;
+      void verifyChatOwner(latest.identityRevision, profile.id);
+      if (disconnected.current) {
+        disconnected.current = false;
+        const controller = new AbortController();
+        recovery.current = controller;
+        void refreshSavedRooms(
+          latest.accessToken,
+          controller.signal,
+          require("../services/api/chat/chatApi").fetchChatHistoryPage
+        ).catch(() => {});
+      }
       // 첫 포커스에서 재사용할 수 있는 시간은 프로필이 도착한 시점부터 센다.
       if (reset) restoredAt.current = receivedAt;
       verified.current = { id: profile.id, identityRevision: latest.identityRevision };
@@ -68,7 +95,31 @@ export function CurrentUserProvider({ children }) {
       });
       return profile;
     } catch (error) {
-      if (current()) setState(previous => ({ ...previous, error }));
+      if (!current()) return;
+      if (snapshot && supportsHistory()) {
+        if (error.status === 401 || error.status === 403 || error.accessDenied) {
+          verified.current = null;
+          setState({ ...initialState, error });
+          await clearChatHistory(snapshot.identityRevision).catch(() => {});
+          return;
+        }
+        if (networkFailure(error)) {
+          const latest = await getSession().catch(() => null);
+          if (!current()) return;
+          verified.current = null;
+          if (latest && latest.identityRevision === snapshot.identityRevision) {
+            disconnected.current = true;
+            setState({
+              ...initialState,
+              status: "offline",
+              identityRevision: latest.identityRevision,
+              error,
+            });
+          } else setState({ ...initialState, status: "anonymous" });
+          return;
+        }
+      }
+      setState(previous => ({ ...previous, error }));
     }
   }, []);
 
@@ -76,15 +127,57 @@ export function CurrentUserProvider({ children }) {
     active.current = true;
     const unsubscribe = subscribeSession((token, event) => {
       if (event?.reason === "refresh") return;
+      recovery.current?.abort();
+      disconnected.current = false;
+      resetChatOwner();
       const previous = verified.current;
       if (!token && previous) clearCachedUserStats(previous.id).catch(() => {});
       refreshProfile(true);
     });
     refreshProfile(true);
     return () => {
+      recovery.current?.abort();
       active.current = false;
       generation.current += 1;
       unsubscribe();
+    };
+  }, [refreshProfile]);
+
+  useEffect(() => {
+    if (!supportsHistory()) return;
+    function disconnect() {
+      if (!verified.current) return;
+      const identityRevision = verified.current.identityRevision;
+      recovery.current?.abort();
+      disconnected.current = true;
+      generation.current++;
+      verified.current = null;
+      setState({ ...initialState, status: "offline", identityRevision });
+    }
+    const unsubscribe = subscribeChatState(event => {
+      if (event === "offline") disconnect();
+      if (event === "failed") setState(previous => ({ ...previous, chatStorageFailed: true }));
+    });
+    let subscription;
+    let wasDown = false;
+    try {
+      subscription = require("expo-network").addNetworkStateListener(
+        ({ isConnected, isInternetReachable }) => {
+          if (isConnected === false || isInternetReachable === false) {
+            wasDown = true;
+            disconnect();
+          } else if (isConnected && wasDown) {
+            wasDown = false;
+            if (disconnected.current) refreshProfile(true);
+          }
+        }
+      );
+    } catch {
+      // Clients without a native network monitor still handle HTTP transport failures.
+    }
+    return () => {
+      unsubscribe();
+      subscription?.remove();
     };
   }, [refreshProfile]);
 
@@ -160,7 +253,10 @@ export function CurrentUserProvider({ children }) {
     const snapshot = await getSession();
     if (!active.current || !owner || snapshot?.identityRevision !== owner.identityRevision)
       throw new Error("로그인 정보를 다시 확인해주세요.");
-    await clearDisplayCache(owner.id, owner.identityRevision);
+    await Promise.all([
+      clearDisplayCache(owner.id, owner.identityRevision),
+      clearChatHistory(owner.identityRevision),
+    ]);
   }, []);
   return (
     <CurrentUserContext.Provider

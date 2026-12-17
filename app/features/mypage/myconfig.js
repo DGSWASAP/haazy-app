@@ -212,7 +212,7 @@ export default function MyConfig() {
     if (Platform.OS === "web") {
       if (window.confirm(message)) remove();
     } else {
-      Alert.alert("캐시삭제", message, [
+      Alert.alert("캐시삭제", "이 기기의 오프라인 채팅 기록도 삭제됩니다. " + message, [
         { text: "취소", style: "cancel" },
         { text: "삭제", onPress: remove },
       ]);

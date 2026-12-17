@@ -1,3 +1,4 @@
+import { chatTicket, saveRoomList } from "../../services/offlineChat";
 import { SEMANTIC } from "../../constants/theme/color";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -61,6 +62,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
     append = false,
     fromEvent = false,
   } = {}) {
+    const ticket = chatTicket();
     const scope = foreground.current;
     if (!scope) return false;
     if ((scope.pending && !force) || (fromEvent && scope.eventTimer != null)) {
@@ -114,6 +116,7 @@ export default function ConversationListScreen({ onSelectConversation }) {
       loadedPages.current = lastPage.page + 1;
       cachedRooms.current = data;
       setConversations(data);
+      void saveRoomList(ticket, data, !lastPage.hasNext);
       setHasMore(lastPage.hasNext);
       setRetryAppend(false);
       setError(null);

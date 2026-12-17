@@ -1,3 +1,4 @@
+import { chatRequestFailed, chatTicket, forgetRoom } from "../offlineChat";
 import { Platform } from "react-native";
 import { sendWithPhotoSharing } from "./photoRequests";
 import {
@@ -91,7 +92,16 @@ async function sendForSession(path, snapshot, options) {
       sendRequest(path, snapshot.accessToken, signal ? { ...options, signal } : options);
     result = options.boardPage ? await readBoardPage(path, snapshot, options, send) : await send();
     await assertCurrent(snapshot);
+    if (options.method === "DELETE") {
+      const left = path.match(/^\/api\/chat\/rooms\/(\d+)\/participants\/me$/);
+      if (left) void forgetRoom(chatTicket(), left[1]);
+    }
   } catch (error) {
+    if (
+      (path.startsWith("/api/chat/") && error.status !== 401) ||
+      (path === "/api/users/me" && error.status === 403)
+    )
+      chatRequestFailed(snapshot.identityRevision, error);
     if ([401, 403, 404].includes(error.status) || error.code === "SESSION_CHANGED")
       clearBoardPages(snapshot.identityRevision);
     if (options.responseType === "blob") result?.close?.();
@@ -108,7 +118,10 @@ export async function request(path, token, options = {}) {
   if (!snapshot) throw new ApiError("로그인이 필요합니다. 다시 로그인해주세요.", 401);
   let refreshed = false;
   if (canRefresh(snapshot) && snapshot.expiresAt && Date.now() >= snapshot.expiresAt) {
-    snapshot = await refreshSession(snapshot);
+    snapshot = await refreshSession(snapshot).catch(error => {
+      if (path.startsWith("/api/chat/")) chatRequestFailed(snapshot.identityRevision, error);
+      throw error;
+    });
     refreshed = true;
   }
   await assertCurrent(snapshot);
@@ -117,7 +130,10 @@ export async function request(path, token, options = {}) {
   } catch (error) {
     if (!isSessionUnauthorized(error)) throw error;
     if (!refreshed && canRefresh(snapshot)) {
-      const next = await refreshSession(snapshot);
+      const next = await refreshSession(snapshot).catch(refreshError => {
+        chatRequestFailed(snapshot.identityRevision, error);
+        throw Object.assign(refreshError, { accessDenied: true });
+      });
       await assertCurrent(next);
       try {
         return await sendWithPhotoSharing(path, next, options, sendForSession, sessionChanged);

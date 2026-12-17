@@ -1,5 +1,6 @@
+import { chatTicket, saveRoom, forgetRoom } from "../../services/offlineChat";
 import { useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ChatScreen from "./ChatScreen";
 import { readByEveryone, roomForDisplay, sameChatMessage, withReadReceipts } from "./chatDisplay";
 import useForegroundEffect from "../../hooks/useForegroundEffect";
@@ -44,6 +45,8 @@ export default function ChatRoomScreen() {
 }
 
 function ChatRoom({ conversationId, identityRevision, userId }) {
+  const [ticket] = useState(chatTicket);
+  const [synced, setSynced] = useState(false);
   const [room, setRoom] = useState(null);
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -57,6 +60,11 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
   const viewedCursor = useRef("0");
   const photoIds = useRef(new Set());
   const configError = getChatApiConfigError();
+
+  useEffect(() => {
+    if (synced && room && ticket?.identity === identityRevision && String(ticket?.owner) === userId)
+      void saveRoom(ticket, room, messages);
+  }, [synced, room, messages, ticket, identityRevision, userId]);
 
   const mergeMessages = useCallback(
     (incoming, oldestId) => {
@@ -265,6 +273,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
           cursor.current = page.nextCursor;
         } while (page.hasMore);
 
+        setSynced(true);
         await confirmVisible(scope, accessToken);
         if (signal.aborted) return;
         if (scope.refreshPhotos) {
@@ -290,9 +299,12 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
         if (signal.aborted) return;
         if (
           error.code === "SESSION_CHANGED" ||
+          error.status === 401 ||
           error.status === 403 ||
           (!roomVerified && error.status === 404)
         ) {
+          setSynced(false);
+          void forgetRoom(ticket, conversationId);
           scope.permission = null;
           scope.socket?.close();
           scope.socket = null;
@@ -341,6 +353,7 @@ function ChatRoom({ conversationId, identityRevision, userId }) {
       setOlderBoundary,
       userId,
       confirmVisible,
+      ticket,
     ]
   );
 
