@@ -29,8 +29,8 @@ import {
 } from "../../services/api/community/communityApi";
 import { getAccessToken } from "../../services/session";
 
-// Category 4 is the create API example; 1 and 2 are used by existing posts.
-const DEFAULT_CATEGORY_IDS = [4, 1, 2];
+// 등록 API 필수값으로 기존 커뮤니티 작성 기본 분류를 유지한다.
+const COMMUNITY_CATEGORY_ID = 4;
 const POST_PAGE_SIZE = 10;
 
 export default function CommunityScreen() {
@@ -45,10 +45,6 @@ function CommunityContent({ profile }) {
   const navigation = useNavigation();
   const { postId } = useLocalSearchParams();
   const [token, setToken] = useState("");
-  const [categoryId, setCategoryId] = useState(null);
-  const [categoriesById, setCategoriesById] = useState(
-    () => new Map(DEFAULT_CATEGORY_IDS.map(id => [id, { id, name: `카테고리 ${id}` }]))
-  );
   const [posts, setPosts] = useState([]);
   const [nextPage, setNextPage] = useState(null);
   const [loadMoreError, setLoadMoreError] = useState("");
@@ -138,17 +134,6 @@ function CommunityContent({ profile }) {
         setPosts(current =>
           append ? [...new Map([...current, ...data].map(post => [post.id, post])).values()] : data
         );
-        setCategoriesById(current => {
-          const next = new Map(current);
-          for (const post of data) {
-            if (Number.isSafeInteger(post.categoryId) && post.categoryId >= 0)
-              next.set(post.categoryId, {
-                id: post.categoryId,
-                name: post.category || `카테고리 ${post.categoryId}`,
-              });
-          }
-          return next;
-        });
         setNextPage(data.length === POST_PAGE_SIZE ? page + 1 : null);
       } catch (e) {
         if (controller.signal.aborted) return;
@@ -308,9 +293,6 @@ function CommunityContent({ profile }) {
     return observeWrite(write, focus.current);
   }
 
-  const categories = [...categoriesById.values()];
-  const selectedCategory = categoriesById.get(categoryId) ?? categories[0];
-
   async function publish() {
     if (mutation.current || uncertainCreate.current || !title.trim() || !body.trim()) return;
     if (editingId && !canManageSelected) {
@@ -325,10 +307,10 @@ function CommunityContent({ profile }) {
             title.trim(),
             body.trim(),
             token,
-            selectedCategory.id,
+            COMMUNITY_CATEGORY_ID,
             photos
           );
-        return createPost(title.trim(), body.trim(), token, selectedCategory.id);
+        return createPost(title.trim(), body.trim(), token, COMMUNITY_CATEGORY_ID);
       },
       () => {
         if (!editingId) setSearchQuery(null);
@@ -537,7 +519,6 @@ function CommunityContent({ profile }) {
           canCompose={Boolean(token) && !loading && !busy}
           onCompose={() => {
             setEditingId(null);
-            setCategoryId(null);
             setTitle("");
             setBody("");
             setPhotos([]);
@@ -554,9 +535,6 @@ function CommunityContent({ profile }) {
           body={body}
           onTitleChange={setTitle}
           onBodyChange={setBody}
-          categories={categories}
-          categoryId={selectedCategory.id}
-          onCategoryChange={setCategoryId}
           editing={!!editingId}
           onPhotosChange={setPhotos}
           disabled={busy || uncertain}

@@ -389,46 +389,32 @@ test("saving_a_deep_linked_post_reloads_the_feed_once_after_clearing_the_link", 
     { open: false, postId: "10" }
   ));
 
-test.each([false, true])("editor_keeps_default_categories_with_or_without_posts (%s)", hasPosts =>
-  feed(
-    1,
-    async root => {
-      await act(async () => root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
-      const editor = root.findByType("PostEditor");
-      expect(editor.props.categoryId).toBe(4);
-      expect(editor.props.categories.map(category => category.id)).toEqual([4, 1, 2]);
-      if (hasPosts)
-        expect(editor.props.categories.find(category => category.id === 2).name).toBe("서버 분류");
-    },
-    {
-      open: false,
-      listPosts: async () =>
-        hasPosts ? [{ id: "20", title: "글", categoryId: 2, category: "서버 분류" }] : [],
-    }
-  )
+test.each([false, true])(
+  "new posts use the community default regardless of feed categories (%s)",
+  async hasPosts => {
+    const createPost = jest.fn();
+    await feed(
+      1,
+      async root => {
+        await act(async () => root.findByProps({ label: "새 게시글 쓰기" }).props.onPress());
+        const editor = root.findByType("PostEditor");
+        expect(editor.props.categories).toBeUndefined();
+        await act(async () => {
+          editor.props.onTitleChange("제목");
+          editor.props.onBodyChange("내용");
+        });
+        await act(async () => root.findByProps({ label: "게시글 저장" }).props.onPress());
+        expect(createPost).toHaveBeenCalledWith("제목", "내용", "token", 4);
+      },
+      {
+        open: false,
+        createPost,
+        listPosts: async () =>
+          hasPosts ? [{ id: "20", title: "글", categoryId: 2, category: "서버 분류" }] : [],
+      }
+    );
+  }
 );
-
-test("refresh keeps categories discovered on an older post page available for writing", async () => {
-  const listPosts = jest
-    .fn()
-    .mockResolvedValueOnce(Array.from({ length: 10 }, (_, index) => ({ id: String(20 - index) })))
-    .mockResolvedValueOnce([{ id: "10", categoryId: 3, category: "서버 분류" }])
-    .mockResolvedValueOnce([]);
-  await feed(
-    1,
-    async root => {
-      const props = () => root.findByType("HomeFeed").props;
-      await act(async () => props().onLoadMore());
-      await act(async () => props().onRefresh());
-      await act(async () => props().onCompose());
-      expect(root.findByType("PostEditor").props.categories).toContainEqual({
-        id: 3,
-        name: "서버 분류",
-      });
-    },
-    { listPosts, open: false }
-  );
-});
 
 test("comment_submission_keeps_open_replies_and_shows_server_nickname", () =>
   detail(1, async root => {
@@ -1423,7 +1409,7 @@ test("an uncertain photo create shows the refreshed list without an old search",
       await act(async () => save());
       await act(async () => save());
       expect(submit).toHaveBeenCalledTimes(1);
-      expect(submit.mock.calls[0][4]).toEqual(photos);
+      expect(submit).toHaveBeenCalledWith("제목", "내용", "token", 4, photos);
       expect(createPost).not.toHaveBeenCalled();
       expect(root.findByType("PostEditor").props.disabled).toBe(true);
       await act(async () => root.findByProps({ label: "게시글 목록에서 확인" }).props.onPress());

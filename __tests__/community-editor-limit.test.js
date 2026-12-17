@@ -29,7 +29,6 @@ test.each([false, true])(
           title: "긴 게시글",
           body,
           editing,
-          categories: [],
           onBodyChange,
         })
       );

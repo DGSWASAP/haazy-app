@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ScrollView, Text, TextInput } from "react-native";
 import {
   COMMUNITY_CONTENT_LIMIT,
   COMMUNITY_PHOTO_LIMIT,
@@ -13,33 +13,11 @@ export default function PostEditor({
   onTitleChange,
   onBodyChange,
   disabled,
-  categories,
-  categoryId,
-  onCategoryChange,
   editing,
   onPhotosChange,
 }) {
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editor}>
-      {!editing && (
-        <View style={[styles.filters, { flexWrap: "wrap" }]}>
-          {categories.map(({ id, name }) => {
-            const selected = categoryId === id;
-            return (
-              <Pressable
-                key={id}
-                accessibilityRole="button"
-                accessibilityState={{ selected, disabled }}
-                disabled={disabled}
-                onPress={() => onCategoryChange(id)}
-                style={[styles.chip, selected && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, selected && styles.chipTextActive]}>{name}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
       {!editing ? (
         <>
           <Text style={styles.editorNote}>

@@ -30,6 +30,8 @@ import {
 import { getAccessToken } from "../../services/session";
 import { useLostTheme } from "./styles";
 
+const isGeneralCategory = category => category.id > 0 && category.name.trim() === "기타";
+
 const emptyDraft = () => ({
   type: "LOST",
   categoryId: null,
@@ -84,6 +86,9 @@ function LostItemForm({ id, profile }) {
         id ? getLostItem(id, accessToken, controller.signal) : Promise.resolve(null),
       ]);
       if (controller.signal.aborted) return;
+      // 신규 등록은 서버가 제공하는 공통 분류만 사용한다. ID와 정렬 순서는 환경마다 다르다.
+      if (!id && !available.some(isGeneralCategory))
+        throw new Error("등록에 필요한 기본 분류를 찾지 못했습니다.");
       token.current = accessToken;
       setCategories(available);
       setCompleted(item?.status === "COMPLETED");
@@ -138,7 +143,8 @@ function LostItemForm({ id, profile }) {
   const change = (key, value) => setDraft(previous => ({ ...previous, [key]: value }));
   const save = async () => {
     if (submitting.current || uncertain || loading || locked || locating) return;
-    if (!categories.some(category => category.id === draft.categoryId)) {
+    const categoryId = id ? draft.categoryId : categories.find(isGeneralCategory)?.id;
+    if (!categories.some(category => category.id === categoryId)) {
       setError("분류를 선택해주세요.");
       return;
     }
@@ -155,7 +161,7 @@ function LostItemForm({ id, profile }) {
     setSaving(true);
     setError("");
     try {
-      const payload = { ...draft, occurredDate: draft.occurredDate.trim() };
+      const payload = { ...draft, categoryId, occurredDate: draft.occurredDate.trim() };
       const saveItem = async () => {
         const saved = id
           ? await updateLostItem(id, payload, token.current)
@@ -262,29 +268,31 @@ function LostItemForm({ id, profile }) {
             ))}
           </View>
         </PostFormField>
-        <PostFormField label="분류" palette={palette}>
-          <View style={styles.row}>
-            {categories.map(category => (
-              <Pressable
-                key={category.id}
-                accessibilityRole="radio"
-                accessibilityLabel={category.name}
-                disabled={disabled}
-                accessibilityState={{ checked: draft.categoryId === category.id }}
-                style={[styles.chip, draft.categoryId === category.id && styles.selected]}
-                onPress={() => change("categoryId", category.id)}
-              >
-                <Text style={styles.text}>{category.name}</Text>
-              </Pressable>
-            ))}
-          </View>
-          {!loading && !categories.length ? (
-            <View>
-              <Text style={styles.note}>등록 가능한 분류가 없습니다.</Text>
-              <PrimaryButton title="분류 다시 불러오기" onPress={load} />
+        {id ? (
+          <PostFormField label="분류" palette={palette}>
+            <View style={styles.row}>
+              {categories.map(category => (
+                <Pressable
+                  key={category.id}
+                  accessibilityRole="radio"
+                  accessibilityLabel={category.name}
+                  disabled={disabled}
+                  accessibilityState={{ checked: draft.categoryId === category.id }}
+                  style={[styles.chip, draft.categoryId === category.id && styles.selected]}
+                  onPress={() => change("categoryId", category.id)}
+                >
+                  <Text style={styles.text}>{category.name}</Text>
+                </Pressable>
+              ))}
             </View>
-          ) : null}
-        </PostFormField>
+            {!loading && !categories.length ? (
+              <View>
+                <Text style={styles.note}>등록 가능한 분류가 없습니다.</Text>
+                <PrimaryButton title="분류 다시 불러오기" onPress={load} />
+              </View>
+            ) : null}
+          </PostFormField>
+        ) : null}
         <PostFormField label="제목" palette={palette}>
           <TextInput
             accessibilityLabel="제목"
