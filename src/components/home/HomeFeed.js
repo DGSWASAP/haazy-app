@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
 import { getErrandStatusLabel } from "../../constants/errands";
 import { getLostStatusLabel } from "../../constants/lostFound";
@@ -53,6 +53,12 @@ export default function HomeFeed({
   onLogin,
 }) {
   const router = useRouter();
+  const openingMatching = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      openingMatching.current = false;
+    }, [])
+  );
   const identityRevision = useIdentityRevision();
   const list = useRef(null);
   const communityTop = useRef(null);
@@ -242,8 +248,10 @@ export default function HomeFeed({
             options={HOME_VIEW_OPTIONS}
             value="home"
             onChange={next => {
-              onSearchQueryChange(null);
-              if (next === "matching") router.push(ROUTES.RANDOM_MATCHING);
+              if (next === "home") return onSearchQueryChange(null);
+              if (openingMatching.current) return;
+              openingMatching.current = true;
+              router.push(ROUTES.RANDOM_MATCHING);
             }}
           />
           <Pressable

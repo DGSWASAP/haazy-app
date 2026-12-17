@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { BackHandler, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
   Easing,
   interpolate,
@@ -1385,7 +1385,35 @@ function RandomMatchingScreen() {
     });
   }, [draw, leverRotation, machineState, reduceMotion]);
 
-  const goHome = useCallback(() => router.navigate(ROUTES.HOME), [router]);
+  const navigation = useNavigation();
+  const leaving = useRef(false);
+  const goHome = useCallback(() => {
+    if (leaving.current) return;
+    leaving.current = true;
+    // 다른 탭이나 딥링크에서 열린 경우에는 이전 화면을 홈으로 간주하지 않는다.
+    const { routes, index } = navigation.getState();
+    const previous = routes[index - 1];
+    const tabs = previous?.state;
+    const tab = tabs?.routes[tabs.index]?.name ?? previous?.params?.screen;
+    if (previous?.name === "(tabs)" && tab === "home/Home" && router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(ROUTES.HOME);
+    }
+  }, [navigation, router]);
+
+  useFocusEffect(
+    useCallback(() => {
+      leaving.current = false;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (leaving.current) return true;
+        if (router.canGoBack()) return false;
+        goHome();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [goHome, router])
+  );
   const goProfile = useCallback(() => router.navigate(ROUTES.MY_PAGE), [router]);
 
   const openDetails = useCallback(() => {

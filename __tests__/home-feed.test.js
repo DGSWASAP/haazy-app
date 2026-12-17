@@ -197,7 +197,11 @@ test("home switches community modes, searches, and opens existing detail routes"
     await act(async () => touchSurface.props.onTouchEndCapture({ nativeEvent: { touches: [] } }));
     await act(async () => jest.advanceTimersByTime(10000));
     expect(hints()[0].props.accessibilityElementsHidden).toBe(false);
-    await act(async () => matching.props.onPress());
+    await act(async () => {
+      matching.props.onPress();
+      matching.props.onPress();
+    });
+    expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/features/random-matching");
     push.mockClear();
 
