@@ -197,12 +197,16 @@ function CommunityContent({ profile }) {
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-        if (screen === "feed") return false;
+        if (screen === "feed") {
+          if (searchQuery === null) return false;
+          setSearchQuery(null);
+          return true;
+        }
         back();
         return true;
       });
       return () => subscription.remove();
-    }, [screen, back])
+    }, [screen, back, searchQuery])
   );
 
   const openPost = useCallback(
