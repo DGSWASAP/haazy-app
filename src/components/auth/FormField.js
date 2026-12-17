@@ -2,7 +2,6 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 import { LAYOUT } from "../../constants/layout/layout";
 import { Colors } from "../../constants/theme/color";
 import { FONT_SIZE } from "../../constants/theme/typography";
-import { useColorScheme } from "../../hooks/useColorScheme";
 import PasswordInput from "./PasswordInput";
 
 /**
@@ -20,7 +19,7 @@ import PasswordInput from "./PasswordInput";
  * @param {import("react-native").StyleProp<import("react-native").TextStyle>} [props.inputStyle] - 입력창 스타일
  * @param {React.ReactNode} [props.rightElement] - 입력 필드 우측에 표시할 요소 (인증 버튼 등)
  * @param {boolean} [props.editable=true] - 입력 가능 여부
- * @param {typeof Colors.light} [props.palette] - 화면의 색상 토큰. 생략하면 시스템 테마를 따릅니다.
+ * @param {typeof Colors.light} [props.palette] - 화면의 색상 토큰. 기본값은 앱의 라이트 테마입니다.
  */
 export function FormField({
   label,
@@ -34,11 +33,9 @@ export function FormField({
   inputStyle,
   rightElement,
   editable = true,
-  palette: paletteOverride,
+  palette = Colors.light,
   ...restProps
 }) {
-  const scheme = useColorScheme() ?? "light";
-  const palette = paletteOverride ?? Colors[scheme];
   const Input = secureTextEntry ? PasswordInput : TextInput;
 
   return (
