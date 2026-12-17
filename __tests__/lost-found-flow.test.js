@@ -504,6 +504,7 @@ test.each(createCases)(
             await act(async () => open.mock.calls.at(-1)[0].onValueChange({}, selection));
           } else {
             const input = h.tree.root.findByType("NativeDateTimePicker");
+            expect(input.props.themeVariant).toBe("light");
             await act(async () => input.props.onValueChange({}, selection));
             const confirm = h.tree.root
               .findAllByType("Text")
@@ -1059,40 +1060,43 @@ test("lost_list_ignores_a_result_after_blur_and_reloads_on_return", async () => 
   }
 });
 
-test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", async () => {
-  const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", {}, {}, "dark");
-  const flatten = value =>
-    Object.assign({}, ...[value].flat(Infinity).filter(part => part && typeof part === "object"));
-  const luminance = color => {
-    const rgb = color
-      .slice(1)
-      .match(/../g)
-      .map(channel => parseInt(channel, 16) / 255);
-    const linear = rgb.map(value =>
-      value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-    );
-    return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
-  };
-  try {
-    const { Colors } = createLoader()("src/constants/theme/color.js");
-    const pageColor = flatten(
-      h.tree.root.findByType("KeyboardAvoidingView").props.style
-    ).backgroundColor;
-    expect(pageColor).toBe(Colors.dark.background);
-    const background = luminance(pageColor);
-    for (const node of [
-      field(h, "제목"),
-      h.tree.root.findAllByType("Text").find(node => node.props.children === "제목"),
-    ]) {
-      const foreground = luminance(flatten(node.props.style).color);
-      expect(
-        (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
-      ).toBeGreaterThanOrEqual(4.5);
+test.each(["dark", "light"])(
+  "the editor keeps its light surface and text contrast in %s mode",
+  async scheme => {
+    const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", {}, {}, scheme);
+    const flatten = value =>
+      Object.assign({}, ...[value].flat(Infinity).filter(part => part && typeof part === "object"));
+    const luminance = color => {
+      const rgb = color
+        .slice(1)
+        .match(/../g)
+        .map(channel => parseInt(channel, 16) / 255);
+      const linear = rgb.map(value =>
+        value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+      );
+      return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+    };
+    try {
+      const { Colors } = createLoader()("src/constants/theme/color.js");
+      const pageColor = flatten(
+        h.tree.root.findByType("KeyboardAvoidingView").props.style
+      ).backgroundColor;
+      expect(pageColor).toBe(Colors.light.background);
+      const background = luminance(pageColor);
+      for (const node of [
+        field(h, "제목"),
+        h.tree.root.findAllByType("Text").find(node => node.props.children === "제목"),
+      ]) {
+        const foreground = luminance(flatten(node.props.style).color);
+        expect(
+          (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      await h.dispose();
     }
-  } finally {
-    await h.dispose();
   }
-});
+);
 
 test("editing preserves category changes and unsaved text across a focus change", async () => {
   const updateLostItem = jest.fn(async () => lostItem(15));

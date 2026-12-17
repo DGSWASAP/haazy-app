@@ -3,7 +3,7 @@
  * - PALETTE: 원시 색상 (브랜드/무채색 - logo-char.svg 및 wordmark-deco.svg 기반)
  * - SEMANTIC: 역할 기반 시맨틱 토큰 (컴포넌트에서 직접 사용)
  * - GRADIENTS: 그라데이션 프리셋
- * - LIGHT/DARK: 라이트/다크 모드 토큰 (useColorScheme에서 사용)
+ * - LIGHT/DARK: 라이트/다크 모드 토큰
  */
 
 // 1. 원시 색상 (Palette) - logo-char.svg 및 브랜드 에셋에서 추출한 고유 Hex 코드
@@ -99,7 +99,7 @@ export const GRADIENTS = {
   subtle: [PALETTE.gray100, PALETTE.gray200],
 };
 
-// 4. 라이트/다크 모드 토큰 (useColorScheme 훅에서 사용)
+// 4. 라이트/다크 모드 토큰
 export const LIGHT_COLORS = {
   text: SEMANTIC.textPrimary,
   background: SEMANTIC.background,

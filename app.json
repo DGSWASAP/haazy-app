@@ -7,7 +7,8 @@
     "orientation": "portrait",
     "icon": "./assets/images/app-logo.png",
     "scheme": "haazyrn",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F2F2F2",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.heepal.haazyrn",
@@ -36,6 +37,8 @@
     },
     "plugins": [
       "expo-router",
+      "expo-system-ui",
+      ["expo-status-bar", { "style": "dark" }],
       "@react-native-community/datetimepicker",
       [
         "expo-location",
@@ -60,10 +63,7 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
-          "dark": {
-            "backgroundColor": "#000000"
-          }
+          "backgroundColor": "#ffffff"
         }
       ],
       [

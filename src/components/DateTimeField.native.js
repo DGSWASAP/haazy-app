@@ -112,6 +112,7 @@ export default function DateTimeField({ label, mode, value, onChange, palette, d
               <DateTimePicker
                 mode={mode}
                 display="spinner"
+                themeVariant="light"
                 value={selection}
                 onValueChange={(_, next) => setSelection(next)}
               />

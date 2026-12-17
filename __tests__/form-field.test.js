@@ -4,7 +4,7 @@ const createLoader = require("../tests/helpers/load-module.cjs");
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-test("form fields follow the system palette unless the screen supplies one", async () => {
+test("form fields keep the light palette across system changes and honor an explicit palette", async () => {
   let scheme = null;
   const load = createLoader({
     "react-native": {
@@ -36,10 +36,10 @@ test("form fields follow the system palette unless the screen supplies one", asy
 
     scheme = "dark";
     await act(async () => tree.update(render()));
-    expectPalette(Colors.dark);
-
-    await act(async () => tree.update(render(Colors.light)));
     expectPalette(Colors.light);
+
+    await act(async () => tree.update(render(Colors.dark)));
+    expectPalette(Colors.dark);
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
