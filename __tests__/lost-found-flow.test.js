@@ -29,6 +29,7 @@ const lostItem = (id, extra = {}) => ({
 const categories = [
   { id: 9, name: "지갑" },
   { id: 12, name: "전자기기" },
+  { id: 87, name: "기타" },
 ];
 const photoResponse = { bytes: Uint8Array.of(116, 101, 115, 116), type: "image/jpeg", size: 4 };
 
@@ -318,7 +319,6 @@ test("uncertain lost-item creation preserves draft and blocks another registrati
   );
   try {
     await act(async () => {
-      button(h, "지갑").props.onPress();
       field(h, "제목").props.onChangeText("지갑");
       field(h, "설명").props.onChangeText("검은 지갑");
       field(h, "장소").props.onChangeText("본관");
@@ -417,7 +417,6 @@ test.each(["LOST", "FOUND"])(
       await act(async () => button(h, "AI 초안 사진 선택").props.onPress());
       await act(async () => {
         if (type === "FOUND") button(h, "습득물").props.onPress();
-        button(h, "지갑").props.onPress();
         field(h, "제목").props.onChangeText("지갑");
         field(h, "설명").props.onChangeText("검은 지갑");
         field(h, "장소").props.onChangeText("본관");
@@ -476,7 +475,9 @@ test.each(createCases)(
     try {
       await act(async () => {
         if (type === "FOUND") button(h, "습득물").props.onPress();
-        button(h, "전자기기").props.onPress();
+        expect(button(h, "전자기기")).toBeUndefined();
+        expect(button(h, "기타")).toBeUndefined();
+        expect(texts(h)).not.toContain("분류");
         field(h, "제목").props.onChangeText("이어폰");
         field(h, "설명").props.onChangeText("흰색 이어폰입니다.");
         field(h, "장소").props.onChangeText("본관 3층");
@@ -521,7 +522,7 @@ test.each(createCases)(
       expect(createLostItem.mock.calls[0]).toEqual([
         {
           type,
-          categoryId: 12,
+          categoryId: 87,
           title: "이어폰",
           content: "흰색 이어폰입니다.",
           location: "본관 3층",
@@ -534,7 +535,7 @@ test.each(createCases)(
       expect(button(h, "뒤로 가기").props.disabled).toBe(true);
       expect(h.router.back).not.toHaveBeenCalled();
       await act(async () => {
-        response.resolve(lostItem(20, { type, categoryId: 12 }));
+        response.resolve(lostItem(20, { type, categoryId: 87 }));
         await saving;
       });
       if (platform !== "web") {
@@ -1093,8 +1094,17 @@ test("dark_mode_form_text_and_labels_remain_readable_on_the_editor_surface", asy
   }
 });
 
-test("returning_to_the_same_editor_keeps_unsaved_draft_and_category", async () => {
-  const h = await mount("src/screens/lostFound/LostItemEditorScreen.js", {});
+test("editing preserves category changes and unsaved text across a focus change", async () => {
+  const updateLostItem = jest.fn(async () => lostItem(15));
+  const h = await mount(
+    "src/screens/lostFound/LostItemEditorScreen.js",
+    {
+      getLostItem: async () => lostItem(15),
+      getLostCategories: async () => categories.slice(0, 2),
+      updateLostItem,
+    },
+    { id: "15" }
+  );
   try {
     await act(async () => {
       field(h, "제목").props.onChangeText("저장하지 않은 초안");
@@ -1104,6 +1114,12 @@ test("returning_to_the_same_editor_keeps_unsaved_draft_and_category", async () =
     await h.focus(true);
     expect(field(h, "제목").props.value).toBe("저장하지 않은 초안");
     expect(button(h, "전자기기").props.accessibilityState.checked).toBe(true);
+    await act(async () => button(h, "게시글 저장").props.onPress());
+    expect(updateLostItem).toHaveBeenCalledWith(
+      "15",
+      expect.objectContaining({ categoryId: 12 }),
+      "token-a"
+    );
   } finally {
     await h.dispose();
   }
@@ -1166,7 +1182,6 @@ test.each([
   try {
     await act(async () => {
       if (type === "FOUND") button(h, "습득물").props.onPress();
-      button(h, "지갑").props.onPress();
       field(h, "제목").props.onChangeText("지갑");
       field(h, "설명").props.onChangeText("검은 지갑");
       field(h, "장소").props.onChangeText(
@@ -1724,6 +1739,31 @@ test("all board orders page boundaries at server microsecond precision", async (
     expect(ids(h)).toEqual(["501"]);
     await act(async () => h.tree.root.findByType("FlatList").props.onEndReached());
     expect(ids(h)).toEqual(["501", "502", "701"]);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test("missing default blocks creation until retry, without choosing an unrelated category", async () => {
+  const getLostCategories = jest
+    .fn()
+    .mockResolvedValueOnce([
+      { id: 8, name: "가방" },
+      { id: 0, name: "기타" },
+    ])
+    .mockResolvedValueOnce(categories);
+  const createLostItem = jest.fn();
+  const h = await mount("app/features/(tabs)/lost-found/write.js", {
+    getLostCategories,
+    createLostItem,
+  });
+  try {
+    expect(button(h, "게시글 저장").props.disabled).toBe(true);
+    expect(texts(h)).toContain("등록에 필요한 기본 분류를 찾지 못했습니다.");
+    expect(button(h, "게시글 저장").props.onPress).toBeUndefined();
+    expect(createLostItem).not.toHaveBeenCalled();
+    await act(async () => button(h, "작성 정보 다시 불러오기").props.onPress());
+    expect(button(h, "게시글 저장").props.disabled).toBe(false);
   } finally {
     await h.dispose();
   }
