@@ -1,6 +1,19 @@
-# haazy-app
+# Haazy
 
-React Native (Expo) 기반의 Android/iOS 모바일 애플리케이션 프로젝트입니다. GitHub Actions와 EAS Build를 연동하여 자동화된 CI/CD 파이프라인이 구축되어 있습니다.
+<img src="assets/images/logo.png" alt="Haazy 로고" width="144">
+
+Haazy는 학교 친구들과 소통하고, 학교생활에 필요한 정보와 도움을 나누는 학생 커뮤니티 앱입니다.
+
+[Google Play에서 Haazy 설치하기](https://play.google.com/store/apps/details?id=com.heepal.haazyrn)
+
+회원가입에는 `@dgsw.hs.kr` 학교 이메일 인증이 필요합니다.
+
+## 주요 기능
+
+- **학교 커뮤니티** · 게시글과 댓글로 학교생활 이야기를 나눠요.
+- **심부름** · 도움이 필요한 일을 올리거나 친구의 부탁을 도와줘요.
+- **분실물** · 잃어버리거나 발견한 물건의 정보를 공유해요.
+- **채팅** · 친구에게 메시지를 보내고 필요한 내용을 주고받아요.
 
 ---
 
