@@ -1,20 +1,27 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, View } from "react-native";
+import { logoutCurrentSession } from "../../services/api/auth/auth";
 import { clearChatHistory, offlineRooms, subscribeChatState } from "../../services/offlineChat";
 
-function Action({ children, onPress }) {
+function Action({ children, onPress, disabled }) {
   return (
-    <Pressable accessibilityRole="button" style={{ paddingVertical: 14 }} onPress={onPress}>
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      style={{ paddingVertical: 14 }}
+      onPress={onPress}
+    >
       <Text style={{ color: "#215498", fontWeight: "700" }}>{children}</Text>
     </Pressable>
   );
 }
 
-// No live chat components, attachments, visibility observers or mutation callbacks.
+// Keep live chat actions and read receipts out of the offline reader.
 export default function OfflineChat({ identity, retry }) {
   const [rooms, setRooms] = useState([]);
   const [selected, select] = useState(null);
   const [error, setError] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
   const room = rooms.find(item => item.id === selected);
   useEffect(() => {
     let generation = 0;
@@ -46,6 +53,26 @@ export default function OfflineChat({ identity, retry }) {
       unsubscribe();
     };
   }, [identity]);
+
+  function confirmLogout() {
+    Alert.alert("로그아웃", "이 기기에서 로그아웃하고 저장한 채팅 기록을 지울까요?", [
+      { text: "취소", style: "cancel" },
+      {
+        text: "로그아웃",
+        style: "destructive",
+        onPress: async () => {
+          setLoggingOut(true);
+          setError("");
+          const localCleared = await logoutCurrentSession(identity).then(
+            result => result.localCleared,
+            () => false
+          );
+          if (!localCleared) setError("로그아웃하지 못했습니다. 다시 시도해주세요.");
+          setLoggingOut(false);
+        },
+      },
+    ]);
+  }
 
   return (
     <View style={{ flex: 1, padding: 20, backgroundColor: "#fff" }}>
@@ -86,8 +113,9 @@ export default function OfflineChat({ identity, retry }) {
               </Action>
             ))}
         {room && !room.messages.length && <Text>저장한 메시지가 없습니다.</Text>}
-        {!rooms.length && <Text>{error || "저장한 채팅이 없습니다."}</Text>}
+        {!rooms.length && !error && <Text>저장한 채팅이 없습니다.</Text>}
       </ScrollView>
+      {error && <Text accessibilityRole="alert">{error}</Text>}
       <Action
         onPress={() =>
           clearChatHistory(identity).catch(() =>
@@ -96,6 +124,9 @@ export default function OfflineChat({ identity, retry }) {
         }
       >
         이 기기의 채팅 기록 지우기
+      </Action>
+      <Action disabled={loggingOut} onPress={confirmLogout}>
+        {loggingOut ? "로그아웃 중…" : "로그아웃"}
       </Action>
     </View>
   );

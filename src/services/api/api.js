@@ -83,6 +83,14 @@ export async function getValidAccessToken(expectedToken) {
   return snapshot.accessToken;
 }
 
+function refreshForRequest(path, snapshot) {
+  return refreshSession(snapshot).catch(error => {
+    if (error.status === 403 || path.startsWith("/api/chat/"))
+      chatRequestFailed(snapshot.identityRevision, error);
+    throw error;
+  });
+}
+
 async function sendForSession(path, snapshot, options) {
   const write = Boolean(options.method && options.method !== "GET");
   if (write) clearBoardPages(snapshot.identityRevision);
@@ -118,10 +126,7 @@ export async function request(path, token, options = {}) {
   if (!snapshot) throw new ApiError("로그인이 필요합니다. 다시 로그인해주세요.", 401);
   let refreshed = false;
   if (canRefresh(snapshot) && snapshot.expiresAt && Date.now() >= snapshot.expiresAt) {
-    snapshot = await refreshSession(snapshot).catch(error => {
-      if (path.startsWith("/api/chat/")) chatRequestFailed(snapshot.identityRevision, error);
-      throw error;
-    });
+    snapshot = await refreshForRequest(path, snapshot);
     refreshed = true;
   }
   await assertCurrent(snapshot);
@@ -130,10 +135,7 @@ export async function request(path, token, options = {}) {
   } catch (error) {
     if (!isSessionUnauthorized(error)) throw error;
     if (!refreshed && canRefresh(snapshot)) {
-      const next = await refreshSession(snapshot).catch(refreshError => {
-        chatRequestFailed(snapshot.identityRevision, error);
-        throw Object.assign(refreshError, { accessDenied: true });
-      });
+      const next = await refreshForRequest(path, snapshot);
       await assertCurrent(next);
       try {
         return await sendWithPhotoSharing(path, next, options, sendForSession, sessionChanged);

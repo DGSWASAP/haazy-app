@@ -19,8 +19,11 @@ export function subscribeChatState(listener) {
 function emit(event) {
   for (const listener of listeners) listener(event);
 }
-export function networkFailure(error) {
-  return !error.status && ["NETWORK_ERROR", "REQUEST_TIMEOUT"].includes(error.code);
+export function temporarilyUnavailable(error) {
+  return (
+    (error.status >= 500 && error.status < 600) ||
+    (!error.status && ["NETWORK_ERROR", "REQUEST_TIMEOUT"].includes(error.code))
+  );
 }
 
 export function chatTicket() {
@@ -73,10 +76,15 @@ export async function clearChatHistory(identity) {
 }
 
 export function chatRequestFailed(identity, error) {
-  if (!supportsHistory() || (active && active.identity !== identity)) return;
-  if (error.status === 401 || error.status === 403 || error.code === "SESSION_CHANGED") {
+  if (
+    !supportsHistory() ||
+    error.code === "SESSION_CHANGED" ||
+    (active && active.identity !== identity)
+  )
+    return;
+  if (error.status === 401 || error.status === 403) {
     clearChatHistory(identity).catch(() => emit("failed"));
-  } else if (networkFailure(error)) emit("offline");
+  } else if (temporarilyUnavailable(error)) emit("offline");
 }
 
 function fresh(at) {
@@ -150,6 +158,8 @@ async function save(ticket, change) {
 }
 
 export function saveRoomList(ticket, list, complete) {
+  if (complete && ticket?.recovery)
+    ticket.recovery.listed = new Set(list.slice(0, MAX_ROOMS).map(room => room.id));
   return save(ticket, rooms => {
     const entries = list.slice(0, MAX_ROOMS).map(({ id, name }) => {
       const previous = rooms.find(room => room.id === id);
@@ -157,10 +167,6 @@ export function saveRoomList(ticket, list, complete) {
       if (previous?.name === label && Date.now() - previous.at < 3600000) return previous;
       return { id, name: label, at: Date.now(), messages: previous?.messages ?? [] };
     });
-    if (complete && ticket.pending) {
-      for (const id of ticket.pending)
-        if (!entries.some(entry => entry.id === id)) ticket.pending.delete(id);
-    }
     return complete
       ? entries
       : [...entries, ...rooms.filter(room => !entries.some(row => row.id === room.id))];
@@ -168,7 +174,7 @@ export function saveRoomList(ticket, list, complete) {
 }
 
 export function saveRoom(ticket, room, messages) {
-  ticket?.pending?.delete(room.id);
+  ticket?.recovery?.skip.add(room.id);
   return save(ticket, rooms => {
     const at = Date.now();
     const rows = messages.slice(-MAX_MESSAGES).map(item => ({
@@ -192,7 +198,7 @@ export function saveRoom(ticket, room, messages) {
 }
 
 export function forgetRoom(ticket, id) {
-  ticket?.pending?.delete(id);
+  ticket?.recovery?.skip.add(id);
   return save(ticket, rooms => rooms.filter(room => room.id !== id));
 }
 
@@ -200,18 +206,19 @@ export function forgetRoom(ticket, id) {
 // rooms, one at a time, and let any newer foreground snapshot win.
 export async function refreshSavedRooms(accessToken, signal, fetchPage) {
   const ticket = active;
-  if (!ticket || ticket.pending) return;
-  const pending = new Set();
-  ticket.pending = pending;
+  if (!ticket || signal.aborted || (ticket.recovery && !ticket.recovery.signal.aborted)) return;
+  const recovery = { signal, skip: new Set(), listed: null };
+  ticket.recovery = recovery;
+  const canRefresh = id =>
+    !signal.aborted && !recovery.skip.has(id) && (!recovery.listed || recovery.listed.has(id));
   try {
     const rooms = await offlineRooms(ticket.identity);
-    for (const room of rooms) if (room.messages.length) pending.add(room.id);
     for (const room of rooms) {
       if (ticket !== active || signal.aborted) return;
-      if (!pending.has(room.id)) continue;
+      if (!room.messages.length || !canRefresh(room.id)) continue;
       try {
         const rows = await fetchPage({ conversationId: room.id, accessToken, signal });
-        if (!signal.aborted && pending.has(room.id))
+        if (canRefresh(room.id))
           await saveRoom(
             ticket,
             room,
@@ -222,14 +229,15 @@ export async function refreshSavedRooms(accessToken, signal, fetchPage) {
           );
       } catch (error) {
         if (signal.aborted) return;
-        if (error.status === 404) await forgetRoom(ticket, room.id);
-        else {
+        if (error.status === 404) {
+          if (canRefresh(room.id)) await forgetRoom(ticket, room.id);
+        } else {
           chatRequestFailed(ticket.identity, error);
           return;
         }
       }
     }
   } finally {
-    delete ticket.pending;
+    if (ticket.recovery === recovery) delete ticket.recovery;
   }
 }

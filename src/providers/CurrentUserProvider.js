@@ -1,10 +1,10 @@
 import {
   clearChatHistory,
-  networkFailure,
   resetChatOwner,
   refreshSavedRooms,
   subscribeChatState,
   supportsHistory,
+  temporarilyUnavailable,
   verifyChatOwner,
 } from "../services/offlineChat";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -97,13 +97,13 @@ export function CurrentUserProvider({ children }) {
     } catch (error) {
       if (!current()) return;
       if (snapshot && supportsHistory()) {
-        if (error.status === 401 || error.status === 403 || error.accessDenied) {
+        if (error.status === 401 || error.status === 403) {
           verified.current = null;
           setState({ ...initialState, error });
           await clearChatHistory(snapshot.identityRevision).catch(() => {});
           return;
         }
-        if (networkFailure(error)) {
+        if (temporarilyUnavailable(error)) {
           const latest = await getSession().catch(() => null);
           if (!current()) return;
           verified.current = null;
@@ -159,16 +159,17 @@ export function CurrentUserProvider({ children }) {
       if (event === "failed") setState(previous => ({ ...previous, chatStorageFailed: true }));
     });
     let subscription;
-    let wasDown = false;
+    let reconnecting = false;
     try {
       subscription = require("expo-network").addNetworkStateListener(
         ({ isConnected, isInternetReachable }) => {
           if (isConnected === false || isInternetReachable === false) {
-            wasDown = true;
             disconnect();
-          } else if (isConnected && wasDown) {
-            wasDown = false;
-            if (disconnected.current) refreshProfile(true);
+          } else if (isConnected && disconnected.current && !reconnecting) {
+            reconnecting = true;
+            void refreshProfile(true).finally(() => {
+              reconnecting = false;
+            });
           }
         }
       );

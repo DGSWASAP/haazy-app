@@ -27,6 +27,13 @@ const aes = {
     return Buffer.concat([decipher.update(box.subarray(12, -16)), decipher.final()]);
   },
 };
+const reply = (status, body) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  text: async () => JSON.stringify(body),
+});
+const tokens = { accessToken: "synthetic", refreshToken: "a".repeat(43), expiresIn: 3600 };
+
 function device(os = "android") {
   const vault = new Map(),
     data = new Map();
@@ -35,7 +42,9 @@ function device(os = "android") {
     setItem: jest.fn(async (name, value) => data.set(name, value)),
     removeItem: async name => data.delete(name),
   };
-  const profile = jest.fn(async () => ({ id: 7 }));
+  const profile = jest.fn(async () => reply(200, { id: 7 }));
+  const refresh = jest.fn();
+  const confirmLogout = jest.fn();
   function boot() {
     let network;
     const read = jest.fn();
@@ -73,6 +82,7 @@ function device(os = "android") {
         "../assets/images/figma/splash-mascot.svg": "Mascot",
         "../assets/images/wordmark-deco.svg": "Wordmark",
         "react-native": {
+          Alert: { alert: confirmLogout },
           Platform: { OS: os },
           StyleSheet: { create: x => x },
           useWindowDimensions: () => ({ width: 390, height: 800 }),
@@ -99,10 +109,26 @@ function device(os = "android") {
         "../../services/api/chat/chatRealtime": {
           watchChatRooms: () => ({ setRooms() {}, close() {} }),
         },
-        "../services/api/mypageApi": { getMyProfile: profile },
+        "../services/api/mypageApi": {
+          getMyProfile: token =>
+            load("src/services/api/api.js").request("/api/users/me", token),
+        },
         "../src/services/prepareHomePages": { scheduleHomePages() {} },
       },
-      { TextEncoder }
+      {
+        TextEncoder,
+        process: { env: { EXPO_PUBLIC_API_BASE_URL: "https://example.com" } },
+        fetch: async url => {
+          switch (new URL(url).pathname) {
+            case "/api/users/me":
+              return profile();
+            case "/auth/user/refresh":
+              return refresh();
+            default:
+              throw new TypeError("Network request failed");
+          }
+        },
+      }
     );
     const chat = load("src/services/offlineChat.js");
     const session = load("src/services/session.js");
@@ -121,13 +147,13 @@ function device(os = "android") {
     }
     return { chat, session, start, read, history, network: event => network(event) };
   }
-  return { boot, profile, disk, data, vault };
+  return { boot, profile, refresh, confirmLogout, disk, data, vault };
 }
 const room = { id: "12", name: "합성 방", participants: ["private"] };
 const row = { id: "55", kind: "TEXT", text: "합성 메시지", senderUsername: "private" };
 async function warm(d) {
   const app = d.boot();
-  await app.session.saveSession({ accessToken: "synthetic" });
+  await app.session.saveSession(tokens);
   const tree = await app.start(true);
   await app.session.withSessionStorage(() => {});
   await act(async () => tree.unmount());
@@ -151,19 +177,68 @@ test.each(["ios", "android"])(
       expect(text()).toContain("합성 메시지");
       expect(text()).toContain("사진은 온라인");
       expect(text()).not.toMatch(/private|signed-secret|TextInput/);
-      await act(async () => app.session.clearSession());
+      const logout = tree.root.findAllByType("Pressable").find(button =>
+        button.findAllByType("Text").some(label => label.props.children === "로그아웃")
+      );
+      await act(async () => logout.props.onPress());
+      await act(async () => d.confirmLogout.mock.lastCall[2][1].onPress());
       expect(text()).not.toContain("합성 메시지");
       expect(d.data.size).toBe(0);
+      expect(await app.session.getSession()).toBeNull();
+      expect(Array.from(await app.session.getPendingSessionLogouts())).toEqual([tokens.refreshToken]);
       expect(tree.root.findByType("Redirect")).toBeTruthy();
     } finally {
       await act(async () => tree.unmount());
     }
   }
 );
+test.each([0, 503])(
+  "refresh fails temporarily (%i), then the first online event reopens live chat",
+  async status => {
+    const d = device();
+    await warm(d);
+    d.profile.mockResolvedValue(reply(401, {}));
+    if (status) d.refresh.mockResolvedValue(reply(status, {}));
+    else d.refresh.mockRejectedValue(new TypeError("Network request failed"));
+    const app = d.boot();
+    const tree = await app.start(true);
+    try {
+      expect(d.refresh).toHaveBeenCalledTimes(1);
+      expect(tree.root.findByType("ScrollView")).toBeTruthy();
+      expect(d.data.size).toBe(1);
+      expect((await app.session.getSession()).refreshToken).toBe(tokens.refreshToken);
+
+      d.profile.mockResolvedValue(reply(200, { id: 7 }));
+      await act(async () => {
+        app.network({ isConnected: true });
+        app.network({ isConnected: true });
+      });
+      expect(tree.root.findByType("ChatScreen")).toBeTruthy();
+      expect(app.history).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => tree.unmount());
+    }
+  }
+);
+test.each([401, 403])("refresh denial %i invalidates saved history", async status => {
+  const d = device();
+  await warm(d);
+  d.profile.mockResolvedValue(reply(401, {}));
+  d.refresh.mockResolvedValue(reply(status, {}));
+  const app = d.boot();
+  const tree = await app.start();
+  try {
+    expect(tree.root.findAllByType("ScrollView")).toHaveLength(0);
+    expect(d.data.size).toBe(0);
+  } finally {
+    await act(async () => tree.unmount());
+  }
+});
 test.each([401, 403])("profile denial %i purges cache across subsequent launches", async status => {
   const d = device();
   await warm(d);
-  d.profile.mockRejectedValue(Object.assign(new Error("denied"), { status }));
+  d.profile.mockResolvedValue(reply(status, {}));
+  d.refresh.mockResolvedValue(reply(401, {}));
   const tree = await d.boot().start();
   expect(d.data.size).toBe(0);
   await act(async () => tree.unmount());
@@ -223,6 +298,17 @@ test("reconnect replaces deleted rows, deduplicates requests and respects newer 
   expect((await read())[0].text).toBe(row.text);
   await chat.refreshSavedRooms("synthetic", signal, async () => []);
   expect(await read()).toEqual([]);
+});
+test("an immediate foreground update takes priority over reconnect recovery", async () => {
+  const { chat } = await warm(device());
+  const ticket = chat.chatTicket();
+  const signal = new AbortController().signal;
+  const fetch = jest.fn(async () => []);
+  const recovery = chat.refreshSavedRooms("synthetic", signal, fetch);
+  await chat.saveRoom(ticket, room, [{ ...row, text: "최신 메시지" }]);
+  await recovery;
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await chat.offlineRooms(ticket.identity))[0].messages[0].text).toBe("최신 메시지");
 });
 test("no session or an invalidated binding cannot open a leftover encrypted snapshot", async () => {
   const d = device(),
