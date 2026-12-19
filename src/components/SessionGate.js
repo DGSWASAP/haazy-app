@@ -1,3 +1,4 @@
+import OfflineChat from "../screens/chat/OfflineChat";
 import { Redirect, useSegments } from "expo-router";
 import { useLayoutEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
@@ -11,7 +12,16 @@ const restoreErrorMessages = {
 
 export default function SessionGate({ children }) {
   const segments = useSegments();
-  const { status, profile, error, refreshProfile } = useCurrentUser();
+  const { status, profile, error, refreshProfile, identityRevision, chatStorageFailed } =
+    useCurrentUser();
+  if (status === "offline")
+    return (
+      <OfflineChat
+        key={identityRevision}
+        identity={identityRevision}
+        retry={() => refreshProfile(true)}
+      />
+    );
   if (status === "anonymous") return <Redirect href={ROUTES.LOGIN} />;
   if (status === "restoring") {
     return error ? (
@@ -37,6 +47,13 @@ export default function SessionGate({ children }) {
   }
   if (segments.includes("admin") && (status !== "authenticated" || profile?.grade !== "ADMIN"))
     return <Text accessibilityRole="alert">관리자 권한이 필요합니다.</Text>;
+  if (chatStorageFailed)
+    return (
+      <>
+        <Text accessibilityRole="alert">기기에 채팅을 저장하지 못했습니다.</Text>
+        {children}
+      </>
+    );
   return children;
 }
 
